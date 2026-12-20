@@ -45,13 +45,13 @@ fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) ->
                     }
                     unmatched_call_identifiers.insert(call.id.as_str());
                 }
-                (crate::ConversationRole::Tool, ContentBlock::ToolResult { output }) => {
-                    if !unmatched_call_identifiers.remove(output.call_id()) {
-                        return Err(LlmError::InvalidRequest(format!(
-                            "conversation has a tool result without an unmatched call {}",
-                            output.call_id()
-                        )));
-                    }
+                (crate::ConversationRole::Tool, ContentBlock::ToolResult { output })
+                    if !unmatched_call_identifiers.remove(output.call_id()) =>
+                {
+                    return Err(LlmError::InvalidRequest(format!(
+                        "conversation has a tool result without an unmatched call {}",
+                        output.call_id()
+                    )));
                 }
                 _ => {}
             }
@@ -75,12 +75,11 @@ pub(super) fn validate_user_message(
         return Err(LlmError::InvalidRequest("user message has no content".into()));
     }
 
-    if user_message.content.iter().any(|content_block| {
-        matches!(
-            content_block,
-            ContentBlock::ToolCall { .. } | ContentBlock::ToolResult { .. } | ContentBlock::ReasoningSummary { .. }
-        )
-    }) {
+    if user_message
+        .content
+        .iter()
+        .any(|block| !role_accepts_content(crate::ConversationRole::User, block))
+    {
         return Err(LlmError::InvalidRequest(
             "user message contains content incompatible with the user role".into(),
         ));
@@ -94,22 +93,24 @@ fn validate_role_content(
     content_block: &ContentBlock,
     message_index: usize,
 ) -> Result<(), LlmError> {
-    let valid = match role {
-        crate::ConversationRole::User => !matches!(
-            content_block,
-            ContentBlock::ToolCall { .. } | ContentBlock::ToolResult { .. } | ContentBlock::ReasoningSummary { .. }
-        ),
-        crate::ConversationRole::Assistant => !matches!(content_block, ContentBlock::ToolResult { .. }),
-        crate::ConversationRole::Tool => matches!(content_block, ContentBlock::ToolResult { .. }),
-    };
-
-    if valid {
+    if role_accepts_content(role, content_block) {
         return Ok(());
     }
 
     Err(LlmError::InvalidRequest(format!(
         "conversation message {message_index} has content incompatible with its role"
     )))
+}
+
+fn role_accepts_content(role: crate::ConversationRole, content_block: &ContentBlock) -> bool {
+    match role {
+        crate::ConversationRole::User => !matches!(
+            content_block,
+            ContentBlock::ToolCall { .. } | ContentBlock::ToolResult { .. } | ContentBlock::ReasoningSummary { .. }
+        ),
+        crate::ConversationRole::Assistant => !matches!(content_block, ContentBlock::ToolResult { .. }),
+        crate::ConversationRole::Tool => matches!(content_block, ContentBlock::ToolResult { .. }),
+    }
 }
 
 fn validate_provider_opaque_block_ownership<'a>(

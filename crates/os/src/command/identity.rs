@@ -72,11 +72,3 @@ pub(super) fn windows_file_identity(path: &Path) -> Result<(Vec<u8>, [u8; 16]), 
         )),
     }
 }
-
-pub(super) fn display_command(executable: &Path, arguments: &[OsString]) -> String {
-    std::iter::once(executable.as_os_str())
-        .chain(arguments.iter().map(OsString::as_os_str))
-        .map(|part| part.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join(" ")
-}

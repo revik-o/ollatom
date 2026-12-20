@@ -18,7 +18,7 @@ impl CommandExecutionTool {
         Self {
             configuration,
             definition: tool_support::create_tool_definition(
-                "execute_command",
+                super::CommandBasicTool::ExecuteCommand.as_str(),
                 "Run a non-interactive command in the configured working directory.",
                 json!({
                     "program": {"type": "string", "minLength": 1},
@@ -97,18 +97,17 @@ impl Tool for CommandExecutionTool {
             )
             .map_err(|error| ToolFailure::Execution(error.to_string()))?;
 
-            let mut command_entity = Box::pin(command_entity);
+            let mut command_entity = command_entity;
 
             tokio::select! {
                 biased;
                 () = authorization_grant.stop_token().cancelled() => {
-                    command_entity.as_ref().get_ref().terminate().map_err(|error| ToolFailure::Execution(error.to_string()))?;
-                    let _ = command_entity.await;
+                    let _ = command_entity.terminate_and_wait().await.map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     Err(ToolFailure::Cancelled("command cancelled".into()))
                 }
                 command_result = &mut command_entity => {
                     let command_outcome = command_result.map_err(|error| ToolFailure::Execution(error.to_string()))?;
-                    Ok(ToolOutput::success(tool_plan.call.id, json!({"tool": "execute_command", "result": command_outcome})))
+                    Ok(ToolOutput::success(tool_plan.call.id, json!({"tool": super::CommandBasicTool::ExecuteCommand.as_str(), "result": command_outcome})))
                 }
             }
         })

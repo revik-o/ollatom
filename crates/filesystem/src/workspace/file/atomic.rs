@@ -119,7 +119,7 @@ impl PreparedAtomicWrite {
                 {
                     Ok(()) => {
                         self.temporary_name.clear();
-                        
+
                         match self.parent_directory.open(".").and_then(|file| file.sync_all()) {
                             Ok(()) => AtomicCommitStatus::Succeeded,
                             Err(source) => AtomicCommitStatus::Failed(source.to_string()),

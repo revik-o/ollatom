@@ -270,6 +270,6 @@ fn rename_entry_without_replacement(
         let _ = destination_parent.remove_file(destination_name);
         return Err(source_error);
     }
-    
+
     Ok(())
 }

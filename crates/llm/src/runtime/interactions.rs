@@ -9,7 +9,7 @@ use std::{
 use tokio::sync::oneshot;
 
 pub(crate) struct InteractionHub {
-    next_id: AtomicU64,
+    next_interaction_identifier: AtomicU64,
     pending: Mutex<BTreeMap<InteractionId, oneshot::Sender<InteractionReply>>>,
 }
 
@@ -27,7 +27,7 @@ impl Drop for PendingInteractionGuard<'_> {
 impl InteractionHub {
     pub fn new() -> Self {
         Self {
-            next_id: AtomicU64::new(1),
+            next_interaction_identifier: AtomicU64::new(1),
             pending: Mutex::new(BTreeMap::new()),
         }
     }
@@ -41,7 +41,10 @@ impl InteractionHub {
     where
         CreateRequest: FnOnce(InteractionId) -> InteractionRequest,
     {
-        let interaction_id = InteractionId(allocate_monotonic_identifier(&self.next_id, "interaction")?);
+        let interaction_id = InteractionId(allocate_monotonic_identifier(
+            &self.next_interaction_identifier,
+            "interaction",
+        )?);
         let (reply_sender, reply_receiver) = oneshot::channel();
 
         self.pending
@@ -61,7 +64,7 @@ impl InteractionHub {
         tokio::select! {
             _ = stop_token.cancelled() => Err(LlmError::Cancelled),
             reply = reply_receiver => reply.map_err(|_| {
-                LlmError::InteractionAlreadyResolved(interaction_id.0)
+                LlmError::InteractionAlreadyResolved(interaction_id)
             }),
         }
     }
@@ -72,11 +75,11 @@ impl InteractionHub {
             .lock()
             .map_err(|_| LlmError::ProviderProtocol("interaction registry lock poisoned".into()))?
             .remove(&interaction_id)
-            .ok_or(LlmError::InteractionNotFound(interaction_id.0))?;
+            .ok_or(LlmError::InteractionNotFound(interaction_id))?;
 
         reply_sender
             .send(reply)
-            .map_err(|_| LlmError::InteractionAlreadyResolved(interaction_id.0))
+            .map_err(|_| LlmError::InteractionAlreadyResolved(interaction_id))
     }
 
     fn remove_pending_interaction(&self, interaction_id: InteractionId) {

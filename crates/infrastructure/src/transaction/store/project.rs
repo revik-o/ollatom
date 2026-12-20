@@ -213,6 +213,6 @@ pub(crate) async fn get_projects_list(
     .fetch_all(&mut **database_transaction)
     .await
     .map_err(|source| database_operation_error("failed to list projects", source))?;
-    
+
     rows.iter().map(map_project_row).collect()
 }

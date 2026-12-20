@@ -43,7 +43,7 @@ pub(super) async fn cancelled_outcome(
 ) -> LlmRunOutcome {
     match provider_result {
         Ok(provider_outcome) => match attach_host_results(provider_outcome, host_results) {
-            ProviderRunOutcome::Completed(response) => LlmRunOutcome::Cancelled(response.into()),
+            ProviderRunOutcome::Completed(response) => LlmRunOutcome::Cancelled(response),
 
             ProviderRunOutcome::Cancelled(partial_response) => LlmRunOutcome::Cancelled(partial_response),
         },
@@ -75,7 +75,7 @@ pub(super) async fn failed_outcome(
 ) -> LlmRunOutcome {
     let streamed_output = event_dispatcher.streamed_output().await;
     let mut partial_response = match provider_outcome {
-        Some(ProviderRunOutcome::Completed(response)) => PartialResponse::from(response),
+        Some(ProviderRunOutcome::Completed(response)) => response,
         Some(ProviderRunOutcome::Cancelled(partial_response)) => partial_response,
         None => PartialResponse {
             provider: provider_id.clone(),
@@ -118,4 +118,23 @@ pub(super) fn empty_cancelled_outcome(provider_id: crate::ProviderId, model_id: 
         tool_executions: Vec::new(),
         usage: Usage::default(),
     })
+}
+
+pub(super) fn validate_identity(
+    outcome: &ProviderRunOutcome,
+    provider: &crate::ProviderId,
+    model: &crate::ModelId,
+) -> Result<(), LlmError> {
+    let (actual_provider, actual_model) = match outcome {
+        ProviderRunOutcome::Completed(response) => (&response.provider, &response.model),
+        ProviderRunOutcome::Cancelled(response) => (&response.provider, &response.model),
+    };
+
+    if actual_provider != provider || actual_model != model {
+        return Err(LlmError::ProviderProtocol(format!(
+            "provider returned identity {actual_provider}/{actual_model}, expected {provider}/{model}"
+        )));
+    }
+
+    Ok(())
 }

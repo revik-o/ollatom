@@ -137,7 +137,7 @@ async fn failed_run_preserves_partial_streams_usage_and_completed_tool_records()
     );
     assert_eq!(failed_run.partial_response.usage.total_tokens, Some(7));
     assert_eq!(failed_run.partial_response.tool_executions.len(), 1);
-    assert_eq!(failed_run.partial_response.tool_executions[0].call_id, "call-1");
+    assert_eq!(failed_run.partial_response.tool_executions[0].call_id(), "call-1");
     assert_eq!(executions.load(Ordering::SeqCst), 1);
 }
 

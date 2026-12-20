@@ -80,7 +80,7 @@ impl<State> RequestBuilder<State> {
             if availability_report.state == AvailabilityState::Ready {
                 availability_report.state = AvailabilityState::MissingConfiguration;
             }
-            
+
             availability_report.model = AvailabilityState::MissingConfiguration;
             availability_report.selected_model = None;
             availability_report

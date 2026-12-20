@@ -1,9 +1,8 @@
 #![allow(dead_code)]
 
-#[path = "../src/web_search.rs"]
+#[path = "../src/web_search/mod.rs"]
 mod web_search;
-#[path = "../src/web_search_html.rs"]
-mod web_search_html;
+pub use os::{BoundedHttpBodyError, read_bounded_response_bytes};
 
 use web_search::{WebSearchError, build_search_target_url, decode_response_body};
 

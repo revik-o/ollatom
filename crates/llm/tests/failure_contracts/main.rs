@@ -1,3 +1,4 @@
+#[path = "../common/mod.rs"]
 mod common;
 use common::{ProviderBehavior, ScriptedProvider};
 use llm::*;
@@ -59,9 +60,6 @@ impl RunEventSink for FailFirstFinishedSink {
     }
 }
 
-#[path = "failure_contracts/event_and_history.rs"]
 mod event_and_history;
-#[path = "failure_contracts/run_lifecycle.rs"]
 mod run_lifecycle;
-#[path = "failure_contracts/run_limits.rs"]
 mod run_limits;

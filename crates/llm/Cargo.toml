@@ -16,3 +16,4 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 regex.workspace = true
+thiserror.workspace = true

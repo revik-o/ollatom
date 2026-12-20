@@ -194,7 +194,7 @@ pub(crate) async fn update_llm_message_state(
         .execute(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to update LLM message state", source))?;
-        
+
     if result.rows_affected() != 1 {
         return Err(invalid_message_operation(
             "LLM message is no longer active and in progress",

@@ -166,8 +166,8 @@ impl ContextOptimizer {
         if self.stop_token.is_stopped() {
             return Err(LlmError::Cancelled);
         }
-        
-        super::outcome_validation::validate_identity(
+
+        super::execution_outcome::validate_identity(
             &context_optimization_provider_outcome,
             &self.provider_id,
             &self.model_id,

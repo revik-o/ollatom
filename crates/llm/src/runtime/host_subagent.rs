@@ -53,7 +53,7 @@ impl RunHost {
             .subagent_runner
             .as_ref()
             .ok_or_else(|| LlmError::InvalidRequest("subagent runner is not configured".into()))?;
-            
+
         let (child_stop_token, child_stop_handle) = crate::cancellation::stop_pair();
         let child_stop_guard = crate::cancellation::StopOnDrop::new(child_stop_handle);
 
@@ -69,9 +69,10 @@ impl RunHost {
             .min(subagent_profile.max_depth)
             .saturating_sub(1);
 
+        let subagent_timeout = subagent_profile.timeout;
         let subagent_future = subagent_runner.invoke(
             subagent_request,
-            subagent_profile.clone(),
+            subagent_profile,
             inherited_context,
             child_stop_token,
             remaining_depth,
@@ -83,7 +84,7 @@ impl RunHost {
                 child_stop_guard.stop();
                 Err(LlmError::Cancelled)
             },
-            _ = wait_for_timeout(subagent_profile.timeout) => {
+            _ = wait_for_timeout(subagent_timeout) => {
                 child_stop_guard.stop();
                 Err(LlmError::Timeout("subagent timed out".into()))
             },

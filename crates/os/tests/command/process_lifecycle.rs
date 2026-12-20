@@ -82,8 +82,7 @@ async fn termination_stops_descendant_processes() {
     )
     .unwrap();
     assert!(file_appears_within(&started_marker, Duration::from_secs(1)).await);
-    command_entity.terminate().unwrap();
-    let outcome = command_entity.await.unwrap();
+    let outcome = command_entity.terminate_and_wait().await.unwrap();
     assert!(outcome.terminated());
     assert!(!file_appears_within(&completion_marker, Duration::from_secs(2)).await);
 }

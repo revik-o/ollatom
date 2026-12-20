@@ -1,8 +1,8 @@
 use super::super::{
     CommandError, CommandOutcome, CommandStatus, MAXIMUM_COMBINED_OUTPUT_BYTES, MAXIMUM_STANDARD_ERROR_BYTES,
     MAXIMUM_STANDARD_OUTPUT_BYTES, OUTPUT_DRAIN_TIMEOUT, OutputDestination, OutputMessage, SandboxNetworkPolicy,
-    SandboxedCommandAuthorization, TerminalLogs, append_output, command_semaphore, join_output_reader,
-    output_drain_deadline, spawn_output_reader,
+    SandboxedCommandAuthorization, TerminalLogs, TerminalOutputBuffer, append_output, command_semaphore,
+    join_output_reader, output_drain_deadline, spawn_output_reader,
 };
 use super::{WorkspacePackageAccess, environment};
 use rappct::launch::{JobLimits, LaunchOptions, StdioConfig, launch_in_container_with_io};
@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, watch};
 pub(super) async fn monitor_command(
     command_text: String,
     authorization: SandboxedCommandAuthorization,
-    terminal_logs: Arc<Mutex<TerminalLogs>>,
+    terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     mut termination_receiver: watch::Receiver<bool>,
 ) -> Result<CommandOutcome, CommandError> {
     let concurrency_permit = tokio::select! {
@@ -34,6 +34,10 @@ pub(super) async fn monitor_command(
     let pinned_workspace = super::super::open_authorized_workspace(&authorization)?;
     let pinned_executable = super::super::open_authorized_executable(&authorization)?;
 
+    let temporary_directory = tempfile::Builder::new()
+        .prefix(".ollatom-command-")
+        .tempdir_in(&authorization.filesystem_policy.workspace_directory)
+        .map_err(|error| CommandError::Spawn(error.to_string()))?;
     let (mut workspace_access, security_capabilities) = WorkspacePackageAccess::grant(
         &authorization.filesystem_policy.workspace_directory,
         &authorization.filesystem_policy.additional_read_only_directories,
@@ -46,7 +50,8 @@ pub(super) async fn monitor_command(
     let command_line =
         environment::build_windows_command_line(&authorization.executable_path, &authorization.arguments)?;
 
-    let environment = environment::build_windows_environment(&authorization.environment, &authorization)?;
+    let environment =
+        environment::build_windows_environment(&authorization.environment, &authorization, temporary_directory.path())?;
 
     let launch_options = LaunchOptions {
         exe: authorization.executable_path.clone(),
@@ -163,11 +168,11 @@ pub(super) async fn monitor_command(
             output_message = output_receiver.recv(), if closed_stream_count < 2 => {
                 match output_message {
                     Some(OutputMessage::Chunk { destination, bytes }) => {
-                        
+
                         if output_failure.is_some() {
                             continue;
                         }
-                        
+
                         let destination_byte_count = match destination {
                             OutputDestination::StandardOutput => &mut standard_output_byte_count,
                             OutputDestination::StandardError => &mut standard_error_byte_count,
@@ -233,7 +238,7 @@ pub(super) async fn monitor_command(
 
     let exit_code = i32::from_ne_bytes(process_exit_code.to_ne_bytes());
 
-    let final_terminal_logs = terminal_logs.lock().map_or_else(
+    let output = terminal_logs.lock().map_or_else(
         |poisoned| poisoned.into_inner().clone(),
         |terminal_logs| terminal_logs.clone(),
     );
@@ -242,6 +247,6 @@ pub(super) async fn monitor_command(
         command: command_text,
         exit_code: Some(exit_code),
         status: CommandStatus::from_exit(terminated, process_exit_code == 0),
-        terminal_logs: final_terminal_logs,
+        terminal_logs: output.snapshot(),
     })
 }

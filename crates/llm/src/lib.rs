@@ -1,3 +1,7 @@
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeExamples;
+
 mod basic_tools;
 mod builtins;
 mod cancellation;
@@ -22,9 +26,11 @@ mod runtime;
 mod schema;
 mod subagent;
 mod tools;
-mod types;
 
-pub use basic_tools::{BasicToolConfiguration, register_basic_tools};
+pub use basic_tools::{
+    BasicTool, BasicToolConfiguration, BasicToolDomains, CommandBasicTool, FilesystemBasicTool, WebBasicTool,
+    register_basic_tools, register_basic_tools_in_domains,
+};
 pub use cancellation::{ControlledFutureOutcome, StopHandle, StopToken};
 pub use content::{ContentBlock, ConversationMessage, ConversationRole, UserMessage};
 pub use context_optimization::{ContextOptimizationOutcome, ContextOptimizationRequest};
@@ -65,4 +71,4 @@ pub use tools::{
     AuthorizationGrant, Tool, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
     ToolRegistry,
 };
-pub use types::BoxFuture;
+pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;

@@ -2,14 +2,14 @@ use super::super::YamlConfigurationError;
 use super::super::document::{
     add_value_to_configuration_document, read_configuration_document, serialize_configuration_document,
 };
-use super::{ConfigurationCommitIdentifier, ConfigurationCommitStatus, ConfigurationFile};
+use super::{ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, ConfigurationFile};
 use filesystem::FilePointer;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::{OwnedMutexGuard, watch};
+use tokio::sync::OwnedMutexGuard;
 
 impl ConfigurationFile {
     pub(super) fn commit_status(
@@ -34,17 +34,30 @@ impl ConfigurationFile {
             .flatten()
     }
 
-    pub(super) fn register_commit(
+    pub(super) fn start_commit(
         &self,
-    ) -> Result<
-        (
-            ConfigurationCommitIdentifier,
-            watch::Sender<ConfigurationCommitStatus>,
-            watch::Receiver<ConfigurationCommitStatus>,
-        ),
-        YamlConfigurationError,
-    > {
-        self.coordinator.commit_registry.register(&self.file_path)
+        operation: impl std::future::Future<Output = Result<(), YamlConfigurationError>> + Send + 'static,
+    ) -> Result<ConfigurationCommitHandle, YamlConfigurationError> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|source| YamlConfigurationError::Coordination {
+            path: self.file_path.clone(),
+            source: std::io::Error::other(source),
+        })?;
+        let (operation_identifier, completion_sender, completion_receiver) =
+            self.coordinator.commit_registry.register(&self.file_path)?;
+
+        runtime.spawn(async move {
+            let status = match operation.await {
+                Ok(()) => ConfigurationCommitStatus::Succeeded,
+                Err(error) => ConfigurationCommitStatus::Failed(error.to_string()),
+            };
+            completion_sender.send_replace(status);
+        });
+
+        Ok(ConfigurationCommitHandle {
+            operation_identifier,
+            completion_receiver,
+            coordinator: Arc::clone(&self.coordinator),
+        })
     }
 
     async fn acquire_mutation_locks(&self) -> Result<(OwnedMutexGuard<()>, File), YamlConfigurationError> {

@@ -4,8 +4,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
-#[serde(rename_all = "snake_case")]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileChangeOperation {
     Create,
     Modify,
@@ -37,8 +37,8 @@ pub struct ToolCallActionDetails {
     pub arguments: Value,
 }
 
-#[serde(tag = "kind", rename_all = "snake_case")]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LlmActionDetails {
     FileChange(FileChangeDetails),
     Command(CommandActionDetails),
@@ -60,7 +60,7 @@ impl LlmActionDetails {
                 {
                     return Err("file-change destination path must not be blank");
                 }
-                
+
                 if details.operation == FileChangeOperation::Rename
                     && details
                         .destination_path

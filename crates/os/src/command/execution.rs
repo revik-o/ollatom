@@ -4,9 +4,9 @@ pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -
     tokio::runtime::Handle::try_current().map_err(|_| CommandError::MissingRuntime)?;
     validate_authorization_identity(&authorization)?;
 
-    let command_text = display_command(&authorization.executable_path, &authorization.arguments);
+    let command_text = format_command_display(&authorization.executable_path, &authorization.arguments);
     let entity_command_text = command_text.clone();
-    let terminal_logs = Arc::new(Mutex::new(TerminalLogs::default()));
+    let terminal_logs = Arc::new(Mutex::new(TerminalOutputBuffer::default()));
     let (termination_sender, termination_receiver) = watch::channel(false);
     let (completion_sender, completion_receiver) = oneshot::channel();
     let monitor_terminal_logs = terminal_logs.clone();
@@ -16,7 +16,7 @@ pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -
         let _ = completion_sender.send(result);
     });
 
-    Ok(CommandEntity {
+    Ok(CommandHandle {
         command: entity_command_text,
         terminal_logs,
         termination_sender,
@@ -24,17 +24,23 @@ pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -
     })
 }
 
-impl CommandEntity {
+impl CommandHandle {
     #[must_use]
     pub fn command(&self) -> &str {
         &self.command
     }
 
     pub fn terminal_logs(&self) -> TerminalLogs {
-        self.terminal_logs.lock().map_or_else(
+        let output = self.terminal_logs.lock().map_or_else(
             |poisoned| poisoned.into_inner().clone(),
             |terminal_logs| terminal_logs.clone(),
-        )
+        );
+        output.snapshot()
+    }
+
+    pub async fn terminate_and_wait(self) -> Result<CommandOutcome, CommandError> {
+        let _ = self.terminate();
+        self.await
     }
 
     pub fn terminate(&self) -> Result<(), CommandError> {
@@ -43,13 +49,13 @@ impl CommandEntity {
     }
 }
 
-impl Drop for CommandEntity {
+impl Drop for CommandHandle {
     fn drop(&mut self) {
         let _ = self.termination_sender.send(true);
     }
 }
 
-impl Future for CommandEntity {
+impl Future for CommandHandle {
     type Output = Result<CommandOutcome, CommandError>;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
@@ -69,4 +75,15 @@ impl Future for CommandEntity {
             Poll::Pending => Poll::Pending,
         }
     }
+}
+
+fn format_command_display(executable: &Path, arguments: &[OsString]) -> String {
+    std::iter::once(executable.as_os_str())
+        .chain(arguments.iter().map(OsString::as_os_str))
+        .map(|part| {
+            let text = part.to_string_lossy();
+            shlex::try_quote(&text).map_or_else(|_| format!("{part:?}"), |quoted| quoted.into_owned())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

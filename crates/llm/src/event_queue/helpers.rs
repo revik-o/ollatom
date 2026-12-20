@@ -32,7 +32,7 @@ pub(super) fn coalesce_delta(state: &mut QueueState, event: &SequencedEvent) -> 
     }
 
     let additional_bytes = delta.len().saturating_mul(6).saturating_add(20);
-    
+
     if state.estimated_bytes.saturating_add(additional_bytes) > MAXIMUM_QUEUE_BYTES {
         return false;
     }
@@ -185,7 +185,7 @@ fn sequence_range(item: &RunStreamItem) -> Option<(u64, u64, u64)> {
 
 pub(super) fn item_size(item: &RunStreamItem) -> usize {
     struct ByteCounter(usize);
-    
+
     impl std::io::Write for ByteCounter {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             self.0 = self.0.saturating_add(bytes.len());

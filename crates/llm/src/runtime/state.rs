@@ -15,7 +15,7 @@ pub(crate) struct ProviderRegistration {
     pub default_model: Option<ModelId>,
 }
 
-pub(crate) struct RuntimeInner {
+pub(crate) struct RuntimeState {
     pub providers: BTreeMap<ProviderId, ProviderRegistration>,
     pub tools: Arc<ToolRegistry>,
     pub event_sink: Option<Arc<dyn RunEventSink>>,
@@ -23,13 +23,13 @@ pub(crate) struct RuntimeInner {
     pub profiles: Arc<SubagentProfileRegistry>,
     pub subagent_runner: Option<SharedSubagentRunner>,
     pub authorizer: Option<Arc<dyn crate::ToolAuthorizer>>,
-    pub next_run_id: AtomicU64,
+    pub next_run_identifier: AtomicU64,
     pub active: Mutex<BTreeMap<crate::RunId, StopHandle>>,
 }
 
 #[derive(Clone)]
 pub struct LlmRuntime {
-    pub(crate) inner: Arc<RuntimeInner>,
+    pub(crate) inner: Arc<RuntimeState>,
 }
 
 impl LlmRuntime {
@@ -55,9 +55,9 @@ impl LlmRuntime {
         self.inner.interactions.resolve_interaction(interaction_id, reply)
     }
 
-    pub(crate) fn next_run_id(&self) -> Result<crate::RunId, LlmError> {
+    pub(crate) fn next_run_identifier(&self) -> Result<crate::RunId, LlmError> {
         Ok(crate::RunId(allocate_monotonic_identifier(
-            &self.inner.next_run_id,
+            &self.inner.next_run_identifier,
             "run",
         )?))
     }

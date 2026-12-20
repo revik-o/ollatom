@@ -29,26 +29,15 @@ pub(super) fn build_sanitized_environment(
 #[cfg(windows)]
 pub(super) fn build_sanitized_environment(
     requested_environment: BTreeMap<OsString, OsString>,
-    trusted_search_directories: &[PathBuf],
+    _trusted_search_directories: &[PathBuf],
 ) -> BTreeMap<OsString, OsString> {
-    let system_root = std::env::var_os("SystemRoot").unwrap_or_default();
-
-    let mut environment = BTreeMap::from([
-        (
-            OsString::from("PATH"),
-            std::env::join_paths(trusted_search_directories).unwrap_or_default(),
-        ),
-        (OsString::from("SystemRoot"), system_root.clone()),
-        (OsString::from("WINDIR"), system_root),
-    ]);
-
-    for (name, value) in requested_environment {
-        if is_safe_environment_name(&name) {
-            environment.insert(name, value);
-        }
-    }
-
-    environment
+    requested_environment
+        .into_iter()
+        .filter_map(|(name, value)| {
+            let normalized_name = name.to_str()?.to_ascii_uppercase();
+            is_safe_environment_name(OsStr::new(&normalized_name)).then(|| (OsString::from(normalized_name), value))
+        })
+        .collect()
 }
 
 pub(super) fn is_safe_environment_name(name: &OsStr) -> bool {

@@ -44,37 +44,15 @@ pub fn built_in_tool_definition(name: &str) -> Option<ToolDefinition> {
 }
 
 pub fn parse_ask_user_request(arguments: serde_json::Value) -> Result<AskUserRequest, LlmError> {
-    parse_and_validate_tool_request(arguments)
+    let request: AskUserRequest =
+        serde_json::from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
+    request.validate()?;
+    Ok(request)
 }
 
 pub fn parse_invoke_subagent_request(arguments: serde_json::Value) -> Result<InvokeSubagentRequest, LlmError> {
-    parse_and_validate_tool_request(arguments)
-}
-
-trait ValidatedToolRequest: serde::de::DeserializeOwned {
-    fn validate_request(&self) -> Result<(), LlmError>;
-}
-
-impl ValidatedToolRequest for AskUserRequest {
-    fn validate_request(&self) -> Result<(), LlmError> {
-        self.validate()
-    }
-}
-
-impl ValidatedToolRequest for InvokeSubagentRequest {
-    fn validate_request(&self) -> Result<(), LlmError> {
-        self.validate()
-    }
-}
-
-fn parse_and_validate_tool_request<Request>(arguments: serde_json::Value) -> Result<Request, LlmError>
-where
-    Request: ValidatedToolRequest,
-{
-    let request: Request =
+    let request: InvokeSubagentRequest =
         serde_json::from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
-
-    request.validate_request()?;
-
+    request.validate()?;
     Ok(request)
 }

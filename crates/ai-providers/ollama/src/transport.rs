@@ -181,10 +181,11 @@ pub(super) fn is_authentication_failure(error: &llm::LlmError) -> bool {
 }
 
 pub(super) fn network_error(error: reqwest::Error) -> llm::LlmError {
-    error
-        .is_timeout()
-        .then_some(llm::LlmError::Timeout("Ollama request timed out".into()))
-        .unwrap_or(llm::LlmError::Unavailable("Ollama daemon is unreachable".into()))
+    if error.is_timeout() {
+        llm::LlmError::Timeout("Ollama request timed out".into())
+    } else {
+        llm::LlmError::Unavailable("Ollama daemon is unreachable".into())
+    }
 }
 
 fn protocol_error(_: reqwest::Error) -> llm::LlmError {

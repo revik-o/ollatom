@@ -25,7 +25,7 @@ where
                     }
 
                     let _ = output_sender.send(OutputMessage::Closed).await;
-                    
+
                     return;
                 }
                 Ok(bytes_read) => {
@@ -62,13 +62,13 @@ fn complete_utf8_prefix_length(bytes: &[u8]) -> usize {
 
     while let Err(error) = std::str::from_utf8(&bytes[offset..]) {
         offset = offset.saturating_add(error.valid_up_to());
-        
+
         match error.error_len() {
             Some(invalid_bytes) => offset = offset.saturating_add(invalid_bytes),
             None => return offset,
         }
     }
-    
+
     bytes.len()
 }
 
@@ -81,7 +81,7 @@ pub(super) async fn join_output_reader(output_reader: JoinHandle<()>) -> Result<
 }
 
 pub(super) fn append_output(
-    terminal_logs: &Arc<Mutex<TerminalLogs>>,
+    terminal_logs: &Arc<Mutex<TerminalOutputBuffer>>,
     destination: OutputDestination,
     bytes: &[u8],
 ) -> Result<(), CommandError> {
@@ -90,17 +90,7 @@ pub(super) fn append_output(
         .lock()
         .map_err(|_| CommandError::Output("terminal log lock was poisoned".into()))?;
 
-    match destination {
-        OutputDestination::StandardOutput => {
-            terminal_logs.standard_output.push_str(&decoded_output);
-        }
-        OutputDestination::StandardError => {
-            terminal_logs.standard_error.push_str(&decoded_output);
-        }
-    }
-    terminal_logs.combined_output.push_str(&decoded_output);
-
-    Ok(())
+    terminal_logs.append(destination, &decoded_output)
 }
 
 pub(super) fn command_semaphore() -> &'static Arc<Semaphore> {

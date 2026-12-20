@@ -1,3 +1,4 @@
+#[path = "../common/mod.rs"]
 mod common;
 
 use common::{ProviderBehavior, ScriptedProvider};
@@ -183,7 +184,5 @@ impl ToolAuthorizer for ApprovingToolAuthorizer {
     }
 }
 
-#[path = "authorization_contracts/approval_policy.rs"]
 mod approval_policy;
-#[path = "authorization_contracts/trusted_paths.rs"]
 mod trusted_paths;

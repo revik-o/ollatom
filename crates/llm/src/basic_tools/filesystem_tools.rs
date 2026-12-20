@@ -1,4 +1,4 @@
-use super::{BasicToolConfiguration, filesystem_listing, filesystem_operations, tool_support};
+use super::{BasicToolConfiguration, FilesystemBasicTool, filesystem_listing, filesystem_operations, tool_support};
 use crate::{
     AuthorizationGrant, BoxFuture, FilesystemAccess, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
 };
@@ -10,66 +10,49 @@ mod operations;
 #[derive(Clone)]
 pub(super) struct FilesystemTool {
     configuration: Arc<BasicToolConfiguration>,
-    operation: FilesystemToolOperation,
+    operation: FilesystemBasicTool,
     definition: ToolDefinition,
-}
-
-#[derive(Clone, Copy)]
-enum FilesystemToolOperation {
-    ListFiles,
-    ReadFile,
-    WriteFile,
-    CreateDirectory,
-    RenamePath,
-    DeletePath,
 }
 
 impl FilesystemTool {
     pub(super) fn create_all(configuration: Arc<BasicToolConfiguration>) -> [Self; 6] {
-        [
-            Self::new(configuration.clone(), FilesystemToolOperation::ListFiles),
-            Self::new(configuration.clone(), FilesystemToolOperation::ReadFile),
-            Self::new(configuration.clone(), FilesystemToolOperation::WriteFile),
-            Self::new(configuration.clone(), FilesystemToolOperation::CreateDirectory),
-            Self::new(configuration.clone(), FilesystemToolOperation::RenamePath),
-            Self::new(configuration, FilesystemToolOperation::DeletePath),
-        ]
+        FilesystemBasicTool::ALL.map(|operation| Self::new(configuration.clone(), operation))
     }
 
-    fn new(configuration: Arc<BasicToolConfiguration>, operation: FilesystemToolOperation) -> Self {
+    fn new(configuration: Arc<BasicToolConfiguration>, operation: FilesystemBasicTool) -> Self {
         let definition = match operation {
-            FilesystemToolOperation::ListFiles => tool_support::create_tool_definition(
-                "list_files",
+            FilesystemBasicTool::ListFiles => tool_support::create_tool_definition(
+                operation.as_str(),
                 "List files beneath the configured working directory.",
                 json!({}),
                 &[],
             ),
-            FilesystemToolOperation::ReadFile => tool_support::create_tool_definition(
-                "read_file",
+            FilesystemBasicTool::ReadFile => tool_support::create_tool_definition(
+                operation.as_str(),
                 "Read a UTF-8 file by a relative path.",
                 json!({"path": {"type": "string", "minLength": 1}}),
                 &["path"],
             ),
-            FilesystemToolOperation::WriteFile => tool_support::create_tool_definition(
-                "write_file",
+            FilesystemBasicTool::WriteFile => tool_support::create_tool_definition(
+                operation.as_str(),
                 "Atomically write UTF-8 content to a relative path.",
                 json!({"path": {"type": "string", "minLength": 1}, "content": {"type": "string"}}),
                 &["path", "content"],
             ),
-            FilesystemToolOperation::CreateDirectory => tool_support::create_tool_definition(
-                "create_directory",
+            FilesystemBasicTool::CreateDirectory => tool_support::create_tool_definition(
+                operation.as_str(),
                 "Create a directory and missing parents by a relative path.",
                 json!({"path": {"type": "string", "minLength": 1}}),
                 &["path"],
             ),
-            FilesystemToolOperation::RenamePath => tool_support::create_tool_definition(
-                "rename_path",
+            FilesystemBasicTool::RenamePath => tool_support::create_tool_definition(
+                operation.as_str(),
                 "Rename a file or directory using relative paths.",
                 json!({"source": {"type": "string", "minLength": 1}, "destination": {"type": "string", "minLength": 1}}),
                 &["source", "destination"],
             ),
-            FilesystemToolOperation::DeletePath => tool_support::create_tool_definition(
-                "delete_path",
+            FilesystemBasicTool::DeletePath => tool_support::create_tool_definition(
+                operation.as_str(),
                 "Delete a file or directory by a relative path.",
                 json!({"path": {"type": "string", "minLength": 1}}),
                 &["path"],
@@ -91,7 +74,7 @@ impl Tool for FilesystemTool {
 
     fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
         let (required_capabilities, filesystem_capability) = match self.operation {
-            FilesystemToolOperation::ListFiles => (
+            FilesystemBasicTool::ListFiles => (
                 vec![tool_support::filesystem_capability(
                     self.configuration.root_directory().to_owned(),
                     FilesystemAccess::Read,
@@ -100,7 +83,7 @@ impl Tool for FilesystemTool {
                     self.configuration.workspace_directory().clone(),
                 )),
             ),
-            FilesystemToolOperation::ReadFile => {
+            FilesystemBasicTool::ReadFile => {
                 let file = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "path")?;
 
                 (
@@ -111,7 +94,7 @@ impl Tool for FilesystemTool {
                     Some(filesystem::WorkspaceCapability::File(file)),
                 )
             }
-            FilesystemToolOperation::WriteFile => {
+            FilesystemBasicTool::WriteFile => {
                 let file = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "path")?;
 
                 (
@@ -122,7 +105,7 @@ impl Tool for FilesystemTool {
                     Some(filesystem::WorkspaceCapability::File(file)),
                 )
             }
-            FilesystemToolOperation::CreateDirectory => {
+            FilesystemBasicTool::CreateDirectory => {
                 let file = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "path")?;
 
                 (
@@ -133,7 +116,7 @@ impl Tool for FilesystemTool {
                     Some(filesystem::WorkspaceCapability::File(file)),
                 )
             }
-            FilesystemToolOperation::RenamePath => {
+            FilesystemBasicTool::RenamePath => {
                 let source = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "source")?;
 
                 let destination =
@@ -157,7 +140,7 @@ impl Tool for FilesystemTool {
                     Some(filesystem::WorkspaceCapability::Rename { source, destination }),
                 )
             }
-            FilesystemToolOperation::DeletePath => {
+            FilesystemBasicTool::DeletePath => {
                 let file = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "path")?;
 
                 (

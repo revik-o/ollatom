@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
 
-#[path = "web_search/request.rs"]
+mod html;
 mod request;
 
 const GOOGLE_SEARCH_URL: &str = "https://www.google.com/search";
@@ -61,12 +61,21 @@ impl WebSearchResponse {
         self.error.as_ref()
     }
 
-    pub fn filter_html_code(&self) -> Result<String, WebSearchError> {
+    pub fn extract_plain_text(&self) -> Result<String, WebSearchError> {
         if let Some(error) = &self.error {
             return Err(error.clone());
         }
+        if !self.is_success() {
+            return Err(self.status_code.map_or_else(
+                || WebSearchError::Request("search response had no HTTP status".into()),
+                WebSearchError::HttpStatus,
+            ));
+        }
+        html::extract_plain_text(&self.body)
+    }
 
-        super::web_search_html::strip_html(&self.body)
+    pub fn filter_html_code(&self) -> Result<String, WebSearchError> {
+        self.extract_plain_text()
     }
 }
 

@@ -77,9 +77,7 @@ impl ConfigurationCommitRegistry {
             source: std::io::Error::other("commit result registry is poisoned"),
         })?;
 
-        Ok(statuses
-            .get(&operation_identifier)
-            .map(|receiver| commit_status(receiver)))
+        Ok(statuses.get(&operation_identifier).map(commit_status))
     }
 
     pub(crate) fn acknowledge(
@@ -92,10 +90,7 @@ impl ConfigurationCommitRegistry {
             source: std::io::Error::other("commit result registry is poisoned"),
         })?;
 
-        let Some(status) = statuses
-            .get(&operation_identifier)
-            .map(|receiver| commit_status(receiver))
-        else {
+        let Some(status) = statuses.get(&operation_identifier).map(commit_status) else {
             return Ok(None);
         };
 
@@ -126,6 +121,6 @@ fn commit_status(receiver: &watch::Receiver<ConfigurationCommitStatus>) -> Confi
     if status == ConfigurationCommitStatus::Pending && receiver.has_changed().is_err() {
         return ConfigurationCommitStatus::Failed("configuration commit task disconnected".into());
     }
-    
+
     status
 }

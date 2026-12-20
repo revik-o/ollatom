@@ -1,3 +1,4 @@
+#[path = "../common/mod.rs"]
 mod common;
 use common::{ProviderBehavior, ScriptedProvider, tool::EchoTool};
 use llm::*;
@@ -44,7 +45,5 @@ impl Tool for NamedEchoTool {
     }
 }
 
-#[path = "tool_contracts/call_validation.rs"]
 mod call_validation;
-#[path = "tool_contracts/tool_results.rs"]
 mod tool_results;

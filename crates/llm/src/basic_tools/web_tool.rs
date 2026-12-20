@@ -14,7 +14,7 @@ impl WebSearchTool {
     pub(super) fn new() -> Self {
         Self {
             definition: tool_support::create_tool_definition(
-                "web_search",
+                super::WebBasicTool::WebSearch.as_str(),
                 "Search Google and return filtered response text.",
                 json!({"query": {"type": "string", "minLength": 1}}),
                 &["query"],
@@ -59,13 +59,13 @@ impl Tool for WebSearchTool {
                 response = web_search(search_query.to_owned()) => response,
             };
             let filtered_text = web_search_response
-                .filter_html_code()
+                .extract_plain_text()
                 .map_err(|error| ToolFailure::Execution(error.to_string()))?;
 
             Ok(ToolOutput::success(
                 tool_plan.call.id,
                 json!({
-                    "tool": "web_search",
+                    "tool": super::WebBasicTool::WebSearch.as_str(),
                     "input": web_search_response.input,
                     "target_url": web_search_response.target_url,
                     "status_code": web_search_response.status_code,

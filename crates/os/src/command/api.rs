@@ -202,7 +202,7 @@ fn configured_directories(directories: &[PathBuf], description: &str) -> Result<
                 "{description} must not be the filesystem root"
             )));
         }
-        
+
         if !metadata.is_dir() {
             return Err(CommandError::InvalidAuthorization(format!(
                 "{description} is not a directory"

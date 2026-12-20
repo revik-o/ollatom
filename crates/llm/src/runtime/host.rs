@@ -31,6 +31,7 @@ pub(crate) struct RunHost {
     pub(super) state: Mutex<HostState>,
     pub(super) execution: Mutex<()>,
     pub(super) finalized: AtomicBool,
+    pub(super) command_execution_active: AtomicBool,
 }
 #[derive(Default)]
 pub(super) struct HostState {

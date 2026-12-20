@@ -13,7 +13,7 @@ pub(crate) fn start_run(
     let (stop_token, stop_handle) = stop_pair();
 
     let run_id = match request_data.runtime.as_ref() {
-        Some(runtime) => runtime.next_run_id()?,
+        Some(runtime) => runtime.next_run_identifier()?,
         None => crate::RunId(0),
     };
 
@@ -77,7 +77,7 @@ pub(crate) fn start_run(
 
             let terminal_event = terminal_event_for(&run_result);
             let (terminal_event_delivered, terminal_event_result) =
-                event_dispatcher.emit_with_durable_ack(terminal_event).await;
+                event_dispatcher.emit_with_durable_acknowledgement(terminal_event).await;
 
             match run_result {
                 Ok(LlmRunOutcome::Failed(mut failed_run)) => {
@@ -91,7 +91,7 @@ pub(crate) fn start_run(
                     error: terminal_event_result
                         .err()
                         .unwrap_or_else(|| LlmError::EventSink("terminal event was not acknowledged".into())),
-                    partial_response: response.into(),
+                    partial_response: response,
                     terminal_event_delivered: false,
                 })),
                 Ok(LlmRunOutcome::Cancelled(partial_response)) if terminal_event_delivered => {

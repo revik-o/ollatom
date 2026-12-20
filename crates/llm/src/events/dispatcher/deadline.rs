@@ -50,14 +50,13 @@ impl EventDispatcher {
     }
 
     fn event_delivery_timeout_error(&self, operation: &str) -> LlmError {
-        self.overall_deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-            .then_some(LlmError::Timeout(format!(
-                "overall run deadline expired while {operation}"
-            )))
-            .unwrap_or(LlmError::EventSink(format!(
+        if self.overall_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            LlmError::Timeout(format!("overall run deadline expired while {operation}"))
+        } else {
+            LlmError::EventSink(format!(
                 "event delivery exceeded {:?} while {operation}",
                 self.event_delivery_timeout
-            )))
+            ))
+        }
     }
 }

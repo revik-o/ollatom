@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 filesystem = { version = "0.0.1", path = "../../filesystem" }
+os = { version = "0.0.1", path = "../../os" }
 llm = { version = "0.0.1", path = "../../llm" }
 base64.workspace = true
 futures-util.workspace = true

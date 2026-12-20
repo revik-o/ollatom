@@ -1,17 +1,36 @@
-# Ollama real benchmark
+# Ollama benchmark
 
-The benchmark is opt-in because it downloads a model and creates a project next to the release executable. Run it with:
+The benchmark runs one local development stage per invocation. Each run starts a fresh conversation, works in the explicitly selected workspace and writes a JSONL log outside that workspace.
+
+## Run a stage
+
+```sh
+ollama-benchmark \
+  --workspace ./work \
+  --prompt ./prompts/stage.md \
+  --system-prompt ./prompts/system.md \
+  --log ./logs/stage.jsonl \
+  --model gemma4:e2b
+```
+
+Create the workspace and log directories first. The default tool domain is workspace filesystem operations. Command execution requires an explicit `--allow-command` pattern for each authorized command. Patterns use the runtime's anchored command-matching syntax. Additional executable directories and read-only toolchain directories can be supplied with `--executable-search-directory` and `--read-only-directory`; only supply the directories required by the stage. Commands have network access denied by default. `--allow-network` enables it for authorized agent commands, such as installing benchmark dependencies.
+
+Use `--read-only-files` to advertise only file listing and reading tools within the filesystem domain. Select `--no-tools` for an evaluation-only run. Use repeated `--context-file` options to include bounded workspace files in the prompt. A judge can require an exact final verdict using `--expected-text`.
+
+An independent verification command can be supplied with `--verify-program` and repeated `--verify-arg`. It runs through the same OS sandbox with network access denied. Repeated `--require-file` arguments verify nonempty regular files. `--clear-path` clears explicitly named workspace outputs before independent verification. No stage-specific language, framework or output path is built into the runner.
+
+Logs contain all received run stream items, the serialized run result, elapsed time, token usage and independent verification results. A run exits successfully only after a normal assistant stop and all configured checks pass. Ctrl+C requests cancellation.
+
+## Run the bundled React scenario
 
 ```sh
 ./run-real.sh
 ```
 
-Set `OLLAMA_BENCHMARK_MODEL` to use a different installed model. The default is `gemma4:e2b`.
+The launcher uses the tool versions from the repository's mise configuration. It locates Node and the actual Rust toolchain executables, supplies their installation directories read-only and builds the benchmark binary. Each run creates a fresh private directory under `target/release/ollama-run.*` for its workspace and logs, so previous runs remain available.
 
-Agent runs allow up to 60 minutes waiting for response headers or the next streamed chunk. The idle timer resets whenever a chunk arrives, including reasoning and tool-call output. There is no fixed overall run deadline, so an active stream can continue beyond one hour. This uses the existing optional `TransportOptions.stream_idle_timeout_ms` setting; `None` disables it for library callers.
+It starts a local Ollama daemon only if the configured local endpoint is unavailable; it stops only the daemon it launched. An unavailable remote endpoint fails immediately. Set `OLLAMA_BENCHMARK_MODEL` to select another model. The default is `gemma4:e2b`.
 
-The launcher builds the release executable, starts a native Ollama daemon only when one is not already available, pulls the selected model, runs all six stages, and stops only the daemon it started. Model data is kept in Ollama's normal local model store.
+The external scenario runs the Rust version check and three React stages in separate fresh model conversations against the same workspace. The generator is pinned to create-vite 9.2.1. Each React stage runs an independent build and verifies the expected output files. If a stage fails, the launcher stops and prints the artifact directory.
 
-The Rust benchmark accesses the model only through `llm::LlmRuntime`. Stages 1–2 discover the model, Stage 3 requires the agent to print Rust and Cargo versions from sandboxed `mise exec` commands, and Stages 4–6 create and extend a React project. It creates `ollama-react-test`, writes `stage-1.log` through `stage-6.log`, and leaves the generated project, ownership marker, build output, and logs beside the executable. Existing projects are replaced only when the ownership marker belongs to this benchmark.
-
-Agent runs use the generic file and command tools registered by `llm::register_basic_tools`, with full create, read, modify, rename, and delete access within `ollama-react-test`. The command policy permits `mise exec --` for Rust version checks and Node/npm/npx commands. The command sandbox exposes the active Node installation, Rustup toolchain, and Rust executable directory as read-only runtime paths. Agent commands may use network access for package installation; independent verification uses the same mise-managed Node toolchain with network access denied. After five command attempts fail specifically because the Node toolchain is inaccessible, that stage is logged as skipped and later stages continue. The benchmark contains no provider-specific tool implementations. Direct file tools reject absolute paths and parent traversal, and recursive listings omit `node_modules` and `dist`. System and user prompts are compiled into the executable from the `prompts` directory.
+Set `OLLAMA_BENCHMARK_JUDGE_MODEL` to an optional separate model for tool-free semantic evaluation of each React stage after deterministic verification. The judge receives the relevant bounded file contents and must return PASS. Failed or unavailable judges stop the scenario, with their logs retained for review.

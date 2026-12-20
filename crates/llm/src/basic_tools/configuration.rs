@@ -58,41 +58,43 @@ impl BasicToolConfiguration {
             .expect("basic tool configuration must be initialized during registration")
     }
 
-    pub(super) fn validate(&self) -> Result<(), crate::LlmError> {
+    pub(super) fn validate(&self, domains: super::BasicToolDomains) -> Result<(), crate::LlmError> {
         if !self.root_directory.is_absolute() {
             return Err(crate::LlmError::InvalidRequest(
                 "basic tool root must be an absolute path".into(),
             ));
         }
 
-        if self.maximum_file_size == 0 {
+        if domains.contains(super::BasicToolDomains::FILESYSTEM) && self.maximum_file_size == 0 {
             return Err(crate::LlmError::InvalidRequest(
                 "basic tool maximum file size must be greater than zero".into(),
             ));
         }
 
-        if self.command_timeout.is_zero() {
+        if domains.contains(super::BasicToolDomains::COMMAND) && self.command_timeout.is_zero() {
             return Err(crate::LlmError::InvalidRequest(
                 "basic tool command timeout must be greater than zero".into(),
             ));
         }
 
-        if self
-            .command_options
-            .executable_search_directories
-            .iter()
-            .chain(self.command_options.additional_read_only_directories.iter())
-            .any(|directory| !directory.is_absolute() || !directory.is_dir())
+        if domains.contains(super::BasicToolDomains::COMMAND)
+            && self
+                .command_options
+                .executable_search_directories
+                .iter()
+                .chain(self.command_options.additional_read_only_directories.iter())
+                .any(|directory| !directory.is_absolute() || !directory.is_dir())
         {
             return Err(crate::LlmError::InvalidRequest(
                 "sandbox command directories must be absolute existing directories".into(),
             ));
         }
 
-        if self
-            .excluded_directory_names
-            .iter()
-            .any(|directory_name| !is_directory_name(directory_name))
+        if domains.contains(super::BasicToolDomains::FILESYSTEM)
+            && self
+                .excluded_directory_names
+                .iter()
+                .any(|directory_name| !is_directory_name(directory_name))
         {
             return Err(crate::LlmError::InvalidRequest(
                 "excluded directories must be non-empty names without path separators".into(),

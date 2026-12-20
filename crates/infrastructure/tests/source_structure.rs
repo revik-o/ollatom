@@ -53,15 +53,15 @@ fn verify_directory_has_no_sqlx_references(directory_path: &Path, infrastructure
             verify_directory_has_no_sqlx_references(&entry_path, infrastructure_path);
             continue;
         }
-        
+
         let extension = entry_path.extension().and_then(|extension| extension.to_str());
-        
+
         if !matches!(extension, Some("rs") | Some("toml")) {
             continue;
         }
-        
+
         let source_text = fs::read_to_string(&entry_path).unwrap();
-        
+
         assert!(
             !source_text.contains("sqlx"),
             "{} references SQLx outside infrastructure",

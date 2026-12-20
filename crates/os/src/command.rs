@@ -65,7 +65,7 @@ pub use execution::execute_sandboxed_command;
 #[cfg(windows)]
 use identity::windows_file_identity;
 
-use identity::{directory_identity, display_command, executable_identity};
+use identity::{directory_identity, executable_identity};
 use monitor::monitor_command;
 use output::{append_output, command_semaphore, join_output_reader, output_drain_deadline, spawn_output_reader};
 
@@ -202,19 +202,20 @@ pub struct SandboxedCommandOptions {
 }
 
 impl SandboxedCommandOptions {
-    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn network_policy(mut self, network_policy: SandboxNetworkPolicy) -> Self {
         self.network_policy = network_policy;
         self
     }
 
-    #[must_use]
     pub fn executable_search_directory(mut self, directory: impl Into<PathBuf>) -> Self {
         self.executable_search_directories.push(directory.into());
         self
     }
 
-    #[must_use]
     pub fn additional_read_only_directory(mut self, directory: impl Into<PathBuf>) -> Self {
         self.additional_read_only_directories.push(directory.into());
         self
@@ -238,17 +239,86 @@ pub struct SandboxedCommandAuthorization {
 }
 
 #[must_use]
-pub struct CommandEntity {
+pub struct CommandHandle {
     command: String,
-    terminal_logs: Arc<Mutex<TerminalLogs>>,
+    terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_sender: watch::Sender<bool>,
     completion: Option<oneshot::Receiver<Result<CommandOutcome, CommandError>>>,
 }
 
-#[derive(Clone, Copy)]
+pub type CommandEntity = CommandHandle;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum OutputDestination {
     StandardOutput,
     StandardError,
+}
+
+#[derive(Clone, Default)]
+struct TerminalOutputBuffer {
+    blocks: Vec<Arc<OutputBlock>>,
+}
+
+#[derive(Clone, Default)]
+struct OutputBlock {
+    text: String,
+    spans: Vec<OutputSpan>,
+}
+
+#[derive(Clone)]
+struct OutputSpan {
+    destination: OutputDestination,
+    end: u16,
+}
+
+impl TerminalOutputBuffer {
+    fn append(&mut self, destination: OutputDestination, text: &str) -> Result<(), CommandError> {
+        if text.is_empty() {
+            return Ok(());
+        }
+
+        if self
+            .blocks
+            .last()
+            .is_none_or(|block| block.text.len().saturating_add(text.len()) > usize::from(u16::MAX))
+        {
+            self.blocks.push(Arc::new(OutputBlock::default()));
+        }
+        let block = Arc::make_mut(
+            self.blocks
+                .last_mut()
+                .ok_or_else(|| CommandError::Output("missing terminal output block".into()))?,
+        );
+        let end = u16::try_from(block.text.len().saturating_add(text.len()))
+            .map_err(|_| CommandError::Output("terminal output block is too large".into()))?;
+        block.text.push_str(text);
+        if let Some(span) = block.spans.last_mut()
+            && span.destination == destination
+        {
+            span.end = end;
+        } else {
+            block.spans.push(OutputSpan { destination, end });
+        }
+        Ok(())
+    }
+
+    fn snapshot(&self) -> TerminalLogs {
+        let mut logs = TerminalLogs::default();
+        for block in &self.blocks {
+            let mut start = 0;
+            for span in &block.spans {
+                let end = usize::from(span.end);
+                let text = &block.text[start..end];
+                match span.destination {
+                    OutputDestination::StandardOutput => logs.standard_output.push_str(text),
+                    OutputDestination::StandardError => logs.standard_error.push_str(text),
+                }
+                start = end;
+            }
+            logs.combined_output.push_str(&block.text);
+        }
+        logs
+    }
 }
 
 enum OutputMessage {
@@ -273,3 +343,7 @@ impl CommandOutcome {
         &self.terminal_logs
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/terminal_output.rs"]
+mod terminal_output_tests;

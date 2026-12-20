@@ -1,3 +1,4 @@
+#[path = "../support/mod.rs"]
 mod support;
 
 use infrastructure::{
@@ -33,9 +34,6 @@ fn relative_path_from_current_directory(target_path: &Path) -> PathBuf {
     relative_path
 }
 
-#[path = "project_persistence/path_identity.rs"]
 mod path_identity;
-#[path = "project_persistence/project_lifecycle.rs"]
 mod project_lifecycle;
-#[path = "project_persistence/validation.rs"]
 mod validation;

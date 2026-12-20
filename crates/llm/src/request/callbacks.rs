@@ -3,6 +3,25 @@ use crate::{InteractionReply, InteractionRequest, RunEvent, SequencedEvent};
 use std::{future::Future, sync::Arc};
 
 impl<State> RequestBuilder<State> {
+    pub fn event_callbacks(mut self, callbacks: crate::EventCallbacks) -> Self {
+        self.data.callbacks = callbacks;
+        self
+    }
+
+    pub fn on_model_trace_delta<Callback, CallbackFuture>(self, callback: Callback) -> Self
+    where
+        Callback: Fn(String) -> CallbackFuture + Send + Sync + 'static,
+        CallbackFuture: Future<Output = ()> + Send + 'static,
+    {
+        self.on_event_payload(
+            |event| match event {
+                RunEvent::ModelTraceDelta(delta) => Some(delta),
+                _ => None,
+            },
+            callback,
+        )
+    }
+
     pub fn on_event<Callback, CallbackFuture>(mut self, callback: Callback) -> Self
     where
         Callback: Fn(SequencedEvent) -> CallbackFuture + Send + Sync + 'static,

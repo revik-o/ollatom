@@ -2738,6 +2738,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -3284,6 +3285,7 @@ dependencies = [
  "futures-util",
  "llm",
  "mime_guess",
+ "os",
  "reqwest",
  "serde",
  "serde_json",
@@ -3300,7 +3302,9 @@ dependencies = [
  "llm",
  "ollama",
  "os",
+ "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

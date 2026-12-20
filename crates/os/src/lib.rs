@@ -1,11 +1,11 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod command;
+mod http;
 mod web_search;
-mod web_search_html;
 
 pub use command::{
-    CommandEntity, CommandError, CommandInvocation, CommandOutcome, CommandStatus, DirectoryIdentity,
+    CommandEntity, CommandError, CommandHandle, CommandInvocation, CommandOutcome, CommandStatus, DirectoryIdentity,
     ExecutableIdentity, SandboxFilesystemPolicy, SandboxNetworkPolicy, SandboxedCommandAuthorization,
     SandboxedCommandOptions, TerminalLogs, execute_command, execute_command_in_directory,
     execute_command_in_directory_with_arguments, execute_command_in_directory_with_arguments_and_options,
@@ -13,3 +13,5 @@ pub use command::{
 };
 
 pub use web_search::{WebSearchError, WebSearchResponse, search_target_host, web_search};
+
+pub use http::{BoundedHttpBodyError, read_bounded_response_bytes};

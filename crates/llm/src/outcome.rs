@@ -39,7 +39,7 @@ impl Usage {
                     .and_then(|token_count| token_count.checked_add(usage.reasoning_tokens.unwrap_or(0)))
                     .ok_or(UsageOverflow)?,
             };
-            
+
             total = total.checked_add(own_token_count).ok_or(UsageOverflow)?;
             pending_usage.extend(&usage.child_usage);
         }
@@ -47,16 +47,9 @@ impl Usage {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("token usage exceeds the supported range")]
 pub struct UsageOverflow;
-
-impl std::fmt::Display for UsageOverflow {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("token usage exceeds the supported range")
-    }
-}
-
-impl std::error::Error for UsageOverflow {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,9 +76,14 @@ pub struct AssistantRound {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolExecutionRecord {
-    pub call_id: String,
     pub name: String,
     pub output: ToolOutput,
+}
+
+impl ToolExecutionRecord {
+    pub fn call_id(&self) -> &str {
+        self.output.call_id()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -97,32 +95,13 @@ pub struct LlmResponse {
     pub usage: Usage,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PartialResponse {
-    pub provider: ProviderId,
-    pub model: ModelId,
-    pub assistant_rounds: Vec<AssistantRound>,
-    pub tool_executions: Vec<ToolExecutionRecord>,
-    pub usage: Usage,
-}
+pub type PartialResponse = LlmResponse;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FailedRun {
     pub error: LlmError,
     pub partial_response: PartialResponse,
     pub terminal_event_delivered: bool,
-}
-
-impl From<LlmResponse> for PartialResponse {
-    fn from(value: LlmResponse) -> Self {
-        Self {
-            provider: value.provider,
-            model: value.model,
-            assistant_rounds: value.assistant_rounds,
-            tool_executions: value.tool_executions,
-            usage: value.usage,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

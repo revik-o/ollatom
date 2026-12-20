@@ -5,7 +5,6 @@ use super::super::document::{
 use super::{ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, TypedYamlFile};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
-use std::sync::Arc;
 
 impl<Configuration> TypedYamlFile<Configuration>
 where
@@ -44,28 +43,10 @@ where
         &self,
         configuration: &Configuration,
     ) -> Result<ConfigurationCommitHandle, YamlConfigurationError> {
-        let runtime = tokio::runtime::Handle::try_current().map_err(|source| YamlConfigurationError::Coordination {
-            path: self.file.file_path.clone(),
-            source: std::io::Error::other(source),
-        })?;
-
         let configuration_contents = serialize_yaml_configuration(configuration, &self.file.file_path)?;
-        let (operation_identifier, completion_sender, completion_receiver) = self.file.register_commit()?;
         let configuration_file = self.file.clone();
-
-        runtime.spawn(async move {
-            let status = match configuration_file.replace_contents(configuration_contents).await {
-                Ok(()) => ConfigurationCommitStatus::Succeeded,
-                Err(error) => ConfigurationCommitStatus::Failed(error.to_string()),
-            };
-            completion_sender.send_replace(status);
-        });
-
-        Ok(ConfigurationCommitHandle {
-            operation_identifier,
-            completion_receiver,
-            coordinator: Arc::clone(&self.file.coordinator),
-        })
+        self.file
+            .start_commit(async move { configuration_file.replace_contents(configuration_contents).await })
     }
 
     pub async fn write(&self, configuration: &Configuration) -> Result<(), YamlConfigurationError> {

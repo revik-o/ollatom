@@ -46,7 +46,7 @@ pub(super) async fn web_search(search_query: impl Into<String>) -> WebSearchResp
     };
 
     let status_code = response.status().as_u16();
-    
+
     if !response.status().is_success() {
         return response_with_error(
             search_query,
@@ -163,40 +163,13 @@ fn build_pinned_client(validated_addresses: &[SocketAddr]) -> Result<Client, Web
         .map_err(|error| WebSearchError::Request(error.to_string()))
 }
 
-async fn read_bounded_response_body(mut response: Response) -> Result<Vec<u8>, WebSearchError> {
-    if response
-        .content_length()
-        .is_some_and(|content_length| content_length > u64::try_from(MAXIMUM_RESPONSE_SIZE_BYTES).unwrap_or(u64::MAX))
-    {
-        return Err(WebSearchError::ResponseTooLarge);
-    }
-
-    let initial_capacity = response
-        .content_length()
-        .and_then(|content_length| usize::try_from(content_length).ok())
-        .unwrap_or_default()
-        .min(MAXIMUM_RESPONSE_SIZE_BYTES);
-
-    let mut response_body = Vec::with_capacity(initial_capacity);
-
-    loop {
-        let response_chunk = response
-            .chunk()
-            .await
-            .map_err(|error| WebSearchError::ResponseBody(error.to_string()))?;
-
-        let Some(response_chunk) = response_chunk else {
-            return Ok(response_body);
-        };
-
-        let remaining_capacity = MAXIMUM_RESPONSE_SIZE_BYTES.saturating_sub(response_body.len());
-
-        if response_chunk.len() > remaining_capacity {
-            return Err(WebSearchError::ResponseTooLarge);
-        }
-
-        response_body.extend_from_slice(&response_chunk);
-    }
+async fn read_bounded_response_body(response: Response) -> Result<Vec<u8>, WebSearchError> {
+    crate::read_bounded_response_bytes(response, MAXIMUM_RESPONSE_SIZE_BYTES)
+        .await
+        .map_err(|error| match error {
+            crate::BoundedHttpBodyError::SizeLimitExceeded => WebSearchError::ResponseTooLarge,
+            crate::BoundedHttpBodyError::Transport(error) => WebSearchError::ResponseBody(error.to_string()),
+        })
 }
 
 fn response_with_error(

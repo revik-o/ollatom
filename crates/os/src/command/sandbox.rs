@@ -63,17 +63,6 @@ pub(super) fn build_sandbox_process(
     }
 
     for additional_directory in &authorization.filesystem_policy.additional_read_only_directories {
-        let mut parent_directories = additional_directory
-            .ancestors()
-            .filter(|directory| *directory != Path::new("/"))
-            .collect::<Vec<_>>();
-
-        parent_directories.reverse();
-
-        for parent_directory in parent_directories {
-            command.arg("--dir").arg(parent_directory);
-        }
-
         command
             .arg("--ro-bind")
             .arg(additional_directory)
@@ -100,9 +89,9 @@ pub(super) fn build_sandbox_process(
 
     command
         .arg("--")
-        .arg("/bin/bash")
+        .arg("/bin/sh")
         .arg("-c")
-        .arg("exec 0</dev/null; exec -a \"$0\" \"$0\" \"$@\"")
+        .arg("exec 0</dev/null; exec \"$0\" \"$@\"")
         .arg(&authorization.executable_path)
         .args(&authorization.arguments);
 
@@ -116,6 +105,19 @@ pub(super) fn build_sandbox_process(
     authorization: &SandboxedCommandAuthorization,
     pinned_executable: &std::fs::File,
 ) -> Result<Command, CommandError> {
+    use std::os::unix::fs::MetadataExt;
+
+    for component in authorization.executable_path.ancestors() {
+        let metadata = std::fs::symlink_metadata(component)
+            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+        if metadata.file_type().is_symlink() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+            return Err(CommandError::SandboxUnavailable(
+                "macOS can launch only executables in immutable system paths".into(),
+            ));
+        }
+    }
+    validate_pinned_executable_path(authorization, pinned_executable)?;
+
     let escaped_workspace = authorization
         .filesystem_policy
         .workspace_directory
@@ -145,20 +147,13 @@ pub(super) fn build_sandbox_process(
     command
         .arg("-p")
         .arg(sandbox_policy)
-        .arg("/bin/bash")
-        .arg("-c")
-        .arg("exec 3<&0; exec 0</dev/null; exec -a \"$0\" /dev/fd/3 \"$@\"")
         .arg(&authorization.executable_path)
         .args(&authorization.arguments)
         .current_dir(&authorization.filesystem_policy.workspace_directory)
         .env_clear()
         .envs(&authorization.environment);
 
-    let pinned_executable_for_child = pinned_executable
-        .try_clone()
-        .map_err(|error| CommandError::Spawn(error.to_string()))?;
-
-    command.stdin(Stdio::from(pinned_executable_for_child));
+    command.stdin(Stdio::null());
 
     Ok(command)
 }

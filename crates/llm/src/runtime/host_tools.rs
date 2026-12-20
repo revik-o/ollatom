@@ -147,10 +147,17 @@ impl RunHost {
             .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
             .map_or(requested_timeout, |remaining| requested_timeout.min(remaining));
 
+        let is_command = tool_call.name == crate::CommandBasicTool::ExecuteCommand.as_str();
+        let _command_execution_guard = CommandExecutionGuard::new(&self.command_execution_active, is_command);
+        let mut execution_future = tool.execute(tool_plan, authorization_grant);
+
         let tool_output = tokio::select! {
             biased;
             _ = self.stop.cancelled() => {
                 tool_stop.stop();
+                if is_command {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
+                }
 
                 let _ = self.events.emit(RunEvent::Tool(ToolEvent::Cancelled {
                     call_id: tool_call.id.clone(),
@@ -162,16 +169,20 @@ impl RunHost {
             _ = tokio::time::sleep(timeout) => {
                 tool_stop.stop();
 
+                if is_command {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
+                }
+
                 if self.overall_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
                     return Err(LlmError::Timeout("LLM run exceeded its overall deadline".into()));
                 }
-                
+
                 ToolOutput::failure(
                     tool_call.id.clone(),
                     ToolFailure::Timeout(format!("tool exceeded {timeout:?}")),
                 )
             },
-            execution_result = tool.execute(tool_plan, authorization_grant) => {
+            execution_result = &mut execution_future => {
                 match execution_result {
                     Ok(tool_output) => tool_output,
                     Err(failure) => ToolOutput::failure(tool_call.id.clone(), failure),
@@ -180,5 +191,27 @@ impl RunHost {
         };
 
         self.finish_tool_output(&tool_call, tool_output).await
+    }
+}
+
+struct CommandExecutionGuard<'a> {
+    active: &'a std::sync::atomic::AtomicBool,
+    is_command: bool,
+}
+
+impl<'a> CommandExecutionGuard<'a> {
+    fn new(active: &'a std::sync::atomic::AtomicBool, is_command: bool) -> Self {
+        if is_command {
+            active.store(true, std::sync::atomic::Ordering::Release);
+        }
+        Self { active, is_command }
+    }
+}
+
+impl Drop for CommandExecutionGuard<'_> {
+    fn drop(&mut self) {
+        if self.is_command {
+            self.active.store(false, std::sync::atomic::Ordering::Release);
+        }
     }
 }

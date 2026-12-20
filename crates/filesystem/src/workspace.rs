@@ -272,7 +272,7 @@ fn map_open_error(path: &Path, source: Error) -> FilesystemError {
     if source.raw_os_error() == Some(nix::libc::ELOOP) {
         return FilesystemError::SymbolicLinkNotAllowed { path: path.to_owned() };
     }
-    
+
     io_error(path, source)
 }
 

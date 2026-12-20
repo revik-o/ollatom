@@ -82,7 +82,7 @@ pub(crate) async fn load_llm_action_by_id(
         .fetch_optional(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to get LLM action", source))?;
-        
+
     let Some(action_row) = action_row else {
         return Ok(None);
     };

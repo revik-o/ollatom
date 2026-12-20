@@ -2,14 +2,14 @@ use lol_html::{RewriteStrSettings, doc_text, element, rewrite_str};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub(super) fn strip_html(source: &str) -> Result<String, crate::WebSearchError> {
+pub(super) fn extract_plain_text(source: &str) -> Result<String, super::WebSearchError> {
     let collected_text = Rc::new(RefCell::new(String::new()));
     let element_text = collected_text.clone();
     let content_text = collected_text.clone();
     let excluded_depth = Rc::new(Cell::new(0_usize));
     let element_excluded_depth = excluded_depth.clone();
     let content_excluded_depth = excluded_depth.clone();
-    
+
     rewrite_str(
         source,
         RewriteStrSettings::new()
@@ -47,7 +47,7 @@ pub(super) fn strip_html(source: &str) -> Result<String, crate::WebSearchError> 
                 Ok(())
             })),
     )
-    .map_err(|error| crate::WebSearchError::ResponseBody(error.to_string()))?;
+    .map_err(|error| super::WebSearchError::ResponseBody(error.to_string()))?;
     let output = collected_text.borrow();
     Ok(html_escape::decode_html_entities(output.as_str())
         .split_whitespace()

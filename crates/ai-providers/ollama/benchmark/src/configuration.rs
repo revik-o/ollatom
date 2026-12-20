@@ -1,0 +1,165 @@
+use crate::{BenchmarkResult, DEFAULT_MODEL_IDENTIFIER};
+use llm::BasicToolDomains;
+use os::{SandboxNetworkPolicy, SandboxedCommandOptions};
+use std::{ffi::OsString, path::PathBuf};
+
+pub const HELP: &str =
+    "Usage: ollama-benchmark --workspace DIR --prompt FILE --system-prompt FILE --log FILE [--model ID]
+Options:
+  --allow-command PATTERN           Repeat for authorized local commands
+  --executable-search-directory DIR Repeat for trusted executable locations
+  --read-only-directory DIR         Repeat for explicit read-only toolchain mounts
+  --exclude-directory NAME          Repeat for directories omitted from file listings
+  --allow-network                   Enable network access for authorized agent commands
+  --read-only-files                 Advertise only filesystem read and list tools
+  --no-tools                        Run a tool-free model evaluation
+  --context-file RELATIVE_PATH      Include a bounded workspace file as input
+  --verify-program PROGRAM          Run an independent sandboxed verification command
+  --verify-arg ARG                  Repeat for verification arguments
+  --clear-path RELATIVE_PATH        Clear a workspace entry before verification
+  --require-file RELATIVE_PATH      Require a nonempty workspace file after verification
+  --expected-text TEXT              Require the final assistant text to match exactly
+  --help                            Show this message";
+
+#[derive(Debug)]
+pub struct StageConfiguration {
+    pub workspace: PathBuf,
+    pub prompt: PathBuf,
+    pub system_prompt: PathBuf,
+    pub log: PathBuf,
+    pub model: String,
+    pub domains: BasicToolDomains,
+    pub read_only_files: bool,
+    pub command_patterns: Vec<String>,
+    pub command_options: SandboxedCommandOptions,
+    pub excluded_directories: Vec<String>,
+    pub context_files: Vec<PathBuf>,
+    pub verification_program: Option<OsString>,
+    pub verification_arguments: Vec<OsString>,
+    pub clear_paths: Vec<PathBuf>,
+    pub required_files: Vec<PathBuf>,
+    pub expected_text: Option<String>,
+}
+
+impl StageConfiguration {
+    pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> BenchmarkResult<Self> {
+        let mut arguments = arguments.into_iter();
+        let mut workspace = None;
+        let mut prompt = None;
+        let mut system_prompt = None;
+        let mut log = None;
+        let mut model = None;
+        let mut command_patterns = Vec::new();
+        let mut command_options = SandboxedCommandOptions::new();
+        let mut excluded_directories = Vec::new();
+        let mut context_files = Vec::new();
+        let mut verification_program = None;
+        let mut verification_arguments = Vec::new();
+        let mut clear_paths = Vec::new();
+        let mut required_files = Vec::new();
+        let mut expected_text = None;
+        let mut no_tools = false;
+        let mut read_only_files = false;
+
+        while let Some(argument) = arguments.next() {
+            let flag = argument.into_string().map_err(|_| "option names must be UTF-8")?;
+            match flag.as_str() {
+                "--read-only-files" => {
+                    read_only_files = true;
+                    continue;
+                }
+                "--no-tools" => {
+                    no_tools = true;
+                    continue;
+                }
+                "--allow-network" => {
+                    command_options = command_options.network_policy(SandboxNetworkPolicy::Allowed);
+                    continue;
+                }
+                _ => {}
+            }
+
+            let value = arguments.next().ok_or_else(|| format!("missing value for {flag}"))?;
+            match flag.as_str() {
+                "--workspace" => workspace = Some(PathBuf::from(value)),
+                "--prompt" => prompt = Some(PathBuf::from(value)),
+                "--system-prompt" => system_prompt = Some(PathBuf::from(value)),
+                "--log" => log = Some(PathBuf::from(value)),
+                "--model" => model = Some(utf8_value(value, &flag)?),
+                "--allow-command" => {
+                    let pattern = utf8_value(value, &flag)?;
+                    llm::CommandPattern::new(&pattern)?;
+                    command_patterns.push(pattern);
+                }
+                "--executable-search-directory" => command_options = command_options.executable_search_directory(value),
+                "--read-only-directory" => command_options = command_options.additional_read_only_directory(value),
+                "--exclude-directory" => excluded_directories.push(utf8_value(value, &flag)?),
+                "--context-file" => context_files.push(PathBuf::from(value)),
+                "--verify-program" => verification_program = Some(value),
+                "--verify-arg" => verification_arguments.push(value),
+                "--clear-path" => clear_paths.push(PathBuf::from(value)),
+                "--require-file" => required_files.push(PathBuf::from(value)),
+                "--expected-text" => expected_text = Some(utf8_value(value, &flag)?),
+                _ => return Err(format!("unknown option: {flag}").into()),
+            }
+        }
+
+        if no_tools && !command_patterns.is_empty() {
+            return Err("--no-tools cannot be combined with --allow-command".into());
+        }
+        if command_patterns.is_empty() && command_options.network_policy == SandboxNetworkPolicy::Allowed {
+            return Err("--allow-network requires an explicitly authorized command".into());
+        }
+        if verification_program.is_none() && (!verification_arguments.is_empty() || !clear_paths.is_empty()) {
+            return Err("verification arguments and clear paths require --verify-program".into());
+        }
+
+        let domains = if no_tools {
+            BasicToolDomains::NONE
+        } else if command_patterns.is_empty() {
+            BasicToolDomains::FILESYSTEM
+        } else {
+            BasicToolDomains::LOCAL
+        };
+
+        Ok(Self {
+            workspace: workspace.ok_or("--workspace is required")?,
+            prompt: prompt.ok_or("--prompt is required")?,
+            system_prompt: system_prompt.ok_or("--system-prompt is required")?,
+            log: log.ok_or("--log is required")?,
+            model: normalize_model(model.as_deref())?,
+            domains,
+            read_only_files,
+            command_patterns,
+            command_options,
+            excluded_directories,
+            context_files,
+            verification_program,
+            verification_arguments,
+            clear_paths,
+            required_files,
+            expected_text,
+        })
+    }
+}
+
+fn utf8_value(value: OsString, option: &str) -> BenchmarkResult<String> {
+    value
+        .into_string()
+        .map_err(|_| format!("{option} requires UTF-8 text").into())
+}
+
+fn normalize_model(value: Option<&str>) -> BenchmarkResult<String> {
+    let environment_model = std::env::var("OLLAMA_BENCHMARK_MODEL").ok();
+    let model = value
+        .or(environment_model.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(DEFAULT_MODEL_IDENTIFIER);
+    let model = if model.rsplit('/').next().is_some_and(|name| name.contains(':')) {
+        model.to_owned()
+    } else {
+        format!("{model}:latest")
+    };
+    Ok(llm::ModelId::new(model)?.as_str().to_owned())
+}

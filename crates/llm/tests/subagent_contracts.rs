@@ -51,7 +51,7 @@ fn default_subagent_profile() -> SubagentProfile {
         provider: ProviderId::new("gemini").unwrap(),
         model: Some(ModelId::new("child-model").unwrap()),
         system_prompt: Some("review".into()),
-        tool_names: vec![],
+        tool_names: Default::default(),
         policy: RunPolicy::default(),
         timeout: None,
         allow_context: false,

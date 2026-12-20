@@ -53,12 +53,12 @@ impl RunHost {
     pub(super) async fn emit_tool_started(&self, tool_call: &ToolCall) -> Result<(), LlmError> {
         let (durable_acknowledged, delivery_result) = self
             .events
-            .emit_with_durable_ack(RunEvent::Tool(ToolEvent::Started {
+            .emit_with_durable_acknowledgement(RunEvent::Tool(ToolEvent::Started {
                 call: tool_call.clone(),
             }))
             .await;
 
-        durable_acknowledged.then_some(Ok(())).unwrap_or(delivery_result)
+        if durable_acknowledged { Ok(()) } else { delivery_result }
     }
 
     pub(super) async fn finish_tool_output(
@@ -105,9 +105,8 @@ impl RunHost {
                 finished_event_was_delivered: false,
             },
         );
-        
+
         host_state.tool_records.push(crate::ToolExecutionRecord {
-            call_id: tool_call.id.clone(),
             name: tool_call.name.clone(),
             output: tool_output.clone(),
         });
@@ -139,7 +138,7 @@ impl RunHost {
 
         let (durable_acknowledged, delivery_result) = self
             .events
-            .emit_with_durable_ack(RunEvent::Tool(ToolEvent::Finished { output }))
+            .emit_with_durable_acknowledgement(RunEvent::Tool(ToolEvent::Finished { output }))
             .await;
 
         if durable_acknowledged {

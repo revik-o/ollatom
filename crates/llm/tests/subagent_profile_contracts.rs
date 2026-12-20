@@ -40,7 +40,7 @@ fn reviewer_profile() -> SubagentProfile {
         provider: ProviderId::new("gemini").unwrap(),
         model: Some(ModelId::new("gemini-test").unwrap()),
         system_prompt: Some("review".into()),
-        tool_names: vec![],
+        tool_names: Default::default(),
         policy: RunPolicy::default(),
         timeout: None,
         allow_context: false,
@@ -103,7 +103,7 @@ fn subagent_profiles_reject_invalid_tool_names() {
     let mut profile_registry = SubagentProfileRegistry::default();
     let profile_identifier = SubagentProfileId::new("reviewer").unwrap();
     let mut profile = reviewer_profile();
-    profile.tool_names.push("invalid tool name".into());
+    profile.tool_names.insert("invalid tool name".into());
 
     assert!(matches!(
         profile_registry.register(profile_identifier, profile),

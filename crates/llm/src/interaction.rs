@@ -6,6 +6,12 @@ use std::collections::BTreeSet;
 #[serde(transparent)]
 pub struct InteractionId(pub u64);
 
+impl std::fmt::Display for InteractionId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuestionKind {
@@ -113,11 +119,11 @@ impl AskUserRequest {
             if answer.values.iter().collect::<BTreeSet<_>>().len() != answer.values.len() {
                 return invalid_interaction("answer values must be unique");
             }
-            
+
             if accepts_single_value && !answer.values.is_empty() && answer.free_form.is_some() {
                 return invalid_interaction("this question accepts only one value");
             }
-            
+
             if answer.values.is_empty() && answer.free_form.is_none() {
                 return invalid_interaction("an answer cannot be empty");
             }

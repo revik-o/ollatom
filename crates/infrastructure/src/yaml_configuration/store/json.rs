@@ -3,21 +3,20 @@ use super::super::document::{
     read_configuration_document, read_value_from_configuration_document, validate_configuration_key,
 };
 use super::{
-    ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, JsonConfigurationStore,
-    JsonConfigurationUpdate,
+    ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, YamlConfigurationStore,
+    YamlConfigurationUpdate,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
-impl JsonConfigurationStore {
+impl YamlConfigurationStore {
     pub fn file_path(&self) -> &Path {
         &self.file.file_path
     }
 
-    pub fn create_update(&self) -> JsonConfigurationUpdate {
-        JsonConfigurationUpdate {
+    pub fn create_update(&self) -> YamlConfigurationUpdate {
+        YamlConfigurationUpdate {
             configuration_store: self.clone(),
             parameters: BTreeMap::new(),
         }
@@ -27,7 +26,7 @@ impl JsonConfigurationStore {
         &self,
         configuration_key: impl Into<String>,
         configuration_value: impl Into<Value>,
-    ) -> Result<JsonConfigurationUpdate, YamlConfigurationError> {
+    ) -> Result<YamlConfigurationUpdate, YamlConfigurationError> {
         self.create_update()
             .add_parameter(configuration_key, configuration_value)
     }
@@ -57,7 +56,7 @@ impl JsonConfigurationStore {
         self.file.acknowledge_commit(operation_identifier)
     }
 }
-impl JsonConfigurationUpdate {
+impl YamlConfigurationUpdate {
     pub fn add_parameter(
         mut self,
         configuration_key: impl Into<String>,
@@ -73,26 +72,9 @@ impl JsonConfigurationUpdate {
     }
 
     pub fn commit(self) -> Result<ConfigurationCommitHandle, YamlConfigurationError> {
-        let runtime = tokio::runtime::Handle::try_current().map_err(|source| YamlConfigurationError::Coordination {
-            path: self.configuration_store.file.file_path.clone(),
-            source: std::io::Error::other(source),
-        })?;
-
         let configuration_file = self.configuration_store.file.clone();
-        let (operation_identifier, completion_sender, completion_receiver) = configuration_file.register_commit()?;
-
-        runtime.spawn(async move {
-            let status = match configuration_file.apply_parameters(self.parameters).await {
-                Ok(()) => ConfigurationCommitStatus::Succeeded,
-                Err(error) => ConfigurationCommitStatus::Failed(error.to_string()),
-            };
-            completion_sender.send_replace(status);
-        });
-
-        Ok(ConfigurationCommitHandle {
-            operation_identifier,
-            completion_receiver,
-            coordinator: Arc::clone(&self.configuration_store.file.coordinator),
-        })
+        self.configuration_store
+            .file
+            .start_commit(async move { configuration_file.apply_parameters(self.parameters).await })
     }
 }

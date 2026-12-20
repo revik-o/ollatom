@@ -13,17 +13,15 @@ mod file;
 mod json;
 mod typed;
 
-pub use factory::{create_json_configuration_store, create_typed_yaml_file};
+pub use factory::{open_or_create_typed_yaml_file, open_or_create_yaml_configuration_store};
+pub use factory::{
+    open_or_create_typed_yaml_file as create_typed_yaml_file,
+    open_or_create_yaml_configuration_store as create_json_configuration_store,
+};
+pub use filesystem::AtomicCommitStatus as ConfigurationCommitStatus;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ConfigurationCommitIdentifier(u64);
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ConfigurationCommitStatus {
-    Pending,
-    Succeeded,
-    Failed(String),
-}
 
 #[derive(Debug, Default)]
 pub(crate) struct ConfigurationCommitRegistry {
@@ -44,7 +42,7 @@ struct ConfigurationFile {
 }
 
 #[derive(Clone, Debug)]
-pub struct JsonConfigurationStore {
+pub struct YamlConfigurationStore {
     file: ConfigurationFile,
 }
 
@@ -63,8 +61,8 @@ impl<Configuration> Clone for TypedYamlFile<Configuration> {
 }
 
 #[derive(Debug)]
-pub struct JsonConfigurationUpdate {
-    configuration_store: JsonConfigurationStore,
+pub struct YamlConfigurationUpdate {
+    configuration_store: YamlConfigurationStore,
     parameters: BTreeMap<String, Value>,
 }
 
@@ -73,3 +71,6 @@ pub struct ConfigurationCommitHandle {
     completion_receiver: watch::Receiver<ConfigurationCommitStatus>,
     coordinator: Arc<ConfigurationCoordinator>,
 }
+
+pub type JsonConfigurationStore = YamlConfigurationStore;
+pub type JsonConfigurationUpdate = YamlConfigurationUpdate;

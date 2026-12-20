@@ -1,5 +1,5 @@
 use super::interactions::InteractionHub;
-use super::{LlmRuntime, ProviderRegistration, RuntimeInner};
+use super::{LlmRuntime, ProviderRegistration, RuntimeState};
 use crate::{
     IntoModelId, LlmError, LlmProvider, ModelId, RunEventSink, SubagentProfileRegistry, SubagentRunner, ToolRegistry,
 };
@@ -93,7 +93,7 @@ impl LlmRuntimeBuilder {
         }
 
         Ok(LlmRuntime {
-            inner: Arc::new(RuntimeInner {
+            inner: Arc::new(RuntimeState {
                 providers,
                 tools: Arc::new(self.tools),
                 event_sink: self.event_sink,
@@ -101,7 +101,7 @@ impl LlmRuntimeBuilder {
                 profiles: Arc::new(self.profiles),
                 subagent_runner: self.subagent_runner,
                 authorizer: self.authorizer,
-                next_run_id: AtomicU64::new(1),
+                next_run_identifier: AtomicU64::new(1),
                 active: Mutex::new(BTreeMap::new()),
             }),
         })

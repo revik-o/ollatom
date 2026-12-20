@@ -26,7 +26,7 @@ impl RunEventStream {
     pub async fn next(&mut self) -> Option<RunStreamItem> {
         loop {
             let event_available = self.event_queue.notify.notified();
-            
+
             if let Some(event) = self.event_queue.pop() {
                 return Some(event);
             }
@@ -34,7 +34,7 @@ impl RunEventStream {
             if self.event_queue.closed.load(Ordering::SeqCst) {
                 return self.event_queue.pop();
             }
-            
+
             event_available.await;
         }
     }

@@ -18,5 +18,9 @@ filesystem = { version = "0.0.1", path = "../../../filesystem" }
 ollama = { version = "0.0.1", path = ".." }
 llm = { version = "0.0.1", path = "../../../llm" }
 os = { version = "0.0.1", path = "../../../os" }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "signal", "fs", "io-util", "io-std"] }
 serde_json.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

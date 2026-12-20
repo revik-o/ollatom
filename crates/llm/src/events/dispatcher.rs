@@ -114,10 +114,10 @@ impl EventDispatcher {
         )
     }
     pub async fn emit(&self, event: RunEvent) -> Result<(), LlmError> {
-        self.emit_with_durable_ack(event).await.1
+        self.emit_with_durable_acknowledgement(event).await.1
     }
 
-    pub(crate) async fn emit_with_durable_ack(&self, event: RunEvent) -> (bool, Result<(), LlmError>) {
+    pub(crate) async fn emit_with_durable_acknowledgement(&self, event: RunEvent) -> (bool, Result<(), LlmError>) {
         let event_delivery_deadline = Instant::now().checked_add(self.event_delivery_timeout);
         let mut state = match self.lock_for_event_delivery(event_delivery_deadline).await {
             Ok(state) => state,
@@ -178,7 +178,7 @@ impl EventDispatcher {
         if !event_is_terminal {
             self.event_queue.push(sequenced_event.clone());
         }
-        
+
         state.next_sequence = next_sequence;
         state.terminal = event_is_terminal;
 
@@ -226,7 +226,7 @@ impl EventDispatcher {
         if event_is_terminal {
             self.event_queue.push(sequenced_event);
         }
-        
+
         (true, Ok(()))
     }
 

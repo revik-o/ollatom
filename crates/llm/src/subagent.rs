@@ -1,7 +1,7 @@
 use crate::{BoxFuture, ConversationMessage, LlmOptions, ModelId, ProviderId, RunPolicy, StopToken, Usage};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     sync::Arc,
     time::Duration,
 };
@@ -27,6 +27,20 @@ impl SubagentProfileId {
     }
 }
 
+impl std::fmt::Display for SubagentProfileId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for SubagentProfileId {
+    type Err = crate::LlmError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::new(value)
+    }
+}
+
 impl<'de> Deserialize<'de> for SubagentProfileId {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
@@ -39,7 +53,7 @@ pub struct SubagentProfile {
     pub provider: ProviderId,
     pub model: Option<ModelId>,
     pub system_prompt: Option<String>,
-    pub tool_names: Vec<String>,
+    pub tool_names: BTreeSet<String>,
     pub policy: RunPolicy,
     pub timeout: Option<Duration>,
     pub allow_context: bool,
@@ -54,34 +68,32 @@ pub struct SubagentProfileRegistry {
 
 impl SubagentProfileRegistry {
     pub fn register(&mut self, profile_id: SubagentProfileId, profile: SubagentProfile) -> Result<(), crate::LlmError> {
-        let tool_names = profile.tool_names.iter().collect::<BTreeSet<_>>();
-        let has_invalid_timeout = profile.timeout.is_some_and(|timeout| timeout.is_zero());
-
-        let has_invalid_tool_name = profile
-            .tool_names
-            .iter()
-            .any(|name| !crate::ids::is_valid_identifier(name));
-
-        let has_duplicate_tool_names = tool_names.len() != profile.tool_names.len();
-
-        let profile_is_invalid = has_invalid_timeout || has_invalid_tool_name || has_duplicate_tool_names;
-
-        if profile_is_invalid {
+        if profile.timeout.is_some_and(|timeout| timeout.is_zero()) {
             return Err(crate::LlmError::InvalidRequest(
-                "subagent profile contains an invalid budget or tool name".into(),
+                "subagent profile timeout must be positive".into(),
             ));
         }
 
-        if self.profiles.contains_key(&profile_id) {
+        if let Some(name) = profile
+            .tool_names
+            .iter()
+            .find(|name| !crate::ids::is_valid_identifier(name))
+        {
             return Err(crate::LlmError::InvalidRequest(format!(
-                "duplicate subagent profile {}",
-                profile_id.as_str()
+                "invalid subagent tool name: {name}"
             )));
         }
 
-        self.profiles.insert(profile_id, profile);
-
-        Ok(())
+        match self.profiles.entry(profile_id) {
+            Entry::Vacant(entry) => {
+                entry.insert(profile);
+                Ok(())
+            }
+            Entry::Occupied(entry) => Err(crate::LlmError::InvalidRequest(format!(
+                "duplicate subagent profile {}",
+                entry.key()
+            ))),
+        }
     }
 
     pub fn get(&self, profile_id: &SubagentProfileId) -> Option<&SubagentProfile> {
@@ -105,8 +117,6 @@ impl InvokeSubagentRequest {
                 "subagent task cannot be empty".into(),
             ));
         }
-
-        SubagentProfileId::new(self.profile.as_str())?;
 
         Ok(())
     }

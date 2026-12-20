@@ -74,7 +74,7 @@ pub(crate) async fn insert_llm_action(
                     "LLM action status event sequence exceeds the u32 range",
                 )
             })?;
-            
+
         status_events.push(
             insert_action_status_event(database_transaction, llm_action_id, sequence_number, status_event_input).await?,
         );

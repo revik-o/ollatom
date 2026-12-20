@@ -127,7 +127,7 @@ pub(crate) fn validate_action_status_event_sequence(
         validate_action_status_transition(previous_status, event.status)?;
         previous_status = event.status;
     }
-    
+
     Ok(())
 }
 

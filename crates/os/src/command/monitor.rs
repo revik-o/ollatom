@@ -3,7 +3,7 @@ use super::*;
 pub(super) async fn monitor_command(
     command_text: String,
     authorization: SandboxedCommandAuthorization,
-    terminal_logs: Arc<Mutex<TerminalLogs>>,
+    terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_receiver: watch::Receiver<bool>,
 ) -> Result<CommandOutcome, CommandError> {
     #[cfg(windows)]
@@ -188,7 +188,7 @@ pub(super) async fn monitor_command(
         let process_status =
             process_status.ok_or_else(|| CommandError::Output("process status was unavailable".into()))?;
 
-        let final_terminal_logs = terminal_logs.lock().map_or_else(
+        let output = terminal_logs.lock().map_or_else(
             |poisoned| poisoned.into_inner().clone(),
             |terminal_logs| terminal_logs.clone(),
         );
@@ -197,7 +197,7 @@ pub(super) async fn monitor_command(
             command: command_text,
             exit_code: process_status.code(),
             status: CommandStatus::from_exit(terminated, process_status.success()),
-            terminal_logs: final_terminal_logs,
+            terminal_logs: output.snapshot(),
         })
     }
 }

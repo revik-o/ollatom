@@ -23,6 +23,7 @@ pub(super) fn system_root_directory() -> Result<PathBuf, CommandError> {
 pub(super) fn build_windows_environment(
     authorized_environment: &BTreeMap<OsString, OsString>,
     authorization: &SandboxedCommandAuthorization,
+    temporary_directory: &Path,
 ) -> Result<Vec<(OsString, OsString)>, CommandError> {
     let workspace_directory = authorization
         .filesystem_policy
@@ -34,7 +35,7 @@ pub(super) fn build_windows_environment(
 
     let system_directory = PathBuf::from(&system_root).join("System32").into_os_string();
 
-    let mut executable_search_directories = vec![system_directory];
+    let mut executable_search_directories = Vec::new();
 
     executable_search_directories.extend(
         authorization
@@ -44,6 +45,7 @@ pub(super) fn build_windows_environment(
             .map(|directory| directory.as_os_str().to_owned()),
     );
 
+    executable_search_directories.push(system_directory);
     let executable_search_directories = std::env::join_paths(executable_search_directories)
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
@@ -51,8 +53,8 @@ pub(super) fn build_windows_environment(
         (OsString::from("HOME"), workspace_directory.clone()),
         (OsString::from("PATH"), executable_search_directories),
         (OsString::from("SystemRoot"), system_root.clone()),
-        (OsString::from("TEMP"), workspace_directory.clone()),
-        (OsString::from("TMP"), workspace_directory.clone()),
+        (OsString::from("TEMP"), temporary_directory.as_os_str().to_owned()),
+        (OsString::from("TMP"), temporary_directory.as_os_str().to_owned()),
         (OsString::from("USERPROFILE"), workspace_directory.clone()),
         (OsString::from("WINDIR"), system_root),
     ]);
@@ -97,17 +99,20 @@ pub(crate) fn quote_windows_argument(argument: &str) -> String {
         if character == '\\' {
             backslash_count = backslash_count.saturating_add(1);
         } else if character == '"' {
-            quoted_argument.push_str(&"\\".repeat(backslash_count.saturating_mul(2).saturating_add(1)));
+            quoted_argument.extend(std::iter::repeat_n(
+                '\\',
+                backslash_count.saturating_mul(2).saturating_add(1),
+            ));
             quoted_argument.push('"');
             backslash_count = 0;
         } else {
-            quoted_argument.push_str(&"\\".repeat(backslash_count));
+            quoted_argument.extend(std::iter::repeat_n('\\', backslash_count));
             quoted_argument.push(character);
             backslash_count = 0;
         }
     }
 
-    quoted_argument.push_str(&"\\".repeat(backslash_count.saturating_mul(2)));
+    quoted_argument.extend(std::iter::repeat_n('\\', backslash_count.saturating_mul(2)));
     quoted_argument.push('"');
 
     quoted_argument

@@ -1,3 +1,4 @@
+#[path = "../support/mod.rs"]
 mod support;
 
 use infrastructure::{
@@ -19,7 +20,5 @@ fn status_event(status: LlmActionStatus) -> LlmActionStatusEventInput {
     LlmActionStatusEventInput { status, payload: None }
 }
 
-#[path = "typed_persistence/action_transitions.rs"]
 mod action_transitions;
-#[path = "typed_persistence/chat_transactions.rs"]
 mod chat_transactions;

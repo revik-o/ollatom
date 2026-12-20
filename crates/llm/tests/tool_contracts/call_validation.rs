@@ -47,7 +47,7 @@ async fn duplicate_tool_call_ids_reuse_the_first_result() {
 
     assert_eq!(executions.load(Ordering::SeqCst), 1);
     assert_eq!(response.tool_executions.len(), 1);
-    assert_eq!(response.tool_executions[0].call_id, "call-1");
+    assert_eq!(response.tool_executions[0].call_id(), "call-1");
 }
 
 #[tokio::test]

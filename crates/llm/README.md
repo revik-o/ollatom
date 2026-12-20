@@ -9,27 +9,25 @@ The public API supports an injected runtime and an optional process-global facad
 ### 1. Runtime Initialization and Global Facade
 
 ```rust
-use llm::{LlmRuntimeBuilder, LlmProvider, ToolRegistry, Llm};
+use llm::{LlmRuntimeBuilder, LlmProvider, ToolRegistry, Llm, LlmError};
 use std::sync::Arc;
 
-let mut tools = ToolRegistry::new();
-// tools.register(...)?;
-
-let runtime = LlmRuntimeBuilder::new()
-    .provider_with_default(provider, "qwen3:4b")
-    .tools(tools)
-    .build()?;
-
-// Optionally install the runtime globally to use the `Llm` facade anywhere
-Llm::install_global(runtime)?;
+fn install_runtime(provider: Arc<dyn LlmProvider>) -> Result<(), LlmError> {
+    let runtime = LlmRuntimeBuilder::new()
+        .provider_with_default(provider, "qwen3:4b")
+        .tools(ToolRegistry::new())
+        .build()?;
+    Llm::install_global(runtime)
+}
 ```
 **Description:** Demonstrates how to configure and build the `LlmRuntime`. You can register providers, provide a tool registry, and configure event sinks or subagent profiles. Installing it globally via `Llm::install_global` allows you to create requests using `Llm::init` without passing around the runtime reference.
 
 ### 2. Building and Executing Requests
 
-```rust
+```rust,no_run
 use llm::{Llm, BuiltInProvider, ReasoningEffort, LlmRunOutcome};
 
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
 let run = Llm::init(BuiltInProvider::Ollama)
     .model("qwen3:4b")
     .effort(ReasoningEffort::Medium)
@@ -38,16 +36,18 @@ let run = Llm::init(BuiltInProvider::Ollama)
     .user_message("Inspect the project")
     .send()?;
 
-let run_id = run.id();
+let _run_id = run.id();
 
 match run.await? {
     LlmRunOutcome::Completed(response) => {
         for assistant_round in &response.assistant_rounds {
             println!("Round {}: {}", assistant_round.round_number, assistant_round.text);
+
             if let Some(reasoning) = &assistant_round.visible_reasoning {
                 println!("Reasoning: {}", reasoning);
             }
         }
+
         println!("Tokens used: {}", response.usage.total_tokens_including_children()?);
     },
     LlmRunOutcome::Cancelled(partial) => {
@@ -58,30 +58,40 @@ match run.await? {
         println!("Preserved {} assistant rounds.", failed.partial_response.assistant_rounds.len());
     }
 }
+
+# Ok(())
+# }
 ```
 **Description:** Demonstrates how to build an LLM request using the global facade. You can specify the target provider, model, system prompt, and allowed tools. Calling `.send()` validates that a Tokio runtime is available, starts execution immediately, and returns `Result<LlmRun, LlmError>`. Awaiting the `LlmRun` yields the final `LlmRunOutcome`: a completed response, a cancelled partial response, or a `FailedRun` with its error and preserved assistant rounds. Each assistant round retains its own text, reasoning, tool calls, finish reason, and usage. `FailedRun.terminal_event_delivered` reports whether the terminal event reached the dispatcher and configured sink.
 
 ### 3. Transport Deadlines
 
-`TransportOptions.overall_timeout_ms` sets the run deadline. For Ollama, `stream_idle_timeout_ms` bounds waiting for response headers and each subsequent streamed chunk, resetting whenever a chunk arrives; `None` disables this idle timeout. `event_delivery_timeout_ms` bounds a single event-sink write and time spent waiting for the event dispatcher; it defaults to 5,000 ms. Each event operation uses the shorter of that value and the remaining run deadline. A zero timeout is rejected. Timeouts after provider startup produce `FailedRun` and retain available partial output and completed tool records.
+`TransportOptions.overall_timeout_ms` sets the run deadline. `stream_idle_timeout_ms` configures the provider transport idle timeout; `None` leaves it to the provider. `event_delivery_timeout_ms` bounds a single event-sink write and time spent waiting for the event dispatcher; it defaults to 5,000 ms. Each event operation uses the shorter of that value and the remaining run deadline. A zero timeout is rejected. Timeouts after provider startup produce `FailedRun` and retain available partial output and completed tool records.
 
 ### 4. Event Streaming and Policy
 
-```rust
-use llm::{Llm, BuiltInProvider, RunEvent, AllowedPermissions};
+```rust,no_run
+use llm::{Llm, BuiltInProvider, RunEvent, RunStreamItem};
 use std::path::PathBuf;
-
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
 let mut run = Llm::init(BuiltInProvider::Ollama)
     .user_message("Analyze these files and run the tests")
     .trusted_folders([PathBuf::from("/path/to/project")])
-    .allowed(AllowedPermissions::ALL_FILESYSTEM_ACCESS)
     .stream_approval_requests()
     .send()?;
 
 let mut stream = run.take_event_stream().expect("stream available");
 
-while let Some(sequenced_event) = stream.next().await {
-    match sequenced_event.event {
+while let Some(item) = stream.next().await {
+    match &item {
+        RunStreamItem::Lagged(lag) => eprintln!("Missed {} events", lag.missing_event_count),
+        RunStreamItem::DeliveryFailed(failure) => eprintln!("Delivery failed: {}", failure.message),
+        _ => {}
+    }
+
+    let Some(event) = item.into_event() else { continue };
+
+    match event {
         RunEvent::ResponseDelta(text) => print!("{}", text),
         RunEvent::Tool(tool_event) => println!("Tool event: {:?}", tool_event),
         RunEvent::Completed => println!("\nRun finished."),
@@ -89,7 +99,9 @@ while let Some(sequenced_event) = stream.next().await {
     }
 }
 
-let outcome = run.await?;
+let _outcome = run.await?;
+# Ok(())
+# }
 ```
 **Description:** `LlmRun` provides an event stream to observe the execution in real time. This is useful for streaming text deltas to a user interface, observing tool execution states, and tracking usage metrics. Additionally, this shows configuring `RunPolicy` parameters like `trusted_folders` and `AllowedPermissions` to constrain what tools can do during execution.
 
@@ -126,6 +138,7 @@ impl Tool for GreeterTool {
             normalized_arguments: call.arguments.clone(),
             required_capabilities: vec![],
             timeout: None,
+            filesystem_capability: None,
         })
     }
 

@@ -91,7 +91,9 @@ fn observed_or_estimated_input_tokens(
     observed_input_tokens: u64,
     model_visible_history: &[llm::ConversationMessage],
 ) -> Result<u64, LlmError> {
-    (observed_input_tokens > 0)
-        .then_some(Ok(observed_input_tokens))
-        .unwrap_or(estimate_serialized_tokens(model_visible_history))
+    if observed_input_tokens > 0 {
+        Ok(observed_input_tokens)
+    } else {
+        estimate_serialized_tokens(model_visible_history)
+    }
 }

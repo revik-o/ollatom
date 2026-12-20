@@ -13,7 +13,7 @@ pub(crate) fn map_llm_action_row(
 ) -> InfrastructureResult<LlmAction> {
     let details = serde_json::from_str(read_column::<&str>(row, "action_details_json")?)
         .map_err(|source| corrupt_json("invalid stored LLM action details", source))?;
-        
+
     Ok(LlmAction {
         id: read_column(row, "id")?,
         message_id: read_column(row, "message_id")?,

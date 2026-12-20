@@ -49,7 +49,7 @@ impl ProviderRunHost for RunHost {
 
             let (durable_acknowledged, delivery_result) = self
                 .events
-                .emit_with_durable_ack(RunEvent::ProviderRoundStarted { round })
+                .emit_with_durable_acknowledgement(RunEvent::ProviderRoundStarted { round })
                 .await;
 
             if durable_acknowledged {

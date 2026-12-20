@@ -31,7 +31,7 @@ impl<'de> Deserialize<'de> for AllowedPermissions {
 
 impl std::ops::BitOr for AllowedPermissions {
     type Output = Self;
-    
+
     fn bitor(self, rhs: Self) -> Self {
         Self(self.0 | rhs.0)
     }

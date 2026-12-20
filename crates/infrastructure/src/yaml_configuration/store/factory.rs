@@ -1,23 +1,23 @@
 use super::super::YamlConfigurationError;
 use super::super::document::read_configuration_document;
 use super::coordinator::configuration_coordinator;
-use super::{ConfigurationFile, JsonConfigurationStore, TypedYamlFile};
+use super::{ConfigurationFile, TypedYamlFile, YamlConfigurationStore};
 use filesystem::{FilePointer, create_file};
 use serde::{Serialize, de::DeserializeOwned};
 use std::marker::PhantomData;
 use std::path::Path;
 
-pub async fn create_json_configuration_store(
+pub async fn open_or_create_yaml_configuration_store(
     file_name: impl AsRef<str>,
     directory_path: impl AsRef<Path>,
-) -> Result<JsonConfigurationStore, YamlConfigurationError> {
+) -> Result<YamlConfigurationStore, YamlConfigurationError> {
     let file = open_configuration_file(file_name, directory_path).await?;
     read_configuration_document(&file.file_pointer).await?;
 
-    Ok(JsonConfigurationStore { file })
+    Ok(YamlConfigurationStore { file })
 }
 
-pub async fn create_typed_yaml_file<Configuration>(
+pub async fn open_or_create_typed_yaml_file<Configuration>(
     file_name: impl AsRef<str>,
     directory_path: impl AsRef<Path>,
 ) -> Result<TypedYamlFile<Configuration>, YamlConfigurationError>
@@ -52,7 +52,7 @@ async fn open_configuration_file(
         })?;
 
     let private_directory = directory_path.to_owned();
-    
+
     tokio::task::spawn_blocking(move || filesystem::restrict_directory_to_current_user(&private_directory))
         .await
         .map_err(|source| YamlConfigurationError::CoordinationTaskFailed {

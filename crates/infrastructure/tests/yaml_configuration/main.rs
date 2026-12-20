@@ -21,7 +21,5 @@ async fn open_json_store(directory: &std::path::Path) -> JsonConfigurationStore 
         .unwrap()
 }
 
-#[path = "yaml_configuration/commit_and_security.rs"]
 mod commit_and_security;
-#[path = "yaml_configuration/store_behavior.rs"]
 mod store_behavior;

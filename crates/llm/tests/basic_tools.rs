@@ -39,3 +39,21 @@ fn basic_tool_registry_contains_general_file_command_and_search_tools() {
 fn basic_tool_registry_requires_an_absolute_root() {
     assert!(register_basic_tools(BasicToolConfiguration::new("relative-root")).is_err());
 }
+
+#[test]
+fn typed_domains_register_only_the_requested_tools() {
+    use llm::{
+        BasicTool, BasicToolDomains, CommandBasicTool, FilesystemBasicTool, WebBasicTool,
+        register_basic_tools_in_domains,
+    };
+    assert_eq!(
+        BasicTool::try_from("read_file").unwrap(),
+        BasicTool::Filesystem(FilesystemBasicTool::ReadFile)
+    );
+    assert_eq!(String::from(CommandBasicTool::ExecuteCommand), "execute_command");
+    let web = register_basic_tools_in_domains(None, BasicToolDomains::WEB).unwrap();
+    assert_eq!(web.definitions()[0].name, WebBasicTool::WebSearch.as_str());
+    assert_eq!(web.definitions().len(), 1);
+    assert!(register_basic_tools_in_domains(None, BasicToolDomains::LOCAL).is_err());
+    assert_eq!(BasicToolDomains::LOCAL.into_iter().count(), 7);
+}

@@ -132,7 +132,7 @@ pub(crate) async fn delete_chat_by_id(
         .fetch_optional(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to delete chat", source))?;
-        
+
     database_row.as_ref().map(map_chat_row).transpose()
 }
 
