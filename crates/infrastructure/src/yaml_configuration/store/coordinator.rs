@@ -12,6 +12,8 @@ pub(super) fn configuration_coordinator(configuration_path: PathBuf) -> Arc<Conf
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 
+    coordinators.retain(|_, coordinator| coordinator.strong_count() > 0);
+
     if let Some(coordinator) = coordinators.get(&configuration_path).and_then(Weak::upgrade) {
         return coordinator;
     }

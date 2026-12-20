@@ -19,8 +19,8 @@ pub(super) async fn execute_filesystem_operation(
     stop: crate::StopToken,
 ) -> Result<Value, ToolFailure> {
     match (operation, filesystem_capability) {
-        (FilesystemToolOperation::ListFiles, Some(filesystem::WorkspaceCapability::Directory(_))) => {
-            filesystem_listing::list_files(configuration, stop).await
+        (FilesystemToolOperation::ListFiles, Some(filesystem::WorkspaceCapability::Directory(workspace))) => {
+            filesystem_listing::list_files(configuration, workspace, stop).await
         }
         (FilesystemToolOperation::ReadFile, Some(filesystem::WorkspaceCapability::File(file))) => {
             filesystem_operations::read_file_from_workspace(&configuration, tool_arguments, file).await

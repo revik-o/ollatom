@@ -24,7 +24,7 @@ impl JsonConfigurationStore {
     }
 
     pub fn add_parameter(
-        self,
+        &self,
         configuration_key: impl Into<String>,
         configuration_value: impl Into<Value>,
     ) -> Result<JsonConfigurationUpdate, YamlConfigurationError> {

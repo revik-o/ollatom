@@ -5,6 +5,40 @@ use crate::{
 };
 
 impl InfrastructureTransaction {
+    pub async fn get_message_by_id(
+        &mut self,
+        message_id: impl Into<MessageId>,
+    ) -> InfrastructureResult<Option<Message>> {
+        let result =
+            crate::message_operations::load_message_by_id(self.database_transaction_mut()?, message_id.into()).await;
+        self.record_operation_result(result)
+    }
+
+    pub async fn get_chat_history(&mut self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Vec<Message>> {
+        let result =
+            crate::message_operations::load_chat_history(self.database_transaction_mut()?, chat_id.into()).await;
+        self.record_operation_result(result)
+    }
+
+    pub async fn get_llm_action_by_id(
+        &mut self,
+        action_id: impl Into<crate::LlmActionId>,
+    ) -> InfrastructureResult<Option<LlmAction>> {
+        let result =
+            crate::message_operations::load_llm_action_by_id(self.database_transaction_mut()?, action_id.into()).await;
+        self.record_operation_result(result)
+    }
+
+    pub async fn get_llm_actions_for_message(
+        &mut self,
+        message_id: impl Into<MessageId>,
+    ) -> InfrastructureResult<Vec<LlmAction>> {
+        let result =
+            crate::message_operations::load_llm_actions_for_message(self.database_transaction_mut()?, message_id.into())
+                .await;
+        self.record_operation_result(result)
+    }
+
     pub async fn add_message_from_user(
         &mut self,
         message_contents: impl Into<String>,
@@ -26,7 +60,7 @@ impl InfrastructureTransaction {
         &mut self,
         message_contents: impl Into<String>,
         actions: Vec<LlmActionInput>,
-        answer_on_user_message_id: impl Into<MessageId>,
+        user_message_id: impl Into<MessageId>,
         chat_id: impl Into<ChatId>,
     ) -> InfrastructureResult<Message> {
         let operation_result = crate::message_operations::add_message_from_llm(
@@ -34,7 +68,7 @@ impl InfrastructureTransaction {
             message_contents.into(),
             actions,
             chat_id.into(),
-            answer_on_user_message_id.into(),
+            user_message_id.into(),
         )
         .await;
 

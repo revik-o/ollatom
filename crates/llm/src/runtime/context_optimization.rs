@@ -133,6 +133,8 @@ impl ContextOptimizer {
         optimization_options.context.optimization = false;
         optimization_options.context.input_token_budget = None;
         optimization_options.context.overflow_policy = Some(ContextOverflowPolicy::Error);
+        optimization_options.generation.max_output_tokens = None;
+        optimization_options.generation.stop_sequences = None;
         optimization_options.reasoning.effort = ReasoningEffort::Auto;
         optimization_options.reasoning.budget_tokens = None;
 
@@ -161,6 +163,10 @@ impl ContextOptimizer {
             )
             .await?;
 
+        if self.stop_token.is_stopped() {
+            return Err(LlmError::Cancelled);
+        }
+        
         super::outcome_validation::validate_identity(
             &context_optimization_provider_outcome,
             &self.provider_id,

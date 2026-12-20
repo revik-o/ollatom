@@ -74,6 +74,9 @@ impl ConfigurationFile {
         &self,
         parameters: BTreeMap<String, Value>,
     ) -> Result<(), YamlConfigurationError> {
+        if parameters.is_empty() {
+            return Ok(());
+        }
         let (_coordinator_guard, _lock_file) = self.acquire_mutation_locks().await?;
         let mut configuration_document = read_configuration_document(&self.file_pointer).await?;
 
@@ -87,14 +90,8 @@ impl ConfigurationFile {
     pub(super) async fn replace_contents(&self, configuration_contents: String) -> Result<(), YamlConfigurationError> {
         let (_coordinator_guard, _lock_file) = self.acquire_mutation_locks().await?;
 
-        self.refresh_current_file().await?;
         self.file_pointer.write_text_atomically(configuration_contents).await?;
 
-        Ok(())
-    }
-
-    async fn refresh_current_file(&self) -> Result<(), YamlConfigurationError> {
-        let _ = self.file_pointer.read_text().await?;
         Ok(())
     }
 }

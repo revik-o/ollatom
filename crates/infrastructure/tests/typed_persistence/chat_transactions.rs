@@ -85,6 +85,47 @@ async fn typed_message_repository_persists_revisions_and_actions() {
     assert_eq!(revised_message.contents, "Revised question");
     assert!(matches!(llm_message.role_metadata, MessageRoleMetadata::Llm(_)));
     assert_ne!(user_message.id, revised_message.id);
+    let infrastructure = &test_infrastructure.infrastructure;
+    assert_eq!(infrastructure.get_chat_by_id(chat.id).await.unwrap().unwrap(), chat);
+    assert_eq!(
+        infrastructure.get_chats_list(chat.project_id).await.unwrap(),
+        vec![chat.clone()]
+    );
+    assert_eq!(infrastructure.get_projects_list().await.unwrap().len(), 1);
+    assert_eq!(infrastructure.get_chat_history(chat.id).await.unwrap().len(), 1);
+    let historical_reply = infrastructure.get_message_by_id(llm_message.id).await.unwrap().unwrap();
+    assert_eq!(historical_reply.validity, MessageValidity::Deprecated);
+    let actions = infrastructure
+        .get_llm_actions_for_message(llm_message.id)
+        .await
+        .unwrap();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].status_events.len(), 2);
+    assert_eq!(
+        infrastructure.get_llm_action_by_id(actions[0].id).await.unwrap(),
+        Some(actions[0].clone())
+    );
+    infrastructure
+        .execute_db_actions(async |transaction| transaction.delete_message_from_user(revised_message.id).await)
+        .await
+        .unwrap();
+    assert!(infrastructure.get_chat_history(chat.id).await.unwrap().is_empty());
+    assert_eq!(
+        infrastructure
+            .get_message_by_id(user_message.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .validity,
+        MessageValidity::Deprecated
+    );
+    assert!(
+        infrastructure
+            .get_message_by_id(llm_message.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -173,4 +214,27 @@ async fn typed_action_journal_enforces_transitions_before_completion() {
         panic!("expected LLM message metadata");
     };
     assert_eq!(metadata.llm_message_state, LlmMessageState::Completed);
+}
+
+#[tokio::test]
+async fn editing_a_user_message_cancels_its_unfinished_llm_reply() {
+    let test_infrastructure = create_initialized_test_infrastructure().await;
+    let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
+    let infrastructure = &test_infrastructure.infrastructure;
+    let reply = infrastructure
+        .execute_db_actions(async |transaction| {
+            let user = transaction.add_message_from_user("Question", Vec::new(), &chat).await?;
+            let reply = transaction
+                .begin_llm_message_by_chat_id_and_user_message_id(chat.id, user.id)
+                .await?;
+            transaction.edit_message_from_user("Changed question", user.id).await?;
+            Ok(reply)
+        })
+        .await
+        .unwrap();
+    let old_reply = infrastructure.get_message_by_id(reply.id).await.unwrap().unwrap();
+    assert_eq!(old_reply.validity, MessageValidity::Deprecated);
+    assert!(
+        matches!(old_reply.role_metadata, MessageRoleMetadata::Llm(metadata) if metadata.llm_message_state == LlmMessageState::Cancelled)
+    );
 }

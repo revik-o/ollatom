@@ -17,6 +17,15 @@ pub(crate) async fn add_message_from_llm(
     }
 
     for action_input in &action_inputs {
+        action_input
+            .details
+            .validate()
+            .map_err(|message| InfrastructureError::new(InfrastructureErrorKind::EntityValidationFailed, message))?;
+
+        if let Some(summary) = &action_input.summary {
+            validate_nonblank_value("action summary", summary)?;
+        }
+
         validate_batch_action_status_events(&action_input.initial_status, &action_input.status_events)?;
     }
 
@@ -40,6 +49,7 @@ pub(crate) async fn add_message_from_llm(
         )
         .await?;
     }
+
     update_llm_message_state(
         database_transaction,
         message.id,
@@ -47,6 +57,7 @@ pub(crate) async fn add_message_from_llm(
         message_contents,
     )
     .await?;
+
     load_message_by_id(database_transaction, message.id)
         .await?
         .ok_or_else(|| invalid_message_operation("completed LLM message disappeared"))
@@ -80,7 +91,7 @@ pub(crate) async fn complete_llm_message(
     validate_in_progress_llm_message(&message)?;
 
     let action_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_actions WHERE message_id = ?")
-        .bind(message_id.as_bytes().to_vec())
+        .bind(message_id)
         .fetch_one(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to count LLM actions", source))?;
@@ -137,11 +148,11 @@ pub(crate) async fn insert_llm_message(
     sqlx::query(
         "INSERT INTO messages (id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at) VALUES (?, ?, ?, 'llm', ?, NULL, NULL, ?, ?, ?, 'active', ?, NULL, NULL)",
     )
-    .bind(message_id.as_bytes().to_vec())
-    .bind(chat_id.as_bytes().to_vec())
+    .bind(message_id)
+    .bind(chat_id)
     .bind(i64::from(sequence_number))
     .bind(&message_contents)
-    .bind(user_message_id.as_bytes().to_vec())
+    .bind(user_message_id)
     .bind(i64::from(response_round_number))
     .bind(llm_message_state_text(llm_message_state))
     .bind(&created_at_text)
@@ -175,14 +186,20 @@ pub(crate) async fn update_llm_message_state(
 ) -> InfrastructureResult<()> {
     let updated_at_text = format_timestamp(OffsetDateTime::now_utc())?;
 
-    sqlx::query("UPDATE messages SET contents = ?, llm_message_state = ?, updated_at = ? WHERE id = ? AND role = 'llm'")
+    let result = sqlx::query("UPDATE messages SET contents = ?, llm_message_state = ?, updated_at = ? WHERE id = ? AND role = 'llm' AND validity = 'active' AND llm_message_state = 'in_progress'")
         .bind(final_message_contents)
         .bind(llm_message_state_text(final_state))
         .bind(updated_at_text)
-        .bind(message_id.as_bytes().to_vec())
+        .bind(message_id)
         .execute(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to update LLM message state", source))?;
+        
+    if result.rows_affected() != 1 {
+        return Err(invalid_message_operation(
+            "LLM message is no longer active and in progress",
+        ));
+    }
 
     Ok(())
 }

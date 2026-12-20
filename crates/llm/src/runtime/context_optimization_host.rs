@@ -59,7 +59,15 @@ impl ContextOptimizationProviderHost {
         }
 
         if context_optimization_response.usage == Usage::default() {
-            context_optimization_response.usage = latest_usage;
+            context_optimization_response.usage = if latest_usage == Usage::default() {
+                context_optimization_response
+                    .assistant_rounds
+                    .last()
+                    .map(|round| round.usage.clone())
+                    .unwrap_or_default()
+            } else {
+                latest_usage
+            };
         }
     }
 }

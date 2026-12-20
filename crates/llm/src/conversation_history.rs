@@ -62,13 +62,11 @@ pub fn append_tool_round_to_history(
     }
 
     for tool_call in tool_calls {
-        assistant_content.push(ContentBlock::ToolCall {
-            call: tool_call.clone(),
-        });
-
         let tool_output = outputs_by_call_identifier
             .remove(&tool_call.id)
             .ok_or_else(|| LlmError::ToolProtocol(format!("tool output missing for call {}", tool_call.id)))?;
+
+        assistant_content.push(ContentBlock::ToolCall { call: tool_call });
 
         round_messages.push(ConversationMessage {
             role: ConversationRole::Tool,
@@ -77,13 +75,10 @@ pub fn append_tool_round_to_history(
     }
 
     if !assistant_content.is_empty() {
-        round_messages.insert(
-            0,
-            ConversationMessage {
-                role: ConversationRole::Assistant,
-                content: assistant_content,
-            },
-        );
+        history.push(ConversationMessage {
+            role: ConversationRole::Assistant,
+            content: assistant_content,
+        });
     }
 
     history.extend(round_messages);

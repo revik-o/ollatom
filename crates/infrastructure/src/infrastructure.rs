@@ -1,4 +1,4 @@
-use crate::database::{clone_database_file_path, create_database_connection_pool, database_operation_error};
+use crate::database::{create_database_connection_pool, database_operation_error};
 use crate::mapping::map_project_row;
 use crate::{
     DatabaseConfiguration, DatabaseSchemaVersion, InfrastructureResult, InfrastructureTransaction, Project, ProjectId,
@@ -22,7 +22,7 @@ impl Infrastructure {
         database_file_path: impl AsRef<Path>,
         database_configuration: DatabaseConfiguration,
     ) -> InfrastructureResult<Self> {
-        let database_file_path = clone_database_file_path(database_file_path.as_ref());
+        let database_file_path = database_file_path.as_ref().to_owned();
         let connection_pool = create_database_connection_pool(&database_file_path, database_configuration).await?;
 
         Ok(Self {
@@ -33,6 +33,10 @@ impl Infrastructure {
 
     pub fn database_file_path(&self) -> &Path {
         self.database_file_path.as_path()
+    }
+
+    pub async fn close(&self) {
+        self.connection_pool.close().await;
     }
 
     pub async fn schema_version(&self) -> InfrastructureResult<DatabaseSchemaVersion> {
@@ -97,19 +101,88 @@ impl Infrastructure {
         Ok(project)
     }
 
+    pub async fn get_projects_list(&self) -> InfrastructureResult<Vec<Project>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_projects_list().await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_chat_by_id(&self, chat_id: impl Into<crate::ChatId>) -> InfrastructureResult<Option<crate::Chat>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_chat_by_id(chat_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_chats_list(&self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<crate::Chat>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_chats_list(project_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_message_by_id(
+        &self,
+        message_id: impl Into<crate::MessageId>,
+    ) -> InfrastructureResult<Option<crate::Message>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_message_by_id(message_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_chat_history(
+        &self,
+        chat_id: impl Into<crate::ChatId>,
+    ) -> InfrastructureResult<Vec<crate::Message>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_chat_history(chat_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_llm_action_by_id(
+        &self,
+        action_id: impl Into<crate::LlmActionId>,
+    ) -> InfrastructureResult<Option<crate::LlmAction>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_llm_action_by_id(action_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn get_llm_actions_for_message(
+        &self,
+        message_id: impl Into<crate::MessageId>,
+    ) -> InfrastructureResult<Vec<crate::LlmAction>> {
+        let mut transaction = self.begin_read_transaction().await?;
+        let result = transaction.get_llm_actions_for_message(message_id).await?;
+        transaction.commit().await?;
+        Ok(result)
+    }
+
     async fn get_project_by_lookup(&self, project_lookup: ProjectLookup<'_>) -> InfrastructureResult<Option<Project>> {
         let database_row = match project_lookup {
             ProjectLookup::Identifier(project_identifier) => {
-                sqlx::query("SELECT id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at FROM projects WHERE id = ?")
-                    .bind(project_identifier.as_bytes().to_vec())
-                    .fetch_optional(&self.connection_pool)
-                    .await
+                sqlx::query(concat!(
+                    "SELECT ",
+                    crate::transaction::project_columns!(),
+                    " FROM projects WHERE id = ?"
+                ))
+                .bind(project_identifier)
+                .fetch_optional(&self.connection_pool)
+                .await
             }
             ProjectLookup::Name(project_name) => {
-                sqlx::query("SELECT id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at FROM projects WHERE name = ?")
-                    .bind(project_name)
-                    .fetch_optional(&self.connection_pool)
-                    .await
+                sqlx::query(concat!(
+                    "SELECT ",
+                    crate::transaction::project_columns!(),
+                    " FROM projects WHERE name = ?"
+                ))
+                .bind(project_name)
+                .fetch_optional(&self.connection_pool)
+                .await
             }
         }
         .map_err(|source| database_operation_error("failed to get project", source))?;

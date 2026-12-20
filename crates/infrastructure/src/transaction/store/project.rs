@@ -1,8 +1,8 @@
-use super::super::PROJECT_COLUMNS;
+use super::super::project_columns;
 use crate::database::{database_operation_error, format_timestamp, validate_nonblank_value, validate_usage_percentage};
 use crate::mapping::map_project_row;
 use crate::{InfrastructureResult, Project, ProjectId, ProjectInitializationParameters, ProjectUpdateOptions};
-use sqlx::{AssertSqlSafe, Sqlite, Transaction};
+use sqlx::{Sqlite, Transaction};
 use std::path::Path;
 use time::OffsetDateTime;
 
@@ -37,7 +37,7 @@ pub(crate) async fn create_project(
     sqlx::query(
         "INSERT INTO projects (id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(project_id.as_bytes().to_vec())
+    .bind(project_id)
     .bind(&project_name)
     .bind(&canonical_path_text)
     .bind(identity_kind)
@@ -68,9 +68,8 @@ pub(crate) async fn get_project_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_id: ProjectId,
 ) -> InfrastructureResult<Option<Project>> {
-    let query_text = format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE id = ?");
-    let database_row = sqlx::query(AssertSqlSafe(query_text))
-        .bind(project_id.as_bytes().to_vec())
+    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE id = ?"))
+        .bind(project_id)
         .fetch_optional(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to get project by ID", source))?;
@@ -81,8 +80,7 @@ pub(crate) async fn get_project_by_name(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_name: &str,
 ) -> InfrastructureResult<Option<Project>> {
-    let query_text = format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE name = ?");
-    let database_row = sqlx::query(AssertSqlSafe(query_text))
+    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE name = ?"))
         .bind(project_name)
         .fetch_optional(&mut **database_transaction)
         .await
@@ -97,10 +95,7 @@ pub(crate) async fn get_project_by_path(
 ) -> InfrastructureResult<Option<Project>> {
     let (_, _, filesystem_identity) = path::resolve_project_directory(project_path).await?;
     let (identity_kind, volume_identifier, object_identifier) = path::filesystem_identity_columns(&filesystem_identity);
-    let query_text = format!(
-        "SELECT {PROJECT_COLUMNS} FROM projects WHERE filesystem_identity_kind = ? AND filesystem_volume_identifier = ? AND filesystem_object_identifier = ?"
-    );
-    let database_row = sqlx::query(AssertSqlSafe(query_text))
+    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE filesystem_identity_kind = ? AND filesystem_volume_identifier = ? AND filesystem_object_identifier = ?"))
         .bind(identity_kind)
         .bind(volume_identifier)
         .bind(object_identifier)
@@ -125,29 +120,32 @@ pub(crate) async fn update_project(
 
     let project_name = update_options.name.unwrap_or(existing_project.name);
 
-    let (canonical_directory_path, canonical_path_text) =
-        if let Some(requested_path) = update_options.canonical_directory_path {
-            let (canonical_directory_path, canonical_path_text, resolved_identity) =
-                path::resolve_project_directory(&requested_path).await?;
+    let (canonical_directory_path, canonical_path_text) = if let Some(requested_path) =
+        update_options.canonical_directory_path
+    {
+        let (canonical_directory_path, canonical_path_text, resolved_identity) =
+            path::resolve_project_directory(&requested_path).await?;
 
-            if resolved_identity != existing_project.filesystem_identity {
-                return Err(path::invalid_project_path(
-                    &requested_path,
-                    "an existing project cannot be retargeted to a different directory",
-                ));
-            }
+        if resolved_identity != existing_project.filesystem_identity {
+            return Err(path::invalid_project_path(
+                &requested_path,
+                "an existing project cannot be retargeted to a different directory",
+            ));
+        }
 
-            (canonical_directory_path, canonical_path_text)
-        } else {
-            (
-                existing_project.canonical_directory_path.clone(),
-                existing_project
-                    .canonical_directory_path
-                    .to_str()
-                    .expect("stored canonical project paths are valid UTF-8")
-                    .to_owned(),
-            )
-        };
+        (canonical_directory_path, canonical_path_text)
+    } else {
+        (
+            existing_project.canonical_directory_path.clone(),
+            existing_project
+                .canonical_directory_path
+                .to_str()
+                .ok_or_else(|| {
+                    path::invalid_project_path(&existing_project.canonical_directory_path, "stored path must be UTF-8")
+                })?
+                .to_owned(),
+        )
+    };
 
     let execution_settings = update_options
         .execution_settings
@@ -172,7 +170,7 @@ pub(crate) async fn update_project(
     .bind(i64::from(execution_settings.cpu_usage_percentage))
     .bind(i64::from(execution_settings.gpu_usage_percentage))
     .bind(&updated_at_text)
-    .bind(update_options.project_id.as_bytes().to_vec())
+    .bind(update_options.project_id)
     .execute(&mut **database_transaction)
     .await
     .map_err(|source| database_operation_error("failed to update project", source))?;
@@ -192,15 +190,29 @@ pub(crate) async fn delete_project_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_id: ProjectId,
 ) -> InfrastructureResult<Option<Project>> {
-    let Some(project) = get_project_by_id(database_transaction, project_id).await? else {
-        return Ok(None);
-    };
+    let database_row = sqlx::query(concat!(
+        "DELETE FROM projects WHERE id = ? RETURNING ",
+        project_columns!()
+    ))
+    .bind(project_id)
+    .fetch_optional(&mut **database_transaction)
+    .await
+    .map_err(|source| database_operation_error("failed to delete project", source))?;
 
-    sqlx::query("DELETE FROM projects WHERE id = ?")
-        .bind(project_id.as_bytes().to_vec())
-        .execute(&mut **database_transaction)
-        .await
-        .map_err(|source| database_operation_error("failed to delete project", source))?;
+    database_row.as_ref().map(map_project_row).transpose()
+}
 
-    Ok(Some(project))
+pub(crate) async fn get_projects_list(
+    database_transaction: &mut Transaction<'static, Sqlite>,
+) -> InfrastructureResult<Vec<Project>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        project_columns!(),
+        " FROM projects ORDER BY created_at, id"
+    ))
+    .fetch_all(&mut **database_transaction)
+    .await
+    .map_err(|source| database_operation_error("failed to list projects", source))?;
+    
+    rows.iter().map(map_project_row).collect()
 }

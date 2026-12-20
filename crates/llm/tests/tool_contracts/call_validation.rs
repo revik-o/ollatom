@@ -135,7 +135,7 @@ async fn duplicate_tool_call_ids_cannot_switch_tool_names() {
             ..
         }))
     ));
-    assert_eq!(executions.load(Ordering::SeqCst), 1);
+    assert_eq!(executions.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

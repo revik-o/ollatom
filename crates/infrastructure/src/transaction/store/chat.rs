@@ -1,4 +1,4 @@
-use super::super::CHAT_COLUMNS;
+use super::super::chat_columns;
 use super::get_project_by_id;
 use crate::database::{database_operation_error, format_timestamp, validate_nonblank_value, validate_usage_percentage};
 use crate::mapping::map_chat_row;
@@ -6,7 +6,7 @@ use crate::{
     Chat, ChatId, ChatInitializationParameters, ChatUpdateOptions, InfrastructureError, InfrastructureErrorKind,
     InfrastructureResult, ProjectId,
 };
-use sqlx::{AssertSqlSafe, Sqlite, Transaction};
+use sqlx::{Sqlite, Transaction};
 use time::OffsetDateTime;
 
 pub(crate) async fn create_chat(
@@ -39,8 +39,8 @@ pub(crate) async fn create_chat(
     sqlx::query(
         "INSERT INTO chats (id, project_id, name, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(chat_id.as_bytes().to_vec())
-    .bind(project_id.as_bytes().to_vec())
+    .bind(chat_id)
+    .bind(project_id)
     .bind(&chat_name)
     .bind(initialization_parameters.large_language_model_thinking_enabled)
     .bind(initialization_parameters.context_optimization_enabled)
@@ -66,9 +66,8 @@ pub(crate) async fn get_chat_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<Option<Chat>> {
-    let query_text = format!("SELECT {CHAT_COLUMNS} FROM chats WHERE id = ?");
-    let database_row = sqlx::query(AssertSqlSafe(query_text))
-        .bind(chat_id.as_bytes().to_vec())
+    let database_row = sqlx::query(concat!("SELECT ", chat_columns!(), " FROM chats WHERE id = ?"))
+        .bind(chat_id)
         .fetch_optional(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to get chat by ID", source))?;
@@ -109,7 +108,7 @@ pub(crate) async fn update_chat(
     .bind(i64::from(execution_settings.cpu_usage_percentage))
     .bind(i64::from(execution_settings.gpu_usage_percentage))
     .bind(&updated_at_text)
-    .bind(update_options.chat_id.as_bytes().to_vec())
+    .bind(update_options.chat_id)
     .execute(&mut **database_transaction)
     .await
     .map_err(|source| database_operation_error("failed to update chat", source))?;
@@ -128,15 +127,28 @@ pub(crate) async fn delete_chat_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<Option<Chat>> {
-    let Some(chat) = get_chat_by_id(database_transaction, chat_id).await? else {
-        return Ok(None);
-    };
-
-    sqlx::query("DELETE FROM chats WHERE id = ?")
-        .bind(chat_id.as_bytes().to_vec())
-        .execute(&mut **database_transaction)
+    let database_row = sqlx::query(concat!("DELETE FROM chats WHERE id = ? RETURNING ", chat_columns!()))
+        .bind(chat_id)
+        .fetch_optional(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to delete chat", source))?;
+        
+    database_row.as_ref().map(map_chat_row).transpose()
+}
 
-    Ok(Some(chat))
+pub(crate) async fn get_chats_list(
+    database_transaction: &mut Transaction<'static, Sqlite>,
+    project_id: ProjectId,
+) -> InfrastructureResult<Vec<Chat>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        chat_columns!(),
+        " FROM chats WHERE project_id = ? ORDER BY created_at, id"
+    ))
+    .bind(project_id)
+    .fetch_all(&mut **database_transaction)
+    .await
+    .map_err(|source| database_operation_error("failed to list chats", source))?;
+
+    rows.iter().map(map_chat_row).collect()
 }

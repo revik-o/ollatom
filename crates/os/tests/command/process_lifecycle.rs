@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(unix)]
 #[tokio::test]
 async fn command_entity_captures_standard_output_and_errors() {
     if !sandbox_backend_can_launch() {
@@ -7,7 +8,7 @@ async fn command_entity_captures_standard_output_and_errors() {
     }
     let command_entity = execute_command("sh -c 'printf output; printf error >&2'").unwrap();
     let outcome = command_entity.await.unwrap();
-    assert!(outcome.succeeded);
+    assert!(outcome.succeeded());
     assert_eq!(outcome.terminal_logs().standard_output, "output");
     assert_eq!(outcome.terminal_logs().standard_error, "error");
     assert!(outcome.terminal_logs().combined_output.contains("output"));
@@ -23,8 +24,8 @@ async fn command_entity_can_be_terminated() {
     let command_entity = execute_command("sleep 30").unwrap();
     command_entity.terminate().unwrap();
     let outcome = command_entity.await.unwrap();
-    assert!(outcome.terminated);
-    assert!(!outcome.succeeded);
+    assert!(outcome.terminated());
+    assert!(!outcome.succeeded());
 }
 
 #[cfg(unix)]
@@ -43,7 +44,7 @@ async fn command_entity_exposes_logs_before_completion() {
     );
     command_entity.terminate().unwrap();
     let outcome = command_entity.await.unwrap();
-    assert!(outcome.terminated);
+    assert!(outcome.terminated());
 }
 
 #[cfg(unix)]
@@ -58,8 +59,8 @@ async fn termination_is_not_reported_after_natural_completion() {
         .unwrap()
         .unwrap();
     command_entity.terminate().unwrap();
-    assert!(outcome.succeeded);
-    assert!(!outcome.terminated);
+    assert!(outcome.succeeded());
+    assert!(!outcome.terminated());
 }
 
 #[cfg(unix)]
@@ -68,21 +69,23 @@ async fn termination_stops_descendant_processes() {
     if !sandbox_backend_can_launch() {
         return;
     }
-    let completion_marker = unique_completion_marker();
-    let started_marker = unique_completion_marker();
-    let script = format!(
-        "(printf started > {}; sleep 1; printf survived > {}) & wait",
-        shlex::try_quote(&started_marker.to_string_lossy()).unwrap(),
-        shlex::try_quote(&completion_marker.to_string_lossy()).unwrap(),
-    );
-    let command = shlex::try_join(["sh", "-c", &script]).unwrap();
-    let command_entity = execute_command(command).unwrap();
+    let workspace_directory = tempfile::tempdir().unwrap();
+    let started_marker = workspace_directory.path().join("started");
+    let completion_marker = workspace_directory.path().join("completed");
+    let command_entity = os::execute_command_in_directory_with_arguments(
+        workspace_directory.path(),
+        "sh",
+        [
+            "-c",
+            "(printf started > started; sleep 1; printf survived > completed) & wait",
+        ],
+    )
+    .unwrap();
     assert!(file_appears_within(&started_marker, Duration::from_secs(1)).await);
     command_entity.terminate().unwrap();
     let outcome = command_entity.await.unwrap();
-    assert!(outcome.terminated);
+    assert!(outcome.terminated());
     assert!(!file_appears_within(&completion_marker, Duration::from_secs(2)).await);
-    std::fs::remove_file(started_marker).unwrap();
 }
 
 #[cfg(unix)]
@@ -91,19 +94,19 @@ async fn normal_root_exit_stops_descendants_before_waiting_for_pipe_eof() {
     if !sandbox_backend_can_launch() {
         return;
     }
-    let completion_marker = unique_completion_marker();
-    let script = format!(
-        "(sleep 0.5; printf survived > {}; printf late-output; printf late-error >&2) & printf root-output; exit 0",
-        shlex::try_quote(&completion_marker.to_string_lossy()).unwrap()
-    );
-    let command = shlex::try_join(["sh", "-c", &script]).unwrap();
-    let command_entity = execute_command(command).unwrap();
+    let workspace_directory = tempfile::tempdir().unwrap();
+    let completion_marker = workspace_directory.path().join("completed");
+    let command_entity = os::execute_command_in_directory_with_arguments(
+        workspace_directory.path(),
+        "sh",
+        ["-c", "(printf started > started; sleep 0.5; printf survived > completed; printf late-output; printf late-error >&2) & while [ ! -f started ]; do sleep 0.01; done; printf root-output; exit 0"],
+    ).unwrap();
     let outcome = tokio::time::timeout(Duration::from_secs(1), command_entity)
         .await
         .expect("command completion should not wait for descendant pipes")
         .unwrap();
 
-    assert!(outcome.succeeded);
+    assert!(outcome.succeeded());
     assert_eq!(outcome.terminal_logs.standard_output, "root-output");
     assert!(outcome.terminal_logs.standard_error.is_empty());
     assert!(!file_appears_within(&completion_marker, Duration::from_secs(1)).await);
@@ -195,9 +198,27 @@ async fn pinned_executable_launch_preserves_argv0_and_null_stdin() {
 
     let outcome = execute_sandboxed_command(authorization).unwrap().await.unwrap();
 
-    assert!(outcome.succeeded);
+    assert!(outcome.succeeded());
     assert_eq!(
         outcome.terminal_logs.standard_output,
         format!("{}|argument|", executable_path.display())
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn command_output_preserves_utf8_across_pipe_reads() {
+    if !sandbox_backend_can_launch() {
+        return;
+    }
+    let workspace_directory = tempfile::tempdir().unwrap();
+    let command_entity = os::execute_command_in_directory_with_arguments(
+        workspace_directory.path(),
+        "sh",
+        ["-c", r"printf '\342'; sleep 0.05; printf '\202\254'"],
+    )
+    .unwrap();
+    let result = command_entity.await.unwrap();
+    assert!(result.succeeded());
+    assert_eq!(result.terminal_logs.standard_output, "€");
 }

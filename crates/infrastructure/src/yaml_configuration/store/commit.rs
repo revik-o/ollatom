@@ -16,7 +16,7 @@ impl ConfigurationCommitHandle {
     }
 
     pub fn status(&self) -> ConfigurationCommitStatus {
-        self.completion_receiver.borrow().clone()
+        commit_status(&self.completion_receiver)
     }
 
     pub async fn wait(mut self) -> ConfigurationCommitStatus {
@@ -26,7 +26,7 @@ impl ConfigurationCommitHandle {
             }
         }
 
-        let status = self.completion_receiver.borrow().clone();
+        let status = commit_status(&self.completion_receiver);
 
         self.coordinator
             .commit_registry
@@ -79,7 +79,7 @@ impl ConfigurationCommitRegistry {
 
         Ok(statuses
             .get(&operation_identifier)
-            .map(|receiver| receiver.borrow().clone()))
+            .map(|receiver| commit_status(receiver)))
     }
 
     pub(crate) fn acknowledge(
@@ -94,7 +94,7 @@ impl ConfigurationCommitRegistry {
 
         let Some(status) = statuses
             .get(&operation_identifier)
-            .map(|receiver| receiver.borrow().clone())
+            .map(|receiver| commit_status(receiver))
         else {
             return Ok(None);
         };
@@ -112,10 +112,20 @@ impl ConfigurationCommitRegistry {
         };
         let is_resolved = statuses
             .get(&operation_identifier)
-            .is_some_and(|receiver| *receiver.borrow() != ConfigurationCommitStatus::Pending);
+            .is_some_and(|receiver| commit_status(receiver) != ConfigurationCommitStatus::Pending);
 
         if is_resolved {
             statuses.remove(&operation_identifier);
         }
     }
+}
+
+fn commit_status(receiver: &watch::Receiver<ConfigurationCommitStatus>) -> ConfigurationCommitStatus {
+    let status = receiver.borrow().clone();
+
+    if status == ConfigurationCommitStatus::Pending && receiver.has_changed().is_err() {
+        return ConfigurationCommitStatus::Failed("configuration commit task disconnected".into());
+    }
+    
+    status
 }

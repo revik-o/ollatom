@@ -33,24 +33,8 @@ impl LlmRun {
     }
 
     pub fn detach(mut self) -> Result<RunId, LlmError> {
-        let handle = tokio::runtime::Handle::try_current()
-            .map_err(|_| LlmError::InvalidRequest("detach requires a Tokio runtime".into()))?;
-
         self.detached = true;
-
-        let run_id = self.id;
-
-        handle.spawn(async move {
-            let _ = (&mut self).await;
-        });
-
-        Ok(run_id)
-    }
-
-    fn finish(&mut self) {
-        if !self.finished {
-            self.finished = true;
-        }
+        Ok(self.id)
     }
 }
 
@@ -60,7 +44,7 @@ impl Future for LlmRun {
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         match self.outcome_future.as_mut().poll(context) {
             Poll::Ready(output) => {
-                self.finish();
+                self.finished = true;
                 Poll::Ready(output)
             }
             Poll::Pending => Poll::Pending,

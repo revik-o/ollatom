@@ -3,7 +3,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct AllowedPermissions(u8);
 impl AllowedPermissions {
@@ -16,8 +16,22 @@ impl AllowedPermissions {
     }
 }
 
+impl<'de> Deserialize<'de> for AllowedPermissions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let bits = u8::deserialize(deserializer)?;
+        let known_bits = Self::ALL_FILESYSTEM_ACCESS.0 | Self::ALL_USER_COMMANDS.0;
+
+        if bits & !known_bits != 0 {
+            return Err(serde::de::Error::custom("unknown permission bits"));
+        }
+
+        Ok(Self(bits))
+    }
+}
+
 impl std::ops::BitOr for AllowedPermissions {
     type Output = Self;
+    
     fn bitor(self, rhs: Self) -> Self {
         Self(self.0 | rhs.0)
     }
@@ -178,7 +192,12 @@ impl RunPolicy {
         self.approval.as_ref()
     }
 
-    pub(crate) fn add_trusted_folder(&mut self, folder: TrustedFolder) {
+    pub(crate) fn add_trusted_folder(&mut self, mut folder: TrustedFolder) {
+        if folder.path.is_absolute()
+            && let Ok(canonical_path) = std::fs::canonicalize(&folder.path)
+        {
+            folder.path = canonical_path;
+        }
         self.trusted_folders.push(folder);
     }
 

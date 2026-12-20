@@ -1,15 +1,17 @@
 use crate::database::{database_operation_error, format_timestamp, validate_nonblank_value};
 use crate::mapping::{map_attachment_row, map_message_row, serialize_json};
 use crate::{
-    Attachment, AttachmentId, AttachmentInput, ChatId, FileChangeOperation, InfrastructureError,
-    InfrastructureErrorKind, InfrastructureResult, LlmAction, LlmActionDetails, LlmActionId, LlmActionInitialStatus,
-    LlmActionInput, LlmActionStatus, LlmActionStatusEvent, LlmActionStatusEventId, LlmActionStatusEventInput,
-    LlmMessageState, Message, MessageId, MessageRoleMetadata, MessageValidity, UserMessageMetadata,
+    Attachment, AttachmentId, AttachmentInput, ChatId, InfrastructureError, InfrastructureErrorKind,
+    InfrastructureResult, LlmAction, LlmActionDetails, LlmActionId, LlmActionInitialStatus, LlmActionInput,
+    LlmActionStatus, LlmActionStatusEvent, LlmActionStatusEventId, LlmActionStatusEventInput, LlmMessageState, Message,
+    MessageId, MessageRoleMetadata, MessageValidity, UserMessageMetadata,
 };
-use sqlx::{AssertSqlSafe, Row, Sqlite, Transaction};
+use sqlx::{Row, Sqlite, Transaction};
 use time::OffsetDateTime;
 
-const MESSAGE_COLUMNS: &str = "id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at";
+macro_rules! message_columns {
+    () => { "id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at" };
+}
 
 mod action_details;
 pub(crate) mod action_journal;

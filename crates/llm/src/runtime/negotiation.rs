@@ -111,11 +111,15 @@ fn negotiate_local_runtime_options(
 
         let option_is_unsupported = option_key.provider_support(provider_capabilities) == CapabilitySupport::Unsupported;
 
+        let requested_phase_is_unsupported = options
+            .local
+            .required_phase
+            .is_some_and(|phase| phase != crate::LocalOptionPhase::PerRequest);
         let requires_different_lifecycle_phase = option_key
             .lifecycle_phase(provider_capabilities)
             .is_some_and(|phase| phase != crate::LocalOptionPhase::PerRequest);
 
-        if option_is_unsupported || requires_different_lifecycle_phase {
+        if option_is_unsupported || requires_different_lifecycle_phase || requested_phase_is_unsupported {
             handle_unsupported_option(options.handling, option_key.capability_name(), warning_messages)?;
             option_key.clear_configured_value(&mut options.local);
         }

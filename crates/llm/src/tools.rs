@@ -132,6 +132,7 @@ pub enum ToolFailure {
     Denied(String),
     Execution(String),
     Timeout(String),
+    Cancelled(String),
 }
 
 #[derive(Clone, Debug)]
@@ -180,14 +181,4 @@ pub trait Tool: Send + Sync {
     fn plan(&self, call: &ToolCall) -> Result<ToolPlan, ToolFailure>;
 
     fn execute(&self, plan: ToolPlan, grant: AuthorizationGrant) -> BoxFuture<'static, Result<ToolOutput, ToolFailure>>;
-}
-
-pub(crate) fn validate_arguments(schema: &serde_json::Value, arguments: &serde_json::Value) -> Result<(), ToolFailure> {
-    let validator = jsonschema::options()
-        .with_draft(jsonschema::Draft::Draft202012)
-        .build(schema)
-        .map_err(|error| ToolFailure::InvalidArguments(format!("invalid tool schema: {error}")))?;
-    validator
-        .validate(arguments)
-        .map_err(|error| ToolFailure::InvalidArguments(error.to_string()))
 }

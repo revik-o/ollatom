@@ -22,13 +22,6 @@ pub(super) fn create_tool_definition(
     }
 }
 
-pub(super) fn validate_tool_call(
-    tool_definition: &ToolDefinition,
-    tool_call: &crate::ToolCall,
-) -> Result<(), ToolFailure> {
-    crate::tools::validate_arguments(&tool_definition.input_schema, &tool_call.arguments)
-}
-
 pub(super) fn resolve_workspace_file_argument(
     configuration: &BasicToolConfiguration,
     tool_arguments: &Value,

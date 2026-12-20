@@ -1,5 +1,7 @@
 use super::super::YamlConfigurationError;
-use super::super::document::{deserialize_yaml_configuration, serialize_yaml_configuration};
+use super::super::document::{
+    MAXIMUM_CONFIGURATION_BYTES, deserialize_yaml_configuration, serialize_yaml_configuration,
+};
 use super::{ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, TypedYamlFile};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
@@ -29,7 +31,11 @@ where
 
     pub async fn read(&self) -> Result<Configuration, YamlConfigurationError> {
         let _coordinator_guard = self.file.coordinator.mutation_lock.lock().await;
-        let configuration_contents = self.file.file_pointer.read_text().await?;
+        let configuration_contents = self
+            .file
+            .file_pointer
+            .read_text_bounded(MAXIMUM_CONFIGURATION_BYTES)
+            .await?;
 
         deserialize_yaml_configuration(&configuration_contents, &self.file.file_path)
     }
@@ -68,7 +74,10 @@ where
 
         match handle.wait().await {
             ConfigurationCommitStatus::Succeeded => Ok(()),
-            ConfigurationCommitStatus::Pending => unreachable!(),
+            ConfigurationCommitStatus::Pending => Err(YamlConfigurationError::ConfigurationCommitFailed {
+                operation_identifier: operation_identifier.0,
+                message: "configuration commit task disconnected".into(),
+            }),
             ConfigurationCommitStatus::Failed(message) => Err(YamlConfigurationError::ConfigurationCommitFailed {
                 operation_identifier: operation_identifier.0,
                 message,

@@ -11,9 +11,17 @@ pub(crate) fn recent_history_start_index(history: &[ConversationMessage], minimu
     let tool_round_start_index =
         oldest_retained_tool_round_start_index(history, minimum_start_index).unwrap_or(message_count_start_index);
 
-    message_count_start_index
+    let mut start_index = message_count_start_index
         .min(tool_round_start_index)
-        .max(minimum_start_index)
+        .max(minimum_start_index);
+    while start_index > minimum_start_index
+        && history
+            .get(start_index)
+            .is_some_and(|message| message.role == crate::ConversationRole::Tool)
+    {
+        start_index = start_index.saturating_sub(1);
+    }
+    start_index
 }
 
 fn oldest_retained_tool_round_start_index(history: &[ConversationMessage], minimum_start_index: usize) -> Option<usize> {

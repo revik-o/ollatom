@@ -7,6 +7,14 @@ pub fn parse_posix_command(command: impl AsRef<str>) -> Result<CommandInvocation
         return Err(CommandError::EmptyCommand);
     };
 
+    if executable.is_empty() {
+        return Err(CommandError::EmptyCommand);
+    }
+
+    if command_parts.iter().any(|part| part.contains('\0')) {
+        return Err(CommandError::InvalidCommand);
+    }
+
     Ok(CommandInvocation {
         executable: OsString::from(executable),
         arguments: arguments.iter().map(OsString::from).collect(),
@@ -100,6 +108,12 @@ pub fn prepare_sandboxed_command_with_options(
     let workspace_metadata = std::fs::metadata(&workspace_directory)
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
+    if workspace_directory.parent().is_none() {
+        return Err(CommandError::InvalidAuthorization(
+            "workspace must not be the filesystem root".into(),
+        ));
+    }
+
     if !workspace_metadata.is_dir() {
         return Err(CommandError::InvalidAuthorization(
             "working directory is not a directory".into(),
@@ -116,12 +130,29 @@ pub fn prepare_sandboxed_command_with_options(
 
     requested_environment.extend(options.environment_variables);
 
-    let mut trusted_search_directories = trusted_executable_directories();
+    if requested_environment.iter().any(|(name, value)| {
+        name.is_empty()
+            || name.as_encoded_bytes().contains(&0)
+            || name.as_encoded_bytes().contains(&b'=')
+            || value.as_encoded_bytes().contains(&0)
+    }) || command_invocation.executable.as_encoded_bytes().contains(&0)
+        || command_invocation
+            .arguments
+            .iter()
+            .any(|argument| argument.as_encoded_bytes().contains(&0))
+    {
+        return Err(CommandError::InvalidCommand);
+    }
 
-    trusted_search_directories.extend(executable_search_directories.iter().cloned());
+    let mut trusted_search_directories = executable_search_directories.clone();
+    trusted_search_directories.extend(trusted_executable_directories());
     deduplicate_paths(&mut trusted_search_directories);
 
-    let executable_path = resolve_trusted_executable(&command_invocation.executable, &trusted_search_directories)?;
+    let executable_path = resolve_trusted_executable(
+        &command_invocation.executable,
+        &trusted_search_directories,
+        &workspace_directory,
+    )?;
 
     let executable_metadata =
         std::fs::metadata(&executable_path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
@@ -166,6 +197,12 @@ fn configured_directories(directories: &[PathBuf], description: &str) -> Result<
         let metadata = std::fs::metadata(&canonical_directory)
             .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
+        if canonical_directory.parent().is_none() {
+            return Err(CommandError::InvalidAuthorization(format!(
+                "{description} must not be the filesystem root"
+            )));
+        }
+        
         if !metadata.is_dir() {
             return Err(CommandError::InvalidAuthorization(format!(
                 "{description} is not a directory"
@@ -181,13 +218,6 @@ fn configured_directories(directories: &[PathBuf], description: &str) -> Result<
 }
 
 fn deduplicate_paths(paths: &mut Vec<PathBuf>) {
-    let mut unique_paths = Vec::with_capacity(paths.len());
-
-    for path in paths.drain(..) {
-        if !unique_paths.contains(&path) {
-            unique_paths.push(path);
-        }
-    }
-
-    *paths = unique_paths;
+    let mut seen = std::collections::BTreeSet::new();
+    paths.retain(|path| seen.insert(path.clone()));
 }

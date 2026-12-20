@@ -1,62 +1,97 @@
-use lol_html::{RewriteStrSettings, element, rewrite_str, text};
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
+use lol_html::{RewriteStrSettings, doc_text, element, rewrite_str};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
-pub(super) fn strip_html(source: &str) -> String {
-    let collected_text = Arc::new(Mutex::new(String::new()));
+pub(super) fn strip_html(source: &str) -> Result<String, crate::WebSearchError> {
+    let collected_text = Rc::new(RefCell::new(String::new()));
     let element_text = collected_text.clone();
     let content_text = collected_text.clone();
-    let excluded_depth = Arc::new(AtomicUsize::new(0));
+    let excluded_depth = Rc::new(Cell::new(0_usize));
     let element_excluded_depth = excluded_depth.clone();
     let content_excluded_depth = excluded_depth.clone();
-    let rewrite_result = rewrite_str(
+    
+    rewrite_str(
         source,
         RewriteStrSettings::new()
             .append_element_content_handler(element!("*", move |element| {
                 let tag_name = element.tag_name();
 
-                if matches!(tag_name.as_str(), "script" | "style") {
-                    element_excluded_depth.fetch_add(1, Ordering::AcqRel);
-
+                if matches!(tag_name.as_str(), "script" | "style" | "template") {
+                    element_excluded_depth.set(element_excluded_depth.get().saturating_add(1));
                     let end_tag_excluded_depth = element_excluded_depth.clone();
-                    let end_tag_handler: lol_html::EndTagHandler<'static> = Box::new(move |_| {
-                        end_tag_excluded_depth.fetch_sub(1, Ordering::AcqRel);
+                    let handler: lol_html::EndTagHandler<'static> = Box::new(move |_| {
+                        end_tag_excluded_depth.set(end_tag_excluded_depth.get().saturating_sub(1));
                         Ok(())
                     });
 
-                    element.on_end_tag(end_tag_handler)?;
-                } else if let Ok(mut output) = element_text.lock() {
-                    output.push(' ');
-                }
+                    element.on_end_tag(handler)?;
+                } else if element_excluded_depth.get() == 0 && is_text_boundary(&tag_name) {
+                    element_text.borrow_mut().push(' ');
 
+                    if !matches!(tag_name.as_str(), "br" | "hr") {
+                        let output = element_text.clone();
+                        let handler: lol_html::EndTagHandler<'static> = Box::new(move |_| {
+                            output.borrow_mut().push(' ');
+                            Ok(())
+                        });
+
+                        element.on_end_tag(handler)?;
+                    }
+                }
                 Ok(())
             }))
-            .append_element_content_handler(text!("*", move |text_chunk| {
-                if content_excluded_depth.load(Ordering::Acquire) == 0
-                    && let Ok(mut output) = content_text.lock()
-                {
-                    output.push_str(text_chunk.as_str());
+            .append_document_content_handler(doc_text!(move |chunk| {
+                if content_excluded_depth.get() == 0 {
+                    content_text.borrow_mut().push_str(chunk.as_str());
                 }
-
                 Ok(())
             })),
-    );
-
-    if rewrite_result.is_err() {
-        return String::new();
-    }
-
-    collected_text.lock().map_or_else(
-        |poisoned| normalize_whitespace(&poisoned.into_inner()),
-        |output| normalize_whitespace(&output),
     )
-}
-
-fn normalize_whitespace(source: &str) -> String {
-    html_escape::decode_html_entities(source)
+    .map_err(|error| crate::WebSearchError::ResponseBody(error.to_string()))?;
+    let output = collected_text.borrow();
+    Ok(html_escape::decode_html_entities(output.as_str())
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" "))
+}
+
+fn is_text_boundary(tag: &str) -> bool {
+    matches!(
+        tag,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "br"
+            | "caption"
+            | "dd"
+            | "div"
+            | "dl"
+            | "dt"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hr"
+            | "li"
+            | "main"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "table"
+            | "td"
+            | "th"
+            | "tr"
+            | "ul"
+    )
 }

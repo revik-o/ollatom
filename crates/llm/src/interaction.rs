@@ -48,6 +48,12 @@ impl AskUserRequest {
 
             let requires_choices = matches!(question.kind, QuestionKind::SingleChoice | QuestionKind::MultipleChoice);
 
+            if question.choices.iter().any(|choice| choice.trim().is_empty())
+                || question.choices.iter().collect::<BTreeSet<_>>().len() != question.choices.len()
+            {
+                return invalid_interaction("suggested choices must be nonblank and unique");
+            }
+
             if requires_choices && question.choices.is_empty() {
                 return invalid_interaction("choice questions require suggested choices");
             }
@@ -82,12 +88,36 @@ impl AskUserRequest {
                 return invalid_interaction("answer contains a value outside the suggested choices");
             }
 
-            let accepts_single_value = matches!(question.kind, QuestionKind::SingleChoice | QuestionKind::Confirmation);
+            let accepts_single_value = question.kind != QuestionKind::MultipleChoice;
+
+            if question.kind == QuestionKind::Confirmation
+                && question.choices.is_empty()
+                && answer
+                    .values
+                    .iter()
+                    .any(|value| !matches!(value.to_ascii_lowercase().as_str(), "yes" | "no" | "true" | "false"))
+            {
+                return invalid_interaction("confirmation requires a yes or no answer");
+            }
 
             if accepts_single_value && answer.values.len() > 1 {
                 return invalid_interaction("this question accepts only one value");
             }
 
+            if answer.values.iter().any(|value| value.trim().is_empty())
+                || answer.free_form.as_ref().is_some_and(|value| value.trim().is_empty())
+            {
+                return invalid_interaction("answer values cannot be blank");
+            }
+
+            if answer.values.iter().collect::<BTreeSet<_>>().len() != answer.values.len() {
+                return invalid_interaction("answer values must be unique");
+            }
+            
+            if accepts_single_value && !answer.values.is_empty() && answer.free_form.is_some() {
+                return invalid_interaction("this question accepts only one value");
+            }
+            
             if answer.values.is_empty() && answer.free_form.is_none() {
                 return invalid_interaction("an answer cannot be empty");
             }

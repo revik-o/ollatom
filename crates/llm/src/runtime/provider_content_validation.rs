@@ -29,6 +29,11 @@ fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) ->
     let mut unmatched_call_identifiers = BTreeSet::new();
 
     for message in conversation_history {
+        if message.role != crate::ConversationRole::Tool && !unmatched_call_identifiers.is_empty() {
+            return Err(LlmError::InvalidRequest(
+                "conversation has a tool call without a matching result before the next turn".into(),
+            ));
+        }
         for content_block in &message.content {
             match (message.role, content_block) {
                 (crate::ConversationRole::Assistant, ContentBlock::ToolCall { call }) => {
@@ -40,13 +45,13 @@ fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) ->
                     }
                     unmatched_call_identifiers.insert(call.id.as_str());
                 }
-                (crate::ConversationRole::Tool, ContentBlock::ToolResult { output })
-                    if !unmatched_call_identifiers.remove(output.call_id()) =>
-                {
-                    return Err(LlmError::InvalidRequest(format!(
-                        "conversation has a tool result without an unmatched call {}",
-                        output.call_id()
-                    )));
+                (crate::ConversationRole::Tool, ContentBlock::ToolResult { output }) => {
+                    if !unmatched_call_identifiers.remove(output.call_id()) {
+                        return Err(LlmError::InvalidRequest(format!(
+                            "conversation has a tool result without an unmatched call {}",
+                            output.call_id()
+                        )));
+                    }
                 }
                 _ => {}
             }

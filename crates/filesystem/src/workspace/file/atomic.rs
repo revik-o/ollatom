@@ -25,9 +25,7 @@ impl WorkspaceFile {
 
         tokio::task::spawn_blocking(move || this.prepare_atomic_write_blocking(contents, metadata_policy))
             .await
-            .map_err(|source| {
-                FilesystemError::throw_filesystem_operation_task_failed(self.relative_path.0.clone(), source)
-            })?
+            .map_err(|source| self.operation_task_failed(source))?
     }
 
     fn prepare_atomic_write_blocking(
@@ -37,7 +35,7 @@ impl WorkspaceFile {
     ) -> Result<PreparedAtomicWrite, FilesystemError> {
         if metadata_policy == AtomicMetadataPolicy::RequirePreserved {
             return Err(FilesystemError::AtomicMetadataPolicyUnsupported {
-                path: self.relative_path.0.clone(),
+                path: self.owned_relative_path(),
             });
         }
 
@@ -47,12 +45,10 @@ impl WorkspaceFile {
             && metadata.file_type().is_symlink()
         {
             return Err(FilesystemError::SymbolicLinkNotAllowed {
-                path: self.relative_path.0.clone(),
+                path: self.owned_relative_path(),
             });
         }
 
-        let identifier = next_atomic_commit_identifier()?.0;
-        let temporary_name = OsString::from(format!(".ollatom-atomic-{identifier}.tmp"));
         let mut options = OpenOptions::new();
 
         options.write(true).create_new(true).follow(FollowSymlinks::No);
@@ -70,9 +66,24 @@ impl WorkspaceFile {
             )
             .share_mode(crate::permissions::windows_file_access::FILE_SHARE_NONE);
 
-        let mut temporary_file = parent
-            .open_with(&temporary_name, &options)
-            .map_err(|source| io_error(&self.relative_path.0, source))?;
+        let (temporary_name, temporary_file) = loop {
+            let identifier = next_atomic_commit_identifier()?.0;
+            let temporary_name = OsString::from(format!(".ollatom-atomic-{}-{identifier}.tmp", std::process::id()));
+
+            match parent.open_with(&temporary_name, &options) {
+                Ok(file) => break (temporary_name, file),
+                Err(source) if source.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(source) => return Err(io_error(&self.relative_path.0, source)),
+            }
+        };
+
+        let prepared = PreparedAtomicWrite {
+            parent_directory: Arc::new(parent),
+            destination_name,
+            temporary_name,
+            destination_path: self.owned_relative_path(),
+        };
+        let mut temporary_file = temporary_file;
 
         crate::permissions::restrict_capability_file_to_current_user(&mut temporary_file)
             .map_err(|source| io_error(&self.relative_path.0, source))?;
@@ -83,7 +94,7 @@ impl WorkspaceFile {
             .map_err(|source| io_error(&self.relative_path.0, source))?;
 
         if metadata_policy == AtomicMetadataPolicy::PreserveSupported
-            && let Ok(metadata) = parent.metadata(&destination_name)
+            && let Ok(metadata) = prepared.parent_directory.symlink_metadata(&prepared.destination_name)
         {
             temporary_file
                 .set_permissions(metadata.permissions())
@@ -91,12 +102,7 @@ impl WorkspaceFile {
                 .map_err(|source| io_error(&self.relative_path.0, source))?;
         }
 
-        Ok(PreparedAtomicWrite {
-            parent_directory: Arc::new(parent),
-            destination_name,
-            temporary_name,
-            destination_path: self.relative_path.0.clone(),
-        })
+        Ok(prepared)
     }
 }
 
@@ -104,21 +110,23 @@ impl PreparedAtomicWrite {
     pub fn start_commit(mut self) -> Result<AtomicCommitHandle, FilesystemError> {
         let operation_identifier = next_atomic_commit_identifier()?;
         let (completion_sender, completion_receiver) = watch::channel(AtomicCommitStatus::Pending);
-        let parent_directory = self.parent_directory.clone();
-        let destination_name = self.destination_name.clone();
-        let temporary_name = self.temporary_name.clone();
-        let destination_path = self.destination_path.clone();
-
-        self.temporary_name.clear();
 
         tokio::task::spawn_blocking(move || {
-            let status = match parent_directory.rename(&temporary_name, &parent_directory, &destination_name) {
-                Ok(()) => match parent_directory.open(".").and_then(|file| file.sync_all()) {
-                    Ok(()) => AtomicCommitStatus::Succeeded,
-                    Err(source) => AtomicCommitStatus::Failed(source.to_string()),
-                },
-                Err(source) => AtomicCommitStatus::Failed(io_error(&destination_path, source).to_string()),
-            };
+            let status =
+                match self
+                    .parent_directory
+                    .rename(&self.temporary_name, &self.parent_directory, &self.destination_name)
+                {
+                    Ok(()) => {
+                        self.temporary_name.clear();
+                        
+                        match self.parent_directory.open(".").and_then(|file| file.sync_all()) {
+                            Ok(()) => AtomicCommitStatus::Succeeded,
+                            Err(source) => AtomicCommitStatus::Failed(source.to_string()),
+                        }
+                    }
+                    Err(source) => AtomicCommitStatus::Failed(io_error(&self.destination_path, source).to_string()),
+                };
 
             completion_sender.send_replace(status);
         });
@@ -150,7 +158,7 @@ impl AtomicCommitHandle {
     pub async fn wait(mut self) -> AtomicCommitStatus {
         while *self.completion_receiver.borrow() == AtomicCommitStatus::Pending {
             if self.completion_receiver.changed().await.is_err() {
-                break;
+                return AtomicCommitStatus::Failed("atomic commit task disconnected".into());
             }
         }
 

@@ -90,8 +90,6 @@ impl Tool for FilesystemTool {
     }
 
     fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
-        tool_support::validate_tool_call(&self.definition, tool_call)?;
-
         let (required_capabilities, filesystem_capability) = match self.operation {
             FilesystemToolOperation::ListFiles => (
                 vec![tool_support::filesystem_capability(

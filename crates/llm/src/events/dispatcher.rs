@@ -4,8 +4,9 @@ use super::{
 };
 use crate::{AssistantRound, LlmError};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{Mutex, OnceCell, mpsc};
+use tokio::time::Instant;
 
 use crate::event_queue::EventQueue;
 
@@ -65,9 +66,14 @@ impl DispatchState {
                 finish_reason,
                 tool_calls,
                 usage,
-            } => self
-                .streamed
-                .record_round_completion(*round, *finish_reason, tool_calls, usage),
+            } => {
+                self.streamed
+                    .record_round_completion(*round, *finish_reason, tool_calls, usage);
+
+                if self.streamed.usage == crate::Usage::default() {
+                    self.streamed.usage = usage.clone();
+                }
+            }
             RunEvent::Completed | RunEvent::Cancelled | RunEvent::Failed(_) => {
                 self.streamed.finish_current_round();
             }
@@ -168,7 +174,11 @@ impl EventDispatcher {
 
         state.pending_delivery = None;
         state.accumulate_streamed_output(&sequenced_event.event);
-        self.event_queue.push(sequenced_event.clone());
+
+        if !event_is_terminal {
+            self.event_queue.push(sequenced_event.clone());
+        }
+        
         state.next_sequence = next_sequence;
         state.terminal = event_is_terminal;
 
@@ -205,11 +215,23 @@ impl EventDispatcher {
                     message: callback_error.to_string(),
                 });
 
+                if event_is_terminal {
+                    self.event_queue.push(sequenced_event.clone());
+                }
+
                 return (true, Err(callback_error));
             }
         }
 
+        if event_is_terminal {
+            self.event_queue.push(sequenced_event);
+        }
+        
         (true, Ok(()))
+    }
+
+    pub(crate) fn close_stream(&self) {
+        self.event_queue.close();
     }
 
     pub async fn streamed_output(&self) -> StreamedOutput {

@@ -79,7 +79,6 @@ const MAXIMUM_CONCURRENT_COMMAND_COUNT: usize = 4;
 const MAXIMUM_STANDARD_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_STANDARD_ERROR_BYTES: usize = 8 * 1024 * 1024;
 
-#[cfg(not(windows))]
 const MAXIMUM_COMBINED_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 const OUTPUT_BUFFER_BYTE_COUNT: usize = 8192;
@@ -123,9 +122,28 @@ pub struct TerminalLogs {
 pub struct CommandOutcome {
     pub command: String,
     pub exit_code: Option<i32>,
-    pub succeeded: bool,
-    pub terminated: bool,
+    pub status: CommandStatus,
     pub terminal_logs: TerminalLogs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandStatus {
+    Succeeded,
+    Failed,
+    Terminated,
+}
+
+impl CommandStatus {
+    fn from_exit(terminated: bool, successful_exit: bool) -> Self {
+        if terminated {
+            Self::Terminated
+        } else if successful_exit {
+            Self::Succeeded
+        } else {
+            Self::Failed
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,6 +261,14 @@ enum OutputMessage {
 }
 
 impl CommandOutcome {
+    pub fn succeeded(&self) -> bool {
+        self.status == CommandStatus::Succeeded
+    }
+
+    pub fn terminated(&self) -> bool {
+        self.status == CommandStatus::Terminated
+    }
+
     pub fn terminal_logs(&self) -> &TerminalLogs {
         &self.terminal_logs
     }

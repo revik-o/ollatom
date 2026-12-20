@@ -11,19 +11,8 @@ pub fn register_basic_tools(mut configuration: BasicToolConfiguration) -> Result
     std::fs::create_dir_all(&configuration.root_directory)
         .map_err(|error| LlmError::InvalidRequest(format!("basic tool root is unavailable: {error}")))?;
 
-    let root_directory = configuration.root_directory.clone();
-
-    let workspace_directory = std::thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?
-            .block_on(filesystem::WorkspaceDirectory::open(root_directory))
-            .map_err(|error| error.to_string())
-    })
-    .join()
-    .map_err(|_| LlmError::InvalidRequest("basic tool workspace initialization panicked".into()))?
-    .map_err(|error| LlmError::InvalidRequest(format!("basic tool root is unavailable: {error}")))?;
+    let workspace_directory = filesystem::WorkspaceDirectory::open_blocking(&configuration.root_directory)
+        .map_err(|error| LlmError::InvalidRequest(format!("basic tool root is unavailable: {error}")))?;
 
     configuration.root_directory = workspace_directory.canonical_directory_path().to_owned();
     configuration.workspace_directory = Some(workspace_directory);

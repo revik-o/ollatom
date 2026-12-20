@@ -34,9 +34,14 @@ fn pressure_is_reported_and_terminal_event_is_retained() {
     let state = queue.state.lock().unwrap();
     assert!(state.items.len() <= MAXIMUM_QUEUE_ITEMS);
     assert!(state.estimated_bytes <= MAXIMUM_QUEUE_BYTES);
-    assert!(state.items.iter().any(|item| matches!(item, RunStreamItem::Lagged(_))));
+    assert!(
+        state
+            .items
+            .iter()
+            .any(|item| matches!(item.item, RunStreamItem::Lagged(_)))
+    );
     assert!(matches!(
-        state.items.back(),
+        state.items.back().map(|queued| &queued.item),
         Some(RunStreamItem::Event(SequencedEvent {
             event: RunEvent::Completed,
             ..
@@ -45,14 +50,14 @@ fn pressure_is_reported_and_terminal_event_is_retained() {
 }
 
 #[test]
-fn durable_failure_is_visible_before_stream_closure() {
+fn durable_failure_is_visible_and_allows_retry() {
     let queue = EventQueue::new();
     queue.delivery_failed(RunEventDeliveryFailure {
         sequence: 7,
         message: "disk unavailable".into(),
     });
 
-    assert!(queue.closed.load(Ordering::SeqCst));
+    assert!(!queue.closed.load(Ordering::SeqCst));
     assert!(matches!(
         queue.pop(),
         Some(RunStreamItem::DeliveryFailed(RunEventDeliveryFailure {
@@ -60,4 +65,25 @@ fn durable_failure_is_visible_before_stream_closure() {
             ..
         }))
     ));
+}
+
+#[test]
+fn eviction_reports_every_missing_sequence() {
+    let queue = EventQueue::new();
+    let total = u64::try_from(MAXIMUM_QUEUE_ITEMS).unwrap() + 25;
+    for sequence in 1..=total {
+        queue.push(event(sequence, RunEvent::Warning("event".into())));
+    }
+    let Some(RunStreamItem::Lagged(lag)) = queue.pop() else {
+        panic!("expected lag marker");
+    };
+    assert_eq!(lag.first_missing_sequence, 1);
+    assert_eq!(lag.missing_event_count, lag.last_missing_sequence);
+    let mut next_sequence = lag.last_missing_sequence + 1;
+    while let Some(RunStreamItem::Event(event)) = queue.pop() {
+        assert_eq!(event.sequence, next_sequence);
+        next_sequence += 1;
+    }
+    assert_eq!(next_sequence, total + 1);
+    assert_eq!(queue.state.lock().unwrap().estimated_bytes, 0);
 }

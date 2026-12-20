@@ -1,11 +1,25 @@
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
 use sqlx::error::ErrorKind;
-use std::path::{Path, PathBuf};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-use uuid::Uuid;
 
 pub(crate) fn database_operation_error(operation: &str, source: sqlx::Error) -> InfrastructureError {
     let error_kind = match &source {
+        sqlx::Error::Database(database_error) if database_error.code().as_deref() == Some("1811") => {
+            match database_error.message() {
+                "invalid action status transition" | "action status event sequence must be contiguous" => {
+                    InfrastructureErrorKind::InvalidLlmActionStatusTransition
+                }
+                "LLM reply target must be an active user message in the same chat"
+                | "actions require an active in-progress LLM message"
+                | "status events require an active in-progress parent message"
+                | "LLM messages cannot finish with incomplete action records"
+                | "messages cannot be deprecated with unfinished actions"
+                | "terminal LLM message state is immutable"
+                | "deprecated LLM messages cannot be in progress"
+                | "attachments require a user message" => InfrastructureErrorKind::InvalidMessageOperation,
+                _ => InfrastructureErrorKind::DatabaseConstraintViolation,
+            }
+        }
         sqlx::Error::Database(database_error)
             if matches!(
                 database_error.kind(),
@@ -34,24 +48,16 @@ pub(crate) fn format_timestamp(timestamp: OffsetDateTime) -> InfrastructureResul
 
 pub(crate) fn parse_timestamp(timestamp: &str) -> InfrastructureResult<OffsetDateTime> {
     OffsetDateTime::parse(timestamp, &Rfc3339).map_err(|source| {
-        InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
-            format!("failed to parse stored UTC timestamp '{timestamp}': {source}"),
+        InfrastructureError::from_database_error(
+            InfrastructureErrorKind::CorruptDatabaseValue,
+            "failed to parse stored UTC timestamp",
+            source,
         )
     })
 }
 
 pub(crate) fn parse_optional_timestamp(timestamp: Option<String>) -> InfrastructureResult<Option<OffsetDateTime>> {
     timestamp.as_deref().map(parse_timestamp).transpose()
-}
-
-pub(crate) fn parse_uuid(identifier_bytes: Vec<u8>) -> InfrastructureResult<Uuid> {
-    Uuid::from_slice(&identifier_bytes).map_err(|source| {
-        InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
-            format!("failed to decode stored UUID: {source}"),
-        )
-    })
 }
 
 pub(crate) fn validate_nonblank_value(field_name: &str, field_value: &str) -> InfrastructureResult<()> {
@@ -74,8 +80,4 @@ pub(crate) fn validate_usage_percentage(field_name: &str, usage_percentage: u8) 
     }
 
     Ok(())
-}
-
-pub(crate) fn clone_database_file_path(database_file_path: &Path) -> PathBuf {
-    database_file_path.to_owned()
 }

@@ -83,6 +83,7 @@ async fn named_subagent_profiles_are_fixed_and_usage_is_aggregated() {
     let LlmRunOutcome::Completed(response) = runtime
         .request("chatgpt")
         .tools(["invoke_subagent"])
+        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
         .allowed(ALL_FILESYSTEM_ACCESS | ALL_USER_COMMANDS)
         .user_message("delegate")
         .send()

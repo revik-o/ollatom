@@ -10,9 +10,8 @@ use crate::{
 use std::{
     collections::BTreeSet,
     sync::{Arc, atomic::AtomicBool},
-    time::Instant,
 };
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, time::Instant};
 
 pub(super) struct RunHostDependencies {
     pub run_id: RunId,

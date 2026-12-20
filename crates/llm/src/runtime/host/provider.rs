@@ -70,7 +70,8 @@ impl ProviderRunHost for RunHost {
         Box::pin(async move {
             self.ensure_active()?;
             let _tool_execution_guard = self.execution.lock().await;
-            let mut state = self.state.lock().await;
+            self.ensure_active()?;
+            let state = self.state.lock().await;
 
             if state.round == round && state.tool_round_executed {
                 return Err(LlmError::ProviderProtocol(format!(
@@ -78,12 +79,11 @@ impl ProviderRunHost for RunHost {
                 )));
             }
 
-            state.tool_round_executed = true;
-
             drop(state);
 
-            self.validate_tool_round(round, &tool_calls).await?;
             self.preflight_tool_round(&tool_calls).await?;
+            self.validate_tool_round(round, &tool_calls).await?;
+            self.state.lock().await.tool_round_executed = true;
 
             let mut tool_outputs = Vec::with_capacity(tool_calls.len());
 
@@ -97,6 +97,7 @@ impl ProviderRunHost for RunHost {
 
     fn ask_user(&self, request: AskUserRequest) -> crate::BoxFuture<'_, Result<Vec<QuestionAnswer>, LlmError>> {
         Box::pin(async move {
+            self.ensure_active()?;
             if !self.is_tool_selected(crate::builtins::ASK_USER_TOOL_NAME) {
                 return Err(LlmError::ProviderProtocol(
                     "ask_user was not advertised for this run".into(),
@@ -136,6 +137,7 @@ impl ProviderRunHost for RunHost {
         request: InvokeSubagentRequest,
     ) -> crate::BoxFuture<'_, Result<SubagentOutcome, LlmError>> {
         Box::pin(async move {
+            self.ensure_active()?;
             if !self.is_tool_selected(crate::builtins::INVOKE_SUBAGENT_TOOL_NAME) {
                 return Err(LlmError::ProviderProtocol(
                     "invoke_subagent was not advertised for this run".into(),
@@ -144,7 +146,7 @@ impl ProviderRunHost for RunHost {
 
             request.validate()?;
 
-            self.invoke_configured_subagent(request).await
+            self.invoke_configured_subagent(request, "").await
         })
     }
 
@@ -154,6 +156,7 @@ impl ProviderRunHost for RunHost {
     ) -> crate::BoxFuture<'_, Result<ContextOptimizationOutcome, LlmError>> {
         Box::pin(async move {
             let _context_optimization_execution_guard = self.execution.lock().await;
+            self.ensure_active()?;
             let original_message_count = context_optimization_request.history.len();
             let observed_input_tokens = context_optimization_request.observed_input_tokens;
             let input_token_limit = context_optimization_request.input_token_limit;

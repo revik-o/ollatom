@@ -101,7 +101,7 @@ fn validate_local_runtime_options(options: &LlmOptions) -> Result<(), LlmError> 
     Ok(())
 }
 
-fn validate_transport_options(options: &LlmOptions) -> Result<(), LlmError> {
+pub(crate) fn validate_transport_options(options: &LlmOptions) -> Result<(), LlmError> {
     let transport_timeouts = [
         options.transport.connect_timeout_ms,
         options.transport.stream_idle_timeout_ms,

@@ -1,83 +1,51 @@
-use llm::{
-    ContentBlock, ConversationMessage, ConversationRole, LlmError, RunEvent, ToolCall, ToolEvent, ToolOutput,
-    append_tool_round_to_history,
-};
+use llm::{ContentBlock, ConversationMessage, ConversationRole, LlmError, LlmResponse, append_tool_round_to_history};
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
-pub struct ConversationHistoryRecorder {
-    completed_rounds: Vec<ConversationMessage>,
-    current_round: ProviderRoundHistory,
-}
+pub fn conversation_history_from_response(
+    stage_prompt: &str,
+    response: LlmResponse,
+) -> Result<Vec<ConversationMessage>, LlmError> {
+    let mut history = vec![ConversationMessage {
+        role: ConversationRole::User,
+        content: vec![ContentBlock::text(stage_prompt)],
+    }];
+    let mut outputs_by_call_id = response
+        .tool_executions
+        .into_iter()
+        .map(|record| (record.call_id, record.output))
+        .collect::<BTreeMap<_, _>>();
+    let mut seen_calls = BTreeSet::new();
 
-#[derive(Default)]
-struct ProviderRoundHistory {
-    started: bool,
-    response_text: String,
-    reasoning_summary: String,
-    tool_calls: Vec<ToolCall>,
-    tool_outputs: Vec<ToolOutput>,
-}
+    for round in response.assistant_rounds {
+        let mut tool_calls = Vec::new();
+        let mut tool_outputs = Vec::new();
 
-impl ConversationHistoryRecorder {
-    pub fn record(&mut self, event: &RunEvent) -> Result<(), LlmError> {
-        match event {
-            RunEvent::ProviderRoundStarted { .. } => self.start_next_provider_round()?,
-            RunEvent::ResponseDelta(response_delta) => {
-                self.current_round.started = true;
-                self.current_round.response_text.push_str(response_delta);
+        for call in round.tool_calls {
+            if !seen_calls.insert(call.id.clone()) {
+                continue;
             }
-            RunEvent::ReasoningSummaryDelta(reasoning_delta) => {
-                self.current_round.started = true;
-                self.current_round.reasoning_summary.push_str(reasoning_delta);
-            }
-            RunEvent::Tool(ToolEvent::Planned { call }) => {
-                self.current_round.started = true;
-                self.current_round.tool_calls.push(call.clone());
-            }
-            RunEvent::Tool(ToolEvent::Finished { output }) => {
-                self.current_round.started = true;
-                self.current_round.tool_outputs.push(output.clone());
-            }
-            _ => {}
+
+            let output = outputs_by_call_id.remove(&call.id).ok_or_else(|| {
+                LlmError::ToolProtocol(format!("completed response omitted a tool result for {}", call.id))
+            })?;
+            tool_calls.push(call);
+            tool_outputs.push(output);
         }
-
-        Ok(())
-    }
-
-    pub fn into_conversation_history(mut self, stage_prompt: &str) -> Result<Vec<ConversationMessage>, LlmError> {
-        self.finish_current_provider_round()?;
-        let mut conversation_history = Vec::with_capacity(self.completed_rounds.len());
-        conversation_history.reserve(1);
-        conversation_history.push(ConversationMessage {
-            role: ConversationRole::User,
-            content: vec![ContentBlock::text(stage_prompt)],
-        });
-
-        conversation_history.append(&mut self.completed_rounds);
-
-        Ok(conversation_history)
-    }
-
-    fn start_next_provider_round(&mut self) -> Result<(), LlmError> {
-        self.finish_current_provider_round()?;
-        self.current_round.started = true;
-
-        Ok(())
-    }
-
-    fn finish_current_provider_round(&mut self) -> Result<(), LlmError> {
-        if !self.current_round.started {
-            return Ok(());
-        }
-
-        let completed_round = std::mem::take(&mut self.current_round);
-
+        
         append_tool_round_to_history(
-            &mut self.completed_rounds,
-            completed_round.response_text,
-            Some(completed_round.reasoning_summary),
-            completed_round.tool_calls,
-            completed_round.tool_outputs,
-        )
+            &mut history,
+            round.text,
+            round.visible_reasoning,
+            tool_calls,
+            tool_outputs,
+        )?;
     }
+
+    if !outputs_by_call_id.is_empty() {
+        return Err(LlmError::ToolProtocol(
+            "completed response omitted an executed tool call".into(),
+        ));
+    }
+    
+    Ok(history)
 }

@@ -1,7 +1,8 @@
 use super::execution_lifecycle::{ActiveRunGuard, terminal_event_for};
 use crate::{LlmError, LlmRun, LlmRunOutcome, cancellation::stop_pair, events::EventDispatcher};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 mod request;
 
@@ -24,7 +25,12 @@ pub(crate) fn start_run(
     let overall_timeout_milliseconds = request_data.options.transport.overall_timeout_ms;
 
     let overall_deadline = overall_timeout_milliseconds
-        .and_then(|milliseconds| Instant::now().checked_add(Duration::from_millis(milliseconds)));
+        .map(|milliseconds| {
+            Instant::now()
+                .checked_add(Duration::from_millis(milliseconds))
+                .ok_or_else(|| LlmError::InvalidRequest("overall timeout exceeds the supported deadline range".into()))
+        })
+        .transpose()?;
 
     let event_delivery_timeout = request_data
         .options
@@ -48,7 +54,7 @@ pub(crate) fn start_run(
         .and_then(|runtime| runtime.register_run(run_id, stop_handle.clone()).err());
 
     if let Some(error) = registration_error {
-        request_data.validation_error = Some(error);
+        request_data.validation_error.get_or_insert(error);
     }
 
     let registration_guard = ActiveRunGuard::new(request_data.runtime.clone(), run_id);
@@ -103,6 +109,7 @@ pub(crate) fn start_run(
         };
 
         let final_result = run_future.await;
+        event_dispatcher.close_stream();
         let _ignored_send_result = outcome_sender.send(final_result);
     });
 

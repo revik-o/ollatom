@@ -29,8 +29,8 @@ pub(crate) async fn insert_attachments(
         sqlx::query(
             "INSERT INTO attachments (id, message_id, position, file_name, media_type, byte_length, content_sha256, storage_reference, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(attachment_id.as_bytes().to_vec())
-        .bind(message_id.as_bytes().to_vec())
+        .bind(attachment_id)
+        .bind(message_id)
         .bind(i64::from(position))
         .bind(&attachment_input.file_name)
         .bind(&attachment_input.media_type)

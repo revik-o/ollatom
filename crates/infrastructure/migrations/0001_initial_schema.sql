@@ -359,3 +359,40 @@ BEGIN
           ) NOT IN ('succeeded', 'failed', 'cancelled')
     ) THEN RAISE(ABORT, 'messages cannot be deprecated with unfinished actions') END;
 END;
+
+CREATE TRIGGER messages_llm_state_transition_guard
+BEFORE UPDATE OF llm_message_state ON messages
+WHEN OLD.role = 'llm'
+AND OLD.llm_message_state IN ('completed', 'failed', 'cancelled')
+AND NEW.llm_message_state IS NOT OLD.llm_message_state
+BEGIN
+    SELECT RAISE(ABORT, 'terminal LLM message state is immutable');
+END;
+
+CREATE TRIGGER messages_deprecated_llm_insert_guard
+BEFORE INSERT ON messages
+WHEN NEW.role = 'llm' AND NEW.validity = 'deprecated' AND NEW.llm_message_state = 'in_progress'
+BEGIN
+    SELECT RAISE(ABORT, 'deprecated LLM messages cannot be in progress');
+END;
+
+CREATE TRIGGER messages_deprecated_llm_update_guard
+BEFORE UPDATE OF validity, llm_message_state ON messages
+WHEN NEW.role = 'llm' AND NEW.validity = 'deprecated' AND NEW.llm_message_state = 'in_progress'
+BEGIN
+    SELECT RAISE(ABORT, 'deprecated LLM messages cannot be in progress');
+END;
+
+CREATE TRIGGER attachments_user_insert_guard
+BEFORE INSERT ON attachments
+WHEN NOT EXISTS (SELECT 1 FROM messages WHERE id = NEW.message_id AND role = 'user')
+BEGIN
+    SELECT RAISE(ABORT, 'attachments require a user message');
+END;
+
+CREATE TRIGGER attachments_user_update_guard
+BEFORE UPDATE OF message_id ON attachments
+WHEN NOT EXISTS (SELECT 1 FROM messages WHERE id = NEW.message_id AND role = 'user')
+BEGIN
+    SELECT RAISE(ABORT, 'attachments require a user message');
+END;

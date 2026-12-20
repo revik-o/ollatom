@@ -1,8 +1,9 @@
 use super::{DispatchState, EventDispatcher, RunEventSink, SequencedEvent};
 use crate::LlmError;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::MutexGuard;
+use tokio::time::Instant;
 
 impl EventDispatcher {
     pub(super) async fn lock_for_event_delivery(

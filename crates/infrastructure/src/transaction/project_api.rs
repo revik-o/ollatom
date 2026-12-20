@@ -1,12 +1,17 @@
 use super::InfrastructureTransaction;
 use super::store::{
     BooleanEntitySetting, UsageEntitySetting, create_project, delete_project_by_id, get_project_by_id,
-    get_project_by_name, get_project_by_path, update_project,
+    get_project_by_name, get_project_by_path, get_projects_list, update_project,
 };
 use crate::{InfrastructureResult, Project, ProjectId, ProjectInitializationParameters, ProjectUpdateOptions};
 use std::path::Path;
 
 impl InfrastructureTransaction {
+    pub async fn get_projects_list(&mut self) -> InfrastructureResult<Vec<Project>> {
+        let result = get_projects_list(self.database_transaction_mut()?).await;
+        self.record_operation_result(result)
+    }
+
     pub async fn create_project(
         &mut self,
         project_name: impl Into<String>,

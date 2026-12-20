@@ -7,7 +7,8 @@ use super::super::{
 };
 use crate::{LlmError, LlmRunOutcome, ProviderRunOutcome, RunEvent, events::EventDispatcher};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 pub(super) async fn execute_request(
     request_data: &mut crate::request::RequestData,
@@ -41,12 +42,8 @@ pub(super) async fn execute_request(
     if let Some(reasoning_effort) = request_data.explicit_effort {
         request_data.options.reasoning.effort = reasoning_effort;
     }
-
+    
     let warnings = negotiation::negotiate_options(registration, &mut request_data.options)?;
-
-    for warning in warnings {
-        event_dispatcher.emit(RunEvent::Warning(warning)).await?;
-    }
 
     let tool_definitions = request_validation::resolve_selected_tool_definitions(runtime, &request_data.selected_tools)?;
 
@@ -55,9 +52,17 @@ pub(super) async fn execute_request(
     let has_approval_path = runtime.inner.authorizer.is_some()
         || request_data.interaction_callback.is_some()
         || request_data.policy.approval().is_some()
-        || request_data.policy.streams_approvals();
+        || (request_data.policy.streams_approvals() && !request_data.policy.denies_untrusted());
 
     request_validation::validate_policy(&tool_definitions, has_approval_path)?;
+    
+    if stop_token.is_stopped() {
+        return Ok(empty_cancelled_outcome(provider_id, model_id));
+    }
+
+    for warning in warnings {
+        event_dispatcher.emit(RunEvent::Warning(warning)).await?;
+    }
 
     let run_host = Arc::new(RunHost::new(RunHostDependencies {
         run_id,
@@ -113,6 +118,7 @@ pub(super) async fn execute_request(
         let provider_future = registration
             .provider
             .run(provider_request, run_host.clone(), stop_token.clone());
+
         await_provider(provider_future, provider_timeout, &stop_token, &stop_handle).await
     };
 
@@ -126,7 +132,9 @@ pub(super) async fn execute_request(
         Err(error) => (Err(error), None),
     };
 
-    if let Err(error) = run_host.flush_pending_finished_events().await {
+    if let Err(error) = run_host.flush_pending_finished_events().await
+        && provider_result.is_ok()
+    {
         provider_result = Err(error);
     }
 

@@ -1,4 +1,3 @@
-use crate::database::database_operation_error;
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult, LlmMessageState};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -10,7 +9,7 @@ pub(super) fn parse_llm_message_state(stored_state: &str) -> InfrastructureResul
         "failed" => Ok(LlmMessageState::Failed),
         "cancelled" => Ok(LlmMessageState::Cancelled),
         unexpected_state => Err(InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
+            InfrastructureErrorKind::CorruptDatabaseValue,
             format!("stored LLM message state '{unexpected_state}' is invalid"),
         )),
     }
@@ -23,12 +22,16 @@ pub(super) fn read_column<'database_row, ColumnValue>(
 where
     ColumnValue: sqlx::Decode<'database_row, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
 {
-    database_row
-        .try_get(column_name)
-        .map_err(|source| database_operation_error("failed to decode database row", source))
+    database_row.try_get(column_name).map_err(|source| {
+        InfrastructureError::from_database_error(
+            InfrastructureErrorKind::CorruptDatabaseValue,
+            "failed to decode database row",
+            source,
+        )
+    })
 }
 
-pub(super) fn read_required_optional_column<'database_row, ColumnValue>(
+pub(super) fn read_required_column<'database_row, ColumnValue>(
     database_row: &'database_row SqliteRow,
     column_name: &str,
 ) -> InfrastructureResult<ColumnValue>
@@ -37,7 +40,7 @@ where
 {
     read_column::<Option<ColumnValue>>(database_row, column_name)?.ok_or_else(|| {
         InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
+            InfrastructureErrorKind::CorruptDatabaseValue,
             format!("required role-specific column '{column_name}' is null"),
         )
     })
@@ -54,7 +57,7 @@ pub(super) fn read_integer_boolean(database_row: &SqliteRow, column_name: &str) 
     }
 }
 
-pub(super) fn read_u8(database_row: &SqliteRow, column_name: &str) -> InfrastructureResult<u8> {
+pub(super) fn read_percentage(database_row: &SqliteRow, column_name: &str) -> InfrastructureResult<u8> {
     let stored_value: i64 = read_column(database_row, column_name)?;
     let value = u8::try_from(stored_value).map_err(|source| corrupt_database_value(column_name, source.to_string()))?;
 
@@ -87,7 +90,7 @@ pub(super) fn read_u32(database_row: &SqliteRow, column_name: &str) -> Infrastru
 }
 
 pub(super) fn read_required_optional_u32(database_row: &SqliteRow, column_name: &str) -> InfrastructureResult<u32> {
-    let stored_value: i64 = read_required_optional_column(database_row, column_name)?;
+    let stored_value: i64 = read_required_column(database_row, column_name)?;
 
     u32::try_from(stored_value).map_err(|source| {
         InfrastructureError::new(
@@ -102,7 +105,7 @@ pub(super) fn read_nonnegative_u64(database_row: &SqliteRow, column_name: &str) 
 
     u64::try_from(stored_value).map_err(|source| {
         InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
+            InfrastructureErrorKind::CorruptDatabaseValue,
             format!("stored column '{column_name}' is negative: {source}"),
         )
     })

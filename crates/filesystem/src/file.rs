@@ -3,16 +3,11 @@ use crate::AtomicMetadataPolicy;
 use crate::FilesystemError;
 use crate::WorkspaceDirectory;
 use crate::WorkspaceFile;
-use crate::permissions::restrict_open_file_to_current_user;
+use crate::open_or_create_owner_only_file;
 use std::io::Error;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use tokio::fs::{self, OpenOptions};
-
-#[cfg(windows)]
-use crate::permissions::windows_file_access;
-#[cfg(windows)]
-use crate::permissions::windows_file_attribute;
+use tokio::fs;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilePointer {
@@ -35,18 +30,8 @@ impl FilePointer {
     }
 
     pub async fn read_bytes_bounded(&self, maximum_byte_count: u64) -> Result<Vec<u8>, FilesystemError> {
-        let parent_path = self.path.parent().unwrap_or_else(|| Path::new("."));
-
-        let file_name = self
-            .path
-            .file_name()
-            .ok_or_else(|| FilesystemError::InvalidWorkspaceRelativePath {
-                path: self.path.clone(),
-            })?;
-
-        WorkspaceDirectory::open(parent_path)
+        workspace_file(&self.path)
             .await?
-            .file(Path::new(file_name))?
             .read_regular_file_bytes_bounded(maximum_byte_count)
             .await
     }
@@ -65,10 +50,10 @@ impl FilePointer {
             .map_err(|source| FilesystemError::from_input_output_operation(&self.path, source))
     }
 
-    pub async fn write_bytes(&self, contents: &[u8]) -> Result<&Self, FilesystemError> {
+    pub async fn write_bytes(&self, contents: impl Into<Vec<u8>>) -> Result<&Self, FilesystemError> {
         workspace_file(&self.path)
             .await?
-            .write_regular_file_bytes(contents.to_vec())
+            .write_regular_file_bytes(contents.into())
             .await?;
 
         Ok(self)
@@ -87,10 +72,10 @@ impl FilePointer {
         self.write_bytes_atomically(contents.into().into_bytes()).await
     }
 
-    pub async fn append_bytes(&self, contents: &[u8]) -> Result<&Self, FilesystemError> {
+    pub async fn append_bytes(&self, contents: impl Into<Vec<u8>>) -> Result<&Self, FilesystemError> {
         workspace_file(&self.path)
             .await?
-            .append_regular_file_bytes(contents.to_vec())
+            .append_regular_file_bytes(contents.into())
             .await?;
 
         Ok(self)
@@ -126,32 +111,10 @@ pub async fn create_file(
         .await
         .map_err(|source| FilesystemError::from_input_output_operation(directory_path, source))?;
 
-    let mut options = OpenOptions::new();
-
-    options.create(true).write(true).truncate(false);
-
-    #[cfg(unix)]
-    options.mode(0o600).custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
-
-    #[cfg(windows)]
-    options
-        .access_mode(
-            windows_file_access::FILE_GENERIC_WRITE
-                | windows_file_access::FILE_READ_ATTRIBUTES
-                | windows_file_access::READ_CONTROL
-                | windows_file_access::WRITE_DAC,
-        )
-        .share_mode(windows_file_access::FILE_SHARE_NONE)
-        .custom_flags(windows_file_attribute::OPEN_REPARSE_POINT);
-
-    let file = options
-        .open(&file_path)
+    let path = file_path.clone();
+    tokio::task::spawn_blocking(move || open_or_create_owner_only_file(&path))
         .await
-        .map_err(|source| FilesystemError::from_input_output_operation(&file_path, source))?;
-
-    let mut file = file.into_std().await;
-
-    restrict_open_file_to_current_user(&mut file)
+        .map_err(|source| FilesystemError::throw_filesystem_operation_task_failed(&file_path, source))?
         .map_err(|source| FilesystemError::from_input_output_operation(&file_path, source))?;
 
     Ok(FilePointer { path: file_path })
@@ -197,7 +160,10 @@ async fn write_file_atomically(
 }
 
 async fn workspace_file(path: &Path) -> Result<WorkspaceFile, FilesystemError> {
-    let parent_path = path.parent().unwrap_or_else(|| Path::new("."));
+    let parent_path = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let file_name = path
         .file_name()
         .ok_or_else(|| FilesystemError::InvalidWorkspaceRelativePath { path: path.to_owned() })?;

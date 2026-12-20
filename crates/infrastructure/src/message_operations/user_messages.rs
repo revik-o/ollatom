@@ -19,11 +19,11 @@ pub(crate) async fn add_message_from_user(
     sqlx::query(
         "INSERT INTO messages (id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at) VALUES (?, ?, ?, 'user', ?, ?, 1, NULL, NULL, NULL, 'active', ?, NULL, NULL)",
     )
-    .bind(message_id.as_bytes().to_vec())
-    .bind(chat_id.as_bytes().to_vec())
+    .bind(message_id)
+    .bind(chat_id)
     .bind(i64::from(sequence_number))
     .bind(&message_contents)
-    .bind(message_id.as_bytes().to_vec())
+    .bind(message_id)
     .bind(&created_at_text)
     .execute(&mut **database_transaction)
     .await
@@ -105,10 +105,10 @@ pub(crate) async fn edit_message_from_user(
         .await?;
 
     sqlx::query(
-        "UPDATE messages SET validity = 'deprecated', deprecated_at = ? WHERE chat_id = ? AND sequence_number >= ? AND validity = 'active'",
+        "UPDATE messages SET validity = 'deprecated', deprecated_at = ?, llm_message_state = CASE WHEN llm_message_state = 'in_progress' THEN 'cancelled' ELSE llm_message_state END WHERE chat_id = ? AND sequence_number >= ? AND validity = 'active'",
     )
     .bind(&updated_at_text)
-    .bind(old_message.chat_id.as_bytes().to_vec())
+    .bind(old_message.chat_id)
     .bind(i64::from(old_message.sequence_number))
     .execute(&mut **database_transaction)
     .await
@@ -131,11 +131,11 @@ pub(crate) async fn edit_message_from_user(
     sqlx::query(
         "INSERT INTO messages (id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at) VALUES (?, ?, ?, 'user', ?, ?, ?, NULL, NULL, NULL, 'active', ?, ?, NULL)",
     )
-    .bind(revised_message_id.as_bytes().to_vec())
-    .bind(old_message.chat_id.as_bytes().to_vec())
+    .bind(revised_message_id)
+    .bind(old_message.chat_id)
     .bind(i64::from(old_message.sequence_number))
     .bind(&new_message_contents)
-    .bind(user_message_metadata.user_revision_group_id.as_bytes().to_vec())
+    .bind(user_message_metadata.user_revision_group_id)
     .bind(i64::from(revised_user_revision_number))
     .bind(&created_at_text)
     .bind(&updated_at_text)
@@ -196,8 +196,8 @@ pub(crate) async fn delete_message_from_user(
         ));
     }
 
-    sqlx::query("DELETE FROM messages WHERE chat_id = ? AND sequence_number >= ?")
-        .bind(message.chat_id.as_bytes().to_vec())
+    sqlx::query("DELETE FROM messages WHERE chat_id = ? AND sequence_number >= ? AND validity = 'active'")
+        .bind(message.chat_id)
         .bind(i64::from(message.sequence_number))
         .execute(&mut **database_transaction)
         .await

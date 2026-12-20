@@ -1,7 +1,8 @@
 use super::super::{
-    CommandError, CommandOutcome, MAXIMUM_STANDARD_ERROR_BYTES, MAXIMUM_STANDARD_OUTPUT_BYTES, OUTPUT_DRAIN_TIMEOUT,
-    OutputDestination, OutputMessage, SandboxNetworkPolicy, SandboxedCommandAuthorization, TerminalLogs, append_output,
-    command_semaphore, join_output_reader, output_drain_deadline, spawn_output_reader,
+    CommandError, CommandOutcome, CommandStatus, MAXIMUM_COMBINED_OUTPUT_BYTES, MAXIMUM_STANDARD_ERROR_BYTES,
+    MAXIMUM_STANDARD_OUTPUT_BYTES, OUTPUT_DRAIN_TIMEOUT, OutputDestination, OutputMessage, SandboxNetworkPolicy,
+    SandboxedCommandAuthorization, TerminalLogs, append_output, command_semaphore, join_output_reader,
+    output_drain_deadline, spawn_output_reader,
 };
 use super::{WorkspacePackageAccess, environment};
 use rappct::launch::{JobLimits, LaunchOptions, StdioConfig, launch_in_container_with_io};
@@ -21,8 +22,7 @@ pub(super) async fn monitor_command(
             return Ok(CommandOutcome {
                 command: command_text,
                 exit_code: None,
-                succeeded: false,
-                terminated: true,
+                status: CommandStatus::Terminated,
                 terminal_logs: TerminalLogs::default(),
             });
         }
@@ -136,7 +136,7 @@ pub(super) async fn monitor_command(
                             .reset(output_drain_deadline()?);
                     }
                     Ok(Err(error)) => {
-                        output_failure = Some(CommandError::Output(error.to_string()));
+                        output_failure.get_or_insert(CommandError::Output(error.to_string()));
                         process_exit_code = Some(u32::MAX);
                         drop(process_tree_guard.take());
                         output_drain_timeout
@@ -144,7 +144,7 @@ pub(super) async fn monitor_command(
                             .reset(output_drain_deadline()?);
                     }
                     Err(error) => {
-                        output_failure = Some(CommandError::Output(error.to_string()));
+                        output_failure.get_or_insert(CommandError::Output(error.to_string()));
                         process_exit_code = Some(u32::MAX);
                         drop(process_tree_guard.take());
                         output_drain_timeout
@@ -163,6 +163,11 @@ pub(super) async fn monitor_command(
             output_message = output_receiver.recv(), if closed_stream_count < 2 => {
                 match output_message {
                     Some(OutputMessage::Chunk { destination, bytes }) => {
+                        
+                        if output_failure.is_some() {
+                            continue;
+                        }
+                        
                         let destination_byte_count = match destination {
                             OutputDestination::StandardOutput => &mut standard_output_byte_count,
                             OutputDestination::StandardError => &mut standard_error_byte_count,
@@ -195,7 +200,7 @@ pub(super) async fn monitor_command(
                         closed_stream_count = closed_stream_count.saturating_add(1);
                     }
                     Some(OutputMessage::Failed(error)) => {
-                        output_failure = Some(CommandError::Output(error));
+                        output_failure.get_or_insert(CommandError::Output(error));
                         terminated = true;
                         drop(process_tree_guard.take());
                         closed_stream_count = closed_stream_count.saturating_add(1);
@@ -206,7 +211,7 @@ pub(super) async fn monitor_command(
                 standard_output_reader.abort();
                 standard_error_reader.abort();
                 closed_stream_count = 2;
-                output_failure = Some(CommandError::Output(
+                output_failure.get_or_insert(CommandError::Output(
                     "output pipes remained open after process-tree termination".into(),
                 ));
             }
@@ -236,8 +241,7 @@ pub(super) async fn monitor_command(
     Ok(CommandOutcome {
         command: command_text,
         exit_code: Some(exit_code),
-        succeeded: process_exit_code == 0,
-        terminated,
+        status: CommandStatus::from_exit(terminated, process_exit_code == 0),
         terminal_logs: final_terminal_logs,
     })
 }

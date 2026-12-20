@@ -5,8 +5,9 @@ use uuid::Uuid;
 
 macro_rules! define_uuid_identifier_type {
     ($identifier_type:ident) => {
-        #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+        #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, sqlx::Type)]
         #[serde(transparent)]
+        #[sqlx(transparent)]
         pub struct $identifier_type(Uuid);
 
         impl $identifier_type {
@@ -18,8 +19,8 @@ macro_rules! define_uuid_identifier_type {
                 self.0
             }
 
-            pub(crate) fn as_bytes(self) -> [u8; 16] {
-                *self.0.as_bytes()
+            pub fn as_bytes(&self) -> &[u8; 16] {
+                self.0.as_bytes()
             }
         }
 

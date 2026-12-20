@@ -46,6 +46,15 @@ pub(super) async fn web_search(search_query: impl Into<String>) -> WebSearchResp
     };
 
     let status_code = response.status().as_u16();
+    
+    if !response.status().is_success() {
+        return response_with_error(
+            search_query,
+            Some(target_url),
+            Some(status_code),
+            WebSearchError::HttpStatus(status_code),
+        );
+    }
 
     let content_type = response
         .headers()
@@ -67,14 +76,12 @@ pub(super) async fn web_search(search_query: impl Into<String>) -> WebSearchResp
         }
     };
 
-    let error = (!(200..300).contains(&status_code)).then_some(WebSearchError::HttpStatus(status_code));
-
     WebSearchResponse {
         input: search_query,
         target_url: target_url.to_string(),
         status_code: Some(status_code),
         body: decoded_body,
-        error,
+        error: None,
     }
 }
 
@@ -83,14 +90,17 @@ async fn resolve_validated_search_addresses() -> Result<Vec<SocketAddr>, WebSear
         .await
         .map_err(|error| WebSearchError::HostResolution(error.to_string()))?;
 
-    let mut validated_addresses = BTreeSet::new();
+    let mut validated_addresses = Vec::new();
+    let mut seen_addresses = BTreeSet::new();
 
     for resolved_address in resolved_addresses {
         if !is_global_address(resolved_address.ip()) {
             return Err(WebSearchError::NonGlobalAddress);
         }
 
-        validated_addresses.insert(resolved_address);
+        if seen_addresses.insert(resolved_address) {
+            validated_addresses.push(resolved_address);
+        }
     }
 
     if validated_addresses.is_empty() {
@@ -99,7 +109,7 @@ async fn resolve_validated_search_addresses() -> Result<Vec<SocketAddr>, WebSear
         ));
     }
 
-    Ok(validated_addresses.into_iter().collect())
+    Ok(validated_addresses)
 }
 
 fn is_global_address(address: IpAddr) -> bool {
@@ -146,7 +156,8 @@ fn build_pinned_client(validated_addresses: &[SocketAddr]) -> Result<Client, Web
     Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .redirect(Policy::none())
-        .user_agent("ollatom/0.0.1")
+        .no_proxy()
+        .user_agent(concat!("ollatom/", env!("CARGO_PKG_VERSION")))
         .resolve_to_addrs(GOOGLE_SEARCH_HOST, validated_addresses)
         .build()
         .map_err(|error| WebSearchError::Request(error.to_string()))

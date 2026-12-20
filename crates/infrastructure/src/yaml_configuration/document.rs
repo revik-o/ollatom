@@ -4,6 +4,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use std::path::Path;
 
+pub(super) const MAXIMUM_CONFIGURATION_BYTES: u64 = 16 * 1024 * 1024;
+
 pub(super) fn serialize_yaml_configuration<Configuration>(
     configuration: &Configuration,
     file_path: &Path,
@@ -28,7 +30,7 @@ pub(super) fn deserialize_configuration_document(
 }
 
 pub(super) async fn read_configuration_document(file_pointer: &FilePointer) -> Result<Value, YamlConfigurationError> {
-    let configuration_contents = file_pointer.read_text().await?;
+    let configuration_contents = file_pointer.read_text_bounded(MAXIMUM_CONFIGURATION_BYTES).await?;
 
     if configuration_contents.trim().is_empty() {
         return Ok(Value::Object(Map::new()));
@@ -74,7 +76,7 @@ pub(super) fn validate_configuration_key(configuration_key: &str) -> Result<(), 
     if configuration_key.is_empty()
         || configuration_key
             .split('.')
-            .any(|configuration_key_segment| configuration_key_segment.is_empty())
+            .any(|configuration_key_segment| configuration_key_segment.trim().is_empty())
     {
         return Err(YamlConfigurationError::InvalidYamlConfigurationKey {
             configuration_key: configuration_key.to_owned(),

@@ -1,5 +1,5 @@
 use crate::FilesystemError;
-use cap_fs_ext::MetadataExt;
+use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use std::ffi::OsString;
@@ -100,42 +100,45 @@ impl WorkspaceDirectory {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, FilesystemError> {
         let requested_path = path.as_ref().to_owned();
 
-        tokio::task::spawn_blocking(move || {
-            let canonical_directory_path =
-                canonicalize(&requested_path).map_err(|source| io_error(&requested_path, source))?;
+        tokio::task::spawn_blocking(move || Self::open_blocking(requested_path))
+            .await
+            .map_err(|source| FilesystemError::throw_filesystem_operation_task_failed(path.as_ref(), source))?
+    }
 
-            let directory = Dir::open_ambient_dir(&canonical_directory_path, ambient_authority())
-                .map_err(|source| io_error(&canonical_directory_path, source))?;
+    pub fn open_blocking(path: impl AsRef<Path>) -> Result<Self, FilesystemError> {
+        let requested_path = path.as_ref();
+        let canonical_directory_path =
+            canonicalize(requested_path).map_err(|source| io_error(requested_path, source))?;
 
-            let dir_metadata = directory
-                .dir_metadata()
-                .map_err(|source| io_error(&canonical_directory_path, source))?;
+        let directory = Dir::open_ambient_dir(&canonical_directory_path, ambient_authority())
+            .map_err(|source| io_error(&canonical_directory_path, source))?;
 
-            if !dir_metadata.is_dir() {
-                return Err(FilesystemError::NotRegularFile {
-                    path: canonical_directory_path,
-                });
+        let dir_metadata = directory
+            .dir_metadata()
+            .map_err(|source| io_error(&canonical_directory_path, source))?;
+
+        if !dir_metadata.is_dir() {
+            return Err(FilesystemError::NotRegularFile {
+                path: canonical_directory_path,
+            });
+        }
+
+        #[cfg(unix)]
+        let filesystem_identity = {
+            DirectoryIdentity::Unix {
+                device_identifier: dir_metadata.dev(),
+                inode_identifier: dir_metadata.ino(),
             }
+        };
 
-            #[cfg(unix)]
-            let filesystem_identity = {
-                DirectoryIdentity::Unix {
-                    device_identifier: dir_metadata.dev(),
-                    inode_identifier: dir_metadata.ino(),
-                }
-            };
+        #[cfg(windows)]
+        let filesystem_identity = directory_filesystem_identity(&canonical_directory_path, &dir_metadata)?;
 
-            #[cfg(windows)]
-            let filesystem_identity = directory_filesystem_identity(&canonical_directory_path, &dir_metadata)?;
-
-            Ok(Self {
-                directory: Arc::new(directory),
-                canonical_directory_path: Arc::new(canonical_directory_path),
-                filesystem_identity,
-            })
+        Ok(Self {
+            directory: Arc::new(directory),
+            canonical_directory_path: Arc::new(canonical_directory_path),
+            filesystem_identity,
         })
-        .await
-        .map_err(|source| FilesystemError::throw_filesystem_operation_task_failed(path.as_ref(), source))?
     }
 
     pub fn canonical_directory_path(&self) -> &Path {
@@ -144,6 +147,43 @@ impl WorkspaceDirectory {
 
     pub fn filesystem_identity(&self) -> &DirectoryIdentity {
         &self.filesystem_identity
+    }
+
+    pub fn visit_regular_files(
+        &self,
+        should_stop: impl Fn() -> bool,
+        skip_directory: impl Fn(&std::ffi::OsStr) -> bool,
+        mut visit_file: impl FnMut(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let root = self.directory.try_clone()?;
+        let root_entries = root.entries()?;
+        let mut directories = vec![(root, root_entries, PathBuf::new())];
+
+        while let Some((directory, entries, relative_directory)) = directories.last_mut() {
+            if should_stop() {
+                return Err(Error::new(std::io::ErrorKind::Interrupted, "file listing cancelled"));
+            }
+
+            let Some(entry) = entries.next() else {
+                directories.pop();
+                continue;
+            };
+
+            let entry = entry?;
+            let entry_name = entry.file_name();
+            let file_type = entry.file_type()?;
+            let relative_path = relative_directory.join(&entry_name);
+
+            if file_type.is_dir() && !skip_directory(&entry_name) {
+                let child = directory.open_dir_nofollow(&entry_name)?;
+                let child_entries = child.entries()?;
+
+                directories.push((child, child_entries, relative_path));
+            } else if file_type.is_file() {
+                visit_file(&relative_path)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn file(&self, path: impl AsRef<Path>) -> Result<WorkspaceFile, FilesystemError> {
@@ -228,11 +268,12 @@ impl WorkspaceRelativePath {
 }
 
 fn map_open_error(path: &Path, source: Error) -> FilesystemError {
-    if source.raw_os_error() == Some(40) {
-        FilesystemError::SymbolicLinkNotAllowed { path: path.to_owned() }
-    } else {
-        io_error(path, source)
+    #[cfg(unix)]
+    if source.raw_os_error() == Some(nix::libc::ELOOP) {
+        return FilesystemError::SymbolicLinkNotAllowed { path: path.to_owned() };
     }
+    
+    io_error(path, source)
 }
 
 fn io_error(path: impl Into<PathBuf>, source: Error) -> FilesystemError {

@@ -92,26 +92,25 @@ impl RunHost {
     async fn record_tool_output(&self, tool_call: &ToolCall, tool_output: &ToolOutput) {
         let mut host_state = self.state.lock().await;
 
-        let is_first_output = host_state
-            .completed_calls
-            .insert(
-                tool_call.id.clone(),
-                CompletedToolCall {
-                    tool_name: tool_call.name.clone(),
-                    arguments: tool_call.arguments.clone(),
-                    output: tool_output.clone(),
-                    finished_event_was_delivered: false,
-                },
-            )
-            .is_none();
-
-        if is_first_output {
-            host_state.tool_records.push(crate::ToolExecutionRecord {
-                call_id: tool_call.id.clone(),
-                name: tool_call.name.clone(),
-                output: tool_output.clone(),
-            });
+        if host_state.completed_calls.contains_key(&tool_call.id) {
+            return;
         }
+
+        host_state.completed_calls.insert(
+            tool_call.id.clone(),
+            CompletedToolCall {
+                tool_name: tool_call.name.clone(),
+                arguments: tool_call.arguments.clone(),
+                output: tool_output.clone(),
+                finished_event_was_delivered: false,
+            },
+        );
+        
+        host_state.tool_records.push(crate::ToolExecutionRecord {
+            call_id: tool_call.id.clone(),
+            name: tool_call.name.clone(),
+            output: tool_output.clone(),
+        });
     }
 
     pub(super) async fn emit_undelivered_finished_event(&self, tool_call: &ToolCall) -> Result<(), LlmError> {
@@ -145,6 +144,7 @@ impl RunHost {
 
         if durable_acknowledged {
             let mut host_state = self.state.lock().await;
+
             if let Some(completed_call) = host_state.completed_calls.get_mut(&tool_call.id) {
                 completed_call.finished_event_was_delivered = true;
             }

@@ -1,7 +1,7 @@
 use std::{
     env,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -20,7 +20,7 @@ pub struct BenchmarkArtifacts {
 
 impl BenchmarkArtifacts {
     pub fn from_current_executable() -> io::Result<Self> {
-        let executable_path = env::current_exe()?;
+        let executable_path = fs::canonicalize(env::current_exe()?)?;
         let executable_directory = executable_path
             .parent()
             .ok_or_else(|| io::Error::other("executable has no parent"))?
@@ -34,7 +34,7 @@ impl BenchmarkArtifacts {
         let project_root = executable_directory.join(PROJECT_DIRECTORY_NAME);
         let ownership_marker = executable_directory.join(OWNERSHIP_MARKER_FILE_NAME);
         let stage_logs = std::array::from_fn(|index| {
-            let stage_number = index.checked_add(1).expect("stage index must be bounded");
+            let stage_number = index.saturating_add(1);
             executable_directory.join(format!("stage-{stage_number}.log"))
         });
 
@@ -47,11 +47,7 @@ impl BenchmarkArtifacts {
 
     pub fn initialize(&self) -> io::Result<()> {
         for stage_log_path in &self.stage_logs {
-            OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(stage_log_path)?;
+            filesystem::open_or_create_owner_only_file(stage_log_path)?.set_len(0)?;
         }
 
         Ok(())
@@ -140,10 +136,9 @@ impl BenchmarkArtifacts {
     }
 
     pub fn open_stage_log(&self, stage_number: u8) -> io::Result<File> {
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.stage_log(stage_number)?)
+        let mut file = filesystem::open_or_create_owner_only_file(self.stage_log(stage_number)?)?;
+        file.seek(SeekFrom::End(0))?;
+        Ok(file)
     }
 
     fn require_regular_project_directory(metadata: &fs::Metadata) -> io::Result<()> {
@@ -204,8 +199,14 @@ impl BenchmarkArtifacts {
 
     fn write_ownership_marker(&self) -> io::Result<()> {
         let temporary_marker = self.temporary_ownership_marker_path();
-        let marker_write_result = Self::write_temporary_ownership_marker(&temporary_marker);
-
+        let mut marker_file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temporary_marker)?;
+        let marker_write_result = marker_file
+            .write_all(OWNERSHIP_MARKER_CONTENT.as_bytes())
+            .and_then(|()| marker_file.sync_all());
+        drop(marker_file);
         if let Err(error) = marker_write_result {
             let _ = fs::remove_file(&temporary_marker);
             return Err(error);
@@ -217,13 +218,6 @@ impl BenchmarkArtifacts {
         }
 
         Ok(())
-    }
-
-    fn write_temporary_ownership_marker(temporary_marker: &Path) -> io::Result<()> {
-        let mut marker_file = OpenOptions::new().create_new(true).write(true).open(temporary_marker)?;
-
-        marker_file.write_all(OWNERSHIP_MARKER_CONTENT.as_bytes())?;
-        marker_file.sync_all()
     }
 
     fn temporary_ownership_marker_path(&self) -> PathBuf {

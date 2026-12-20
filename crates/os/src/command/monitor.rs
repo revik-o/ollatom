@@ -22,8 +22,7 @@ pub(super) async fn monitor_command(
                 return Ok(CommandOutcome {
                     command: command_text,
                     exit_code: None,
-                    succeeded: false,
-                    terminated: true,
+                    status: CommandStatus::Terminated,
                     terminal_logs: TerminalLogs::default(),
                 });
             }
@@ -111,7 +110,11 @@ pub(super) async fn monitor_command(
                 output_message = output_receiver.recv(), if closed_stream_count < 2 => {
                     match output_message {
                         Some(OutputMessage::Chunk { destination, bytes }) => {
-                            let destination_byte_count = match destination {
+                        if output_failure.is_some() {
+                            continue;
+                        }
+
+                        let destination_byte_count = match destination {
                                 OutputDestination::StandardOutput => &mut standard_output_byte_count,
                                 OutputDestination::StandardError => &mut standard_error_byte_count,
                             };
@@ -156,7 +159,7 @@ pub(super) async fn monitor_command(
                             closed_stream_count = closed_stream_count.saturating_add(1);
                         }
                         Some(OutputMessage::Failed(error)) => {
-                            output_failure = Some(CommandError::Output(error));
+                            output_failure.get_or_insert(CommandError::Output(error));
                             closed_stream_count = closed_stream_count.saturating_add(1);
                         }
                     }
@@ -167,7 +170,7 @@ pub(super) async fn monitor_command(
                     standard_output_reader.abort();
                     standard_error_reader.abort();
                     closed_stream_count = 2;
-                    output_failure = Some(CommandError::Output(
+                    output_failure.get_or_insert(CommandError::Output(
                         "output pipes remained open after descendant termination".into(),
                     ));
                 }
@@ -193,8 +196,7 @@ pub(super) async fn monitor_command(
         Ok(CommandOutcome {
             command: command_text,
             exit_code: process_status.code(),
-            succeeded: process_status.success(),
-            terminated,
+            status: CommandStatus::from_exit(terminated, process_status.success()),
             terminal_logs: final_terminal_logs,
         })
     }

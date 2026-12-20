@@ -84,6 +84,7 @@ fn tool_failure_message(failure: &ToolFailure) -> String {
         ToolFailure::InvalidArguments(message)
         | ToolFailure::Denied(message)
         | ToolFailure::Execution(message)
-        | ToolFailure::Timeout(message) => message.clone(),
+        | ToolFailure::Timeout(message)
+        | ToolFailure::Cancelled(message) => message.clone(),
     }
 }

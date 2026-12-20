@@ -5,7 +5,7 @@ pub(crate) async fn validate_chat_exists(
     chat_id: ChatId,
 ) -> InfrastructureResult<()> {
     let chat_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chats WHERE id = ?")
-        .bind(chat_id.as_bytes().to_vec())
+        .bind(chat_id)
         .fetch_one(&mut **database_transaction)
         .await
         .map_err(|source| database_operation_error("failed to validate chat", source))?;
@@ -27,17 +27,28 @@ pub(crate) async fn validate_llm_reply_target(
 ) -> InfrastructureResult<()> {
     validate_chat_exists(database_transaction, chat_id).await?;
 
-    let Some(user_message) = load_message_by_id(database_transaction, user_message_id).await? else {
+    let reply_target = sqlx::query("SELECT chat_id, role, validity FROM messages WHERE id = ?")
+        .bind(user_message_id)
+        .fetch_optional(&mut **database_transaction)
+        .await
+        .map_err(|source| database_operation_error("failed to validate reply target", source))?;
+    let Some(reply_target) = reply_target else {
         return Err(InfrastructureError::new(
             InfrastructureErrorKind::InvalidEntityReference,
             format!("user message '{user_message_id}' does not exist"),
         ));
     };
+    let target_chat_id: &[u8] = reply_target
+        .try_get("chat_id")
+        .map_err(|source| database_operation_error("failed to decode reply target", source))?;
+    let role: &str = reply_target
+        .try_get("role")
+        .map_err(|source| database_operation_error("failed to decode reply target", source))?;
+    let validity: &str = reply_target
+        .try_get("validity")
+        .map_err(|source| database_operation_error("failed to decode reply target", source))?;
 
-    if user_message.chat_id != chat_id
-        || user_message.validity != MessageValidity::Active
-        || !matches!(user_message.role_metadata, MessageRoleMetadata::User(_))
-    {
+    if target_chat_id != chat_id.as_bytes() || role != "user" || validity != "active" {
         return Err(invalid_message_operation(
             "LLM reply target must be an active user message in the same chat",
         ));
@@ -63,6 +74,15 @@ pub(crate) fn validate_message_contents_and_attachments(
 pub(crate) fn validate_attachment_inputs(attachment_inputs: &[AttachmentInput]) -> InfrastructureResult<()> {
     for attachment_input in attachment_inputs {
         validate_nonblank_value("attachment file name", &attachment_input.file_name)?;
+        let file_name = attachment_input.file_name.as_str();
+
+        if file_name == "." || file_name == ".." || file_name.contains(['/', '\\', '\0']) {
+            return Err(InfrastructureError::new(
+                InfrastructureErrorKind::EntityValidationFailed,
+                "attachment file name must be a single file name",
+            ));
+        }
+
         validate_nonblank_value("attachment storage reference", &attachment_input.storage_reference)?;
 
         i64::try_from(attachment_input.byte_length).map_err(|source| {
@@ -80,14 +100,13 @@ pub(crate) fn validate_batch_action_status_events(
     initial_status_event: &LlmActionStatusEventInput,
     status_events: &[LlmActionStatusEventInput],
 ) -> InfrastructureResult<()> {
-    let mut status_sequence = Vec::new();
-    status_sequence.push(initial_status_event.clone());
-    status_sequence.extend(status_events.iter().cloned());
-    validate_action_status_event_sequence(&status_sequence)?;
+    validate_action_status_event_sequence(initial_status_event, status_events)?;
 
-    if !status_sequence
+    if !status_events
         .last()
-        .is_some_and(|status_event| status_event.status.is_terminal())
+        .unwrap_or(initial_status_event)
+        .status
+        .is_terminal()
     {
         return Err(InfrastructureError::new(
             InfrastructureErrorKind::InvalidLlmActionStatusTransition,
@@ -99,19 +118,16 @@ pub(crate) fn validate_batch_action_status_events(
 }
 
 pub(crate) fn validate_action_status_event_sequence(
+    initial_status: &LlmActionStatusEventInput,
     status_events: &[LlmActionStatusEventInput],
 ) -> InfrastructureResult<()> {
-    if status_events.is_empty() {
-        return Err(InfrastructureError::new(
-            InfrastructureErrorKind::InvalidLlmActionStatusTransition,
-            "LLM action requires at least one status event",
-        ));
-    }
+    let mut previous_status = initial_status.status;
 
-    for status_event_pair in status_events.windows(2) {
-        validate_action_status_transition(status_event_pair[0].status, status_event_pair[1].status)?;
+    for event in status_events {
+        validate_action_status_transition(previous_status, event.status)?;
+        previous_status = event.status;
     }
-
+    
     Ok(())
 }
 
@@ -162,15 +178,6 @@ pub(crate) fn action_kind_text(details: &LlmActionDetails) -> &'static str {
     }
 }
 
-pub(crate) fn file_change_operation_text(operation: FileChangeOperation) -> &'static str {
-    match operation {
-        FileChangeOperation::Create => "create",
-        FileChangeOperation::Modify => "modify",
-        FileChangeOperation::Delete => "delete",
-        FileChangeOperation::Rename => "rename",
-    }
-}
-
 pub(crate) fn action_status_text(status: LlmActionStatus) -> &'static str {
     match status {
         LlmActionStatus::Pending => "pending",
@@ -189,7 +196,7 @@ pub(crate) fn parse_action_status(status: &str) -> InfrastructureResult<LlmActio
         "failed" => Ok(LlmActionStatus::Failed),
         "cancelled" => Ok(LlmActionStatus::Cancelled),
         unexpected_status => Err(InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseOperationFailed,
+            InfrastructureErrorKind::CorruptDatabaseValue,
             format!("stored LLM action status '{unexpected_status}' is invalid"),
         )),
     }

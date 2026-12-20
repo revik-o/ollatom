@@ -45,7 +45,7 @@ async fn sandbox_cannot_read_a_sibling_directory() {
     .unwrap();
     let outcome = command_entity.await.unwrap();
 
-    assert!(!outcome.succeeded);
+    assert!(!outcome.succeeded());
     assert!(outcome.terminal_logs.standard_output.is_empty());
 }
 
@@ -68,7 +68,7 @@ async fn appcontainer_command_captures_output_and_completes() {
         .unwrap()
         .unwrap();
 
-    assert!(outcome.succeeded);
+    assert!(outcome.succeeded());
     assert!(outcome.terminal_logs.standard_output.contains("ollatom"));
 }
 
@@ -92,8 +92,8 @@ async fn appcontainer_job_termination_stops_the_command() {
         .unwrap()
         .unwrap();
 
-    assert!(outcome.terminated);
-    assert!(!outcome.succeeded);
+    assert!(outcome.terminated());
+    assert!(!outcome.succeeded());
 }
 
 #[cfg(windows)]
@@ -125,7 +125,7 @@ async fn appcontainer_job_stops_descendants_after_the_root_exits() {
         .unwrap()
         .unwrap();
 
-    assert!(outcome.succeeded);
+    assert!(outcome.succeeded());
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(!descendant_marker.exists());
 }

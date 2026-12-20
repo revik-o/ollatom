@@ -8,7 +8,7 @@ use std::{env, path::PathBuf};
 pub const MAXIMUM_UNAVAILABLE_BUILD_ATTEMPTS: usize = 5;
 
 pub use artifact::BenchmarkArtifacts;
-pub use history::ConversationHistoryRecorder;
+pub use history::conversation_history_from_response;
 pub use logging::{AgentStageBuildStatus, ModelToolActivity, StageLogger};
 pub use verifier::verify_independent_build;
 
@@ -25,6 +25,7 @@ pub fn node_toolchain_command_options(
         let binary_directory = std::fs::canonicalize(binary_directory)?;
         let installation_directory = binary_directory
             .parent()
+            .filter(|parent| parent.parent().is_some())
             .ok_or_else(|| std::io::Error::other("Node.js installation path is invalid"))?
             .to_path_buf();
 
@@ -52,6 +53,14 @@ pub fn programming_toolchain_command_options(
         .or_else(|| home_directory.map(|directory| directory.join(".rustup")))
         .filter(|directory| directory.is_dir())
     {
+        let rustup_home = std::fs::canonicalize(rustup_home)?;
+
+        if rustup_home.parent().is_none() {
+            return Err(std::io::Error::other(
+                "Rustup directory must not be the filesystem root",
+            ));
+        }
+        
         options = options
             .additional_read_only_directory(&rustup_home)
             .environment_variable("RUSTUP_HOME", rustup_home.into_os_string());
@@ -68,6 +77,14 @@ pub fn programming_toolchain_command_options(
     });
 
     if let Some(cargo_binary_directory) = cargo_binary_directory {
+        let cargo_binary_directory = std::fs::canonicalize(cargo_binary_directory)?;
+
+        if cargo_binary_directory.parent().is_none() {
+            return Err(std::io::Error::other(
+                "Cargo binary directory must not be the filesystem root",
+            ));
+        }
+        
         options = options
             .executable_search_directory(&cargo_binary_directory)
             .additional_read_only_directory(cargo_binary_directory);

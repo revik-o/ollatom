@@ -5,13 +5,17 @@ pub(super) fn coalesce_delta(state: &mut QueueState, event: &SequencedEvent) -> 
         return false;
     };
 
-    if let Some(RunStreamItem::Event(previous)) = state.items.back()
+    if let Some(RunStreamItem::Event(previous)) = state.items.back().map(|queued| &queued.item)
         && same_delta_kind(&previous.event, &event.event)
     {
         return replace_event_with_coalesced(state, event);
     }
 
-    let Some(RunStreamItem::CoalescedDelta(coalesced)) = state.items.back_mut() else {
+    let Some(QueuedItem {
+        item: RunStreamItem::CoalescedDelta(coalesced),
+        bytes,
+    }) = state.items.back_mut()
+    else {
         return false;
     };
 
@@ -27,15 +31,22 @@ pub(super) fn coalesce_delta(state: &mut QueueState, event: &SequencedEvent) -> 
         return false;
     }
 
+    let additional_bytes = delta.len().saturating_mul(6).saturating_add(20);
+    
+    if state.estimated_bytes.saturating_add(additional_bytes) > MAXIMUM_QUEUE_BYTES {
+        return false;
+    }
+
     existing_delta.push_str(delta);
     coalesced.last_sequence = event.sequence;
-    state.estimated_bytes = state.estimated_bytes.saturating_add(delta.len());
+    *bytes = bytes.saturating_add(additional_bytes);
+    state.estimated_bytes = state.estimated_bytes.saturating_add(additional_bytes);
 
     true
 }
 
 fn replace_event_with_coalesced(state: &mut QueueState, event: &SequencedEvent) -> bool {
-    let Some(RunStreamItem::Event(previous)) = state.items.back() else {
+    let Some(RunStreamItem::Event(previous)) = state.items.back().map(|queued| &queued.item) else {
         return false;
     };
 
@@ -54,79 +65,102 @@ fn replace_event_with_coalesced(state: &mut QueueState, event: &SequencedEvent) 
         combined_delta.push_str(delta);
     }
 
-    if let Some(previous_item) = state.items.pop_back() {
-        state.estimated_bytes = state.estimated_bytes.saturating_sub(item_size(&previous_item));
-    }
-
     let item = RunStreamItem::CoalescedDelta(CoalescedRunDelta {
         first_sequence,
         last_sequence: event.sequence,
         event: combined_event,
     });
+    let item_bytes = item_size(&item);
+    let previous_bytes = state.items.back().map_or(0, |queued| queued.bytes);
+    let estimated_bytes = state
+        .estimated_bytes
+        .saturating_sub(previous_bytes)
+        .saturating_add(item_bytes);
 
-    state.estimated_bytes = state.estimated_bytes.saturating_add(item_size(&item));
-    state.items.push_back(item);
+    if estimated_bytes > MAXIMUM_QUEUE_BYTES {
+        return false;
+    }
+
+    state.items.pop_back();
+    state.estimated_bytes = estimated_bytes;
+    state.items.push_back(QueuedItem {
+        item,
+        bytes: item_bytes,
+    });
 
     true
 }
 
-pub(super) fn push_bounded(state: &mut QueueState, item: RunStreamItem) {
-    let item_bytes = item_size(&item);
+pub(super) fn push_bounded(state: &mut QueueState, mut item: RunStreamItem) {
+    let mut item_bytes = item_size(&item);
 
     if item_bytes > MAXIMUM_QUEUE_BYTES {
-        if let Some((first, last, count)) = sequence_range(&item) {
-            push_bounded(
-                state,
-                RunStreamItem::Lagged(RunStreamLag {
-                    first_missing_sequence: first,
-                    last_missing_sequence: last,
-                    missing_event_count: count,
-                }),
-            );
-        }
-
-        return;
+        let Some(range) = sequence_range(&item) else {
+            return;
+        };
+        item = lag_item(range);
+        item_bytes = item_size(&item);
     }
 
     let mut missing_range: Option<(u64, u64, u64)> = None;
+    loop {
+        let lag_bytes = missing_range.map_or(0, |range| item_size(&lag_item(range)));
+        let lag_count = usize::from(missing_range.is_some());
 
-    while state.items.len().saturating_add(1) > MAXIMUM_QUEUE_ITEMS
-        || state.estimated_bytes.saturating_add(item_bytes) > MAXIMUM_QUEUE_BYTES
-    {
+        if state.items.len().saturating_add(1).saturating_add(lag_count) <= MAXIMUM_QUEUE_ITEMS
+            && state
+                .estimated_bytes
+                .saturating_add(item_bytes)
+                .saturating_add(lag_bytes)
+                <= MAXIMUM_QUEUE_BYTES
+        {
+            break;
+        }
+
         let Some(evicted) = state.items.pop_front() else {
+            if let Some(range) = sequence_range(&item) {
+                merge_missing_range(&mut missing_range, range);
+                item = lag_item(missing_range.expect("a missing range was just recorded"));
+                item_bytes = item_size(&item);
+                missing_range = None;
+            }
+
             break;
         };
+        state.estimated_bytes = state.estimated_bytes.saturating_sub(evicted.bytes);
 
-        state.estimated_bytes = state.estimated_bytes.saturating_sub(item_size(&evicted));
-
-        if let Some((first, last, count)) = sequence_range(&evicted) {
-            missing_range = Some(match missing_range {
-                Some((existing_first, _, existing_count)) => {
-                    (existing_first, last, existing_count.saturating_add(count))
-                }
-                None => (first, last, count),
-            });
+        if let Some(range) = sequence_range(&evicted.item) {
+            merge_missing_range(&mut missing_range, range);
         }
     }
 
-    if let Some((first, last, count)) = missing_range {
-        while state.items.len().saturating_add(2) > MAXIMUM_QUEUE_ITEMS {
-            if let Some(evicted) = state.items.pop_front() {
-                state.estimated_bytes = state.estimated_bytes.saturating_sub(item_size(&evicted));
-            }
-        }
-
-        let lag = RunStreamItem::Lagged(RunStreamLag {
-            first_missing_sequence: first,
-            last_missing_sequence: last,
-            missing_event_count: count,
-        });
-
-        state.estimated_bytes = state.estimated_bytes.saturating_add(item_size(&lag));
-        state.items.push_front(lag);
+    if let Some(range) = missing_range {
+        let lag = lag_item(range);
+        let bytes = item_size(&lag);
+        state.estimated_bytes = state.estimated_bytes.saturating_add(bytes);
+        state.items.push_front(QueuedItem { item: lag, bytes });
     }
+
     state.estimated_bytes = state.estimated_bytes.saturating_add(item_bytes);
-    state.items.push_back(item);
+    state.items.push_back(QueuedItem {
+        item,
+        bytes: item_bytes,
+    });
+}
+
+fn lag_item((first, last, count): (u64, u64, u64)) -> RunStreamItem {
+    RunStreamItem::Lagged(RunStreamLag {
+        first_missing_sequence: first,
+        last_missing_sequence: last,
+        missing_event_count: count,
+    })
+}
+
+fn merge_missing_range(missing_range: &mut Option<(u64, u64, u64)>, (first, last, count): (u64, u64, u64)) {
+    *missing_range = Some(match *missing_range {
+        Some((existing_first, _, existing_count)) => (existing_first, last, existing_count.saturating_add(count)),
+        None => (first, last, count),
+    });
 }
 
 fn sequence_range(item: &RunStreamItem) -> Option<(u64, u64, u64)> {
@@ -150,7 +184,21 @@ fn sequence_range(item: &RunStreamItem) -> Option<(u64, u64, u64)> {
 }
 
 pub(super) fn item_size(item: &RunStreamItem) -> usize {
-    serde_json::to_vec(item).map_or(MAXIMUM_QUEUE_BYTES, |bytes| bytes.len())
+    struct ByteCounter(usize);
+    
+    impl std::io::Write for ByteCounter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(bytes.len());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, item).map_or(MAXIMUM_QUEUE_BYTES, |()| counter.0)
 }
 
 fn same_delta_kind(left: &RunEvent, right: &RunEvent) -> bool {

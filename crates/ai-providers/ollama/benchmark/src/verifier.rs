@@ -10,19 +10,20 @@ pub async fn verify_independent_build(
     artifacts: &BenchmarkArtifacts,
     logger: &StageLogger,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    artifacts.remove_stale_dist()?;
+    let preparation_artifacts = artifacts.clone();
+    tokio::task::spawn_blocking(move || preparation_artifacts.remove_stale_dist()).await??;
     let command_outcome = execute_build_command(artifacts).await?;
 
     logger.write_line(serde_json::to_string(&json!({
         "verification": "independent_build",
         "command": ["mise", "exec", "--", "npm", "run", "build"],
-        "success": command_outcome.succeeded,
+        "success": command_outcome.succeeded(),
         "exit_code": command_outcome.exit_code,
         "stdout": command_outcome.terminal_logs.standard_output,
         "stderr": command_outcome.terminal_logs.standard_error
     }))?)?;
 
-    if !command_outcome.succeeded {
+    if !command_outcome.succeeded() {
         return Err(format!(
             "independent mise npm build failed: {}",
             command_outcome.exit_code.unwrap_or(-1)
@@ -30,8 +31,11 @@ pub async fn verify_independent_build(
         .into());
     }
 
-    validate_distribution_output(artifacts)?;
-    logger.write_line("independent build verification succeeded")?;
+    let validation_artifacts = artifacts.clone();
+    tokio::task::spawn_blocking(move || validate_distribution_output(&validation_artifacts)).await??;
+    logger.write_line(serde_json::to_string(
+        &json!({"verification": "independent_build_succeeded"}),
+    )?)?;
 
     Ok(())
 }
@@ -76,7 +80,7 @@ fn validate_distribution_output(artifacts: &BenchmarkArtifacts) -> Result<(), Bo
     let index_file_path = distribution_directory_path.join("index.html");
     let index_file_metadata = fs::symlink_metadata(&index_file_path)?;
 
-    if index_file_metadata.file_type().is_symlink() || !index_file_metadata.is_file() {
+    if index_file_metadata.file_type().is_symlink() || !index_file_metadata.is_file() || index_file_metadata.len() == 0 {
         return Err("dist/index.html is missing or not a regular file".into());
     }
 
@@ -96,28 +100,31 @@ fn count_distribution_resources(
     index_file_path: &std::path::Path,
     resource_count: &mut usize,
 ) -> io::Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        let metadata = fs::symlink_metadata(&path)?;
+    let mut pending_directories = vec![directory.to_owned()];
 
-        if metadata.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "dist contains a symlink",
-            ));
-        }
+    while let Some(directory) = pending_directories.pop() {
+        for entry in fs::read_dir(directory)? {
+            let path = entry?.path();
+            let metadata = fs::symlink_metadata(&path)?;
 
-        if metadata.is_dir() {
-            count_distribution_resources(&path, index_file_path, resource_count)?;
-        } else if metadata.is_file() && path != index_file_path {
-            *resource_count = resource_count.saturating_add(1);
+            if metadata.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "dist contains a symlink",
+                ));
+            }
+
+            if metadata.is_dir() {
+                pending_directories.push(path);
+            } else if metadata.is_file() && path != index_file_path && metadata.len() > 0 {
+                *resource_count = resource_count.saturating_add(1);
+            }
         }
     }
-
+    
     Ok(())
 }
 
 fn command_error(error: os::CommandError) -> io::Error {
-    io::Error::other(error.to_string())
+    io::Error::other(error)
 }

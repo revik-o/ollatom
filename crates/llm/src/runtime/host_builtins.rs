@@ -4,10 +4,6 @@ use crate::{LlmError, ProviderRunHost, ToolCall, ToolFailure, ToolOutput};
 impl RunHost {
     pub(super) async fn execute_builtin_tool(&self, tool_call: ToolCall) -> Result<ToolOutput, LlmError> {
         self.ensure_active()?;
-        self.emit_tool_planned(&tool_call).await?;
-        self.ensure_active()?;
-        self.emit_tool_started(&tool_call).await?;
-
         let output_content = match tool_call.name.as_str() {
             crate::builtins::ASK_USER_TOOL_NAME => {
                 let request = match crate::builtins::parse_ask_user_request(tool_call.arguments.clone()) {
@@ -19,6 +15,9 @@ impl RunHost {
                     }
                 };
 
+                self.emit_tool_planned(&tool_call).await?;
+                self.ensure_active()?;
+                self.emit_tool_started(&tool_call).await?;
                 serde_json::to_value(self.ask_user(request).await?)
                     .map_err(|error| LlmError::ProviderProtocol(error.to_string()))?
             }
@@ -32,12 +31,18 @@ impl RunHost {
                     }
                 };
 
-                let outcome = match self.invoke_configured_subagent(request).await {
+                self.emit_tool_planned(&tool_call).await?;
+                self.ensure_active()?;
+                self.emit_tool_started(&tool_call).await?;
+                let outcome = match self.invoke_configured_subagent(request, &tool_call.id).await {
                     Ok(outcome) => outcome,
                     Err(LlmError::InvalidToolArguments(message)) => {
                         return self
                             .finish_tool_failure(&tool_call, ToolFailure::InvalidArguments(message))
                             .await;
+                    }
+                    Err(LlmError::Authorization(message)) => {
+                        return self.finish_tool_failure(&tool_call, ToolFailure::Denied(message)).await;
                     }
                     Err(LlmError::Timeout(message)) => {
                         return self

@@ -4,11 +4,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, BufWriter, Write},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, Mutex},
 };
-
-static STANDARD_OUTPUT: LazyLock<Mutex<BufWriter<io::Stdout>>> =
-    LazyLock::new(|| Mutex::new(BufWriter::new(io::stdout())));
 
 #[derive(Clone)]
 pub struct StageLogger {
@@ -25,25 +22,25 @@ impl StageLogger {
 
     pub fn write_text(&self, text: impl AsRef<str>) -> io::Result<()> {
         let text = text.as_ref();
-        let mut standard_output = STANDARD_OUTPUT
-            .lock()
-            .map_err(|_| io::Error::other("standard output lock poisoned"))?;
-
-        standard_output.write_all(text.as_bytes())?;
-
         let mut log_file = self
             .log_file
             .lock()
             .map_err(|_| io::Error::other("stage log lock poisoned"))?;
+        log_file.write_all(text.as_bytes())?;
+        log_file.flush()?;
 
-        log_file.write_all(text.as_bytes())
+        let mut standard_output = io::stdout().lock();
+        
+        match standard_output
+            .write_all(text.as_bytes())
+            .and_then(|()| standard_output.flush())
+        {
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            result => result,
+        }
     }
 
     pub fn flush(&self) -> io::Result<()> {
-        STANDARD_OUTPUT
-            .lock()
-            .map_err(|_| io::Error::other("standard output lock poisoned"))?
-            .flush()?;
         self.log_file
             .lock()
             .map_err(|_| io::Error::other("stage log lock poisoned"))?
@@ -117,6 +114,7 @@ impl StageLogger {
 pub struct ModelToolActivity {
     invocation_count: usize,
     successful_build_count: usize,
+    last_build_succeeded: bool,
     node_command_attempt_count: usize,
     unavailable_node_command_attempt_count: usize,
     node_command_call_identifiers: BTreeSet<String>,
@@ -185,17 +183,23 @@ impl ModelToolActivity {
                 if self.build_call_identifiers.contains(output.call_id())
                     && self.finished_build_call_identifiers.insert(output.call_id().to_owned())
                 {
-                    if tool_output_is_successful_build(output) {
+                    self.last_build_succeeded = tool_output_is_successful_build(output);
+
+                    if self.last_build_succeeded {
                         self.successful_build_count = self.successful_build_count.saturating_add(1);
                     }
                 }
 
                 if self.rustc_version_call_identifiers.contains(output.call_id()) {
-                    self.rustc_version_output = tool_output_version(output, "rustc ");
+                    if let Some(version) = tool_output_version(output, "rustc ") {
+                        self.rustc_version_output = Some(version);
+                    }
                 }
 
                 if self.cargo_version_call_identifiers.contains(output.call_id()) {
-                    self.cargo_version_output = tool_output_version(output, "cargo ");
+                    if let Some(version) = tool_output_version(output, "cargo ") {
+                        self.cargo_version_output = Some(version);
+                    }
                 }
             }
             _ => {}
@@ -207,13 +211,11 @@ impl ModelToolActivity {
             return Err(format!("stage {stage_number} had no model tool invocation"));
         }
 
-        if self.successful_build_count > 0 {
+        if self.last_build_succeeded {
             return Ok(AgentStageBuildStatus::SuccessfulBuild);
         }
 
-        if self.node_command_attempt_count >= MAXIMUM_UNAVAILABLE_BUILD_ATTEMPTS
-            && self.unavailable_node_command_attempt_count >= MAXIMUM_UNAVAILABLE_BUILD_ATTEMPTS
-        {
+        if self.unavailable_node_command_attempt_count >= MAXIMUM_UNAVAILABLE_BUILD_ATTEMPTS {
             return Ok(AgentStageBuildStatus::SkippedAfterToolUnavailable);
         }
 
@@ -295,39 +297,44 @@ fn command_arguments(call: &llm::ToolCall) -> Vec<&str> {
     call.arguments
         .get("arguments")
         .and_then(serde_json::Value::as_array)
-        .map(|arguments| arguments.iter().filter_map(serde_json::Value::as_str).collect())
+        .and_then(|arguments| {
+            arguments
+                .iter()
+                .map(serde_json::Value::as_str)
+                .collect::<Option<Vec<_>>>()
+        })
         .unwrap_or_default()
 }
 
 fn tool_output_is_successful_build(tool_output: &ToolOutput) -> bool {
-    tool_output
-        .content()
-        .and_then(|content| content.get("result"))
-        .and_then(|result| result.get("succeeded"))
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
+    let Some(result) = tool_output.content().and_then(|content| content.get("result")) else {
+        return false;
+    };
+    
+    match result.get("status") {
+        Some(status) => status.as_str() == Some("succeeded"),
+        None => {
+            result.get("succeeded").and_then(serde_json::Value::as_bool) == Some(true)
+                && result.get("terminated").and_then(serde_json::Value::as_bool) != Some(true)
+        }
+    }
 }
 
 fn tool_output_version(tool_output: &ToolOutput, expected_prefix: &str) -> Option<String> {
-    (tool_output
-        .content()
-        .and_then(|content| content.get("result"))
-        .and_then(|result| result.get("succeeded"))
-        .and_then(serde_json::Value::as_bool)
-        == Some(true))
-    .then(|| {
-        tool_output
-            .content()
-            .and_then(|content| content.pointer("/result/terminal_logs/standard_output"))
-            .and_then(serde_json::Value::as_str)
-            .and_then(|output| {
-                output
-                    .lines()
-                    .find(|line| line.starts_with(expected_prefix))
-                    .map(str::to_owned)
-            })
-    })
-    .flatten()
+    tool_output_is_successful_build(tool_output)
+        .then(|| {
+            tool_output
+                .content()
+                .and_then(|content| content.pointer("/result/terminal_logs/standard_output"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(|output| {
+                    output
+                        .lines()
+                        .find(|line| line.starts_with(expected_prefix))
+                        .map(str::to_owned)
+                })
+        })
+        .flatten()
 }
 
 fn tool_output_indicates_unavailable_tool(tool_output: &ToolOutput, command: &str) -> bool {
@@ -335,7 +342,7 @@ fn tool_output_indicates_unavailable_tool(tool_output: &ToolOutput, command: &st
         ToolOutput::Failure {
             error: ToolFailure::Denied(_),
             ..
-        } => true,
+        } => false,
         ToolOutput::Failure {
             error: ToolFailure::Execution(message),
             ..
@@ -346,18 +353,13 @@ fn tool_output_indicates_unavailable_tool(tool_output: &ToolOutput, command: &st
                 "executable was not found",
                 "command could not be started",
                 "sandbox is unavailable",
-                "not authorized",
             ]
             .iter()
             .any(|marker| message.contains(marker))
         }
         ToolOutput::Failure { .. } => false,
         ToolOutput::Success { content, .. } => {
-            if content
-                .pointer("/result/succeeded")
-                .and_then(serde_json::Value::as_bool)
-                == Some(true)
-            {
+            if tool_output_is_successful_build(tool_output) {
                 return false;
             }
 

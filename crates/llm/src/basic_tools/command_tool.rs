@@ -40,7 +40,6 @@ impl Tool for CommandExecutionTool {
     }
 
     fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
-        tool_support::validate_tool_call(&self.definition, tool_call)?;
         let (program, arguments) = parse_command_arguments(&tool_call.arguments)?;
         let normalized_arguments = json!({
             "program": program,
@@ -54,6 +53,10 @@ impl Tool for CommandExecutionTool {
                 tool_support::filesystem_capability(
                     self.configuration.root_directory().to_owned(),
                     FilesystemAccess::Modify,
+                ),
+                tool_support::filesystem_capability(
+                    self.configuration.root_directory().to_owned(),
+                    FilesystemAccess::Delete,
                 ),
                 RequiredCapability::Command { program, arguments },
             ],
@@ -76,6 +79,10 @@ impl Tool for CommandExecutionTool {
                     path: configuration.root_directory().to_owned(),
                     access: FilesystemAccess::Modify,
                 },
+                RequiredCapability::Filesystem {
+                    path: configuration.root_directory().to_owned(),
+                    access: FilesystemAccess::Delete,
+                },
                 RequiredCapability::Command {
                     program: program.clone(),
                     arguments: arguments.clone(),
@@ -93,13 +100,15 @@ impl Tool for CommandExecutionTool {
             let mut command_entity = Box::pin(command_entity);
 
             tokio::select! {
+                biased;
+                () = authorization_grant.stop_token().cancelled() => {
+                    command_entity.as_ref().get_ref().terminate().map_err(|error| ToolFailure::Execution(error.to_string()))?;
+                    let _ = command_entity.await;
+                    Err(ToolFailure::Cancelled("command cancelled".into()))
+                }
                 command_result = &mut command_entity => {
                     let command_outcome = command_result.map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     Ok(ToolOutput::success(tool_plan.call.id, json!({"tool": "execute_command", "result": command_outcome})))
-                }
-                () = authorization_grant.stop_token().cancelled() => {
-                    command_entity.as_ref().get_ref().terminate().map_err(|error| ToolFailure::Execution(error.to_string()))?;
-                    Err(ToolFailure::Timeout("command cancelled".into()))
                 }
             }
         })

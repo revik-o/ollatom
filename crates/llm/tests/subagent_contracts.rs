@@ -41,7 +41,7 @@ impl SubagentRunner for WaitingRunner {
         _remaining_depth: u8,
     ) -> BoxFuture<'static, Result<SubagentOutcome, LlmError>> {
         *self.child_stop_token.lock().unwrap() = Some(stop_token);
-        self.child_started.notify_waiters();
+        self.child_started.notify_one();
         Box::pin(std::future::pending())
     }
 }
@@ -88,6 +88,7 @@ async fn unknown_profiles_are_model_visible_tool_failures() {
     let LlmRunOutcome::Completed(response) = runtime
         .request("chatgpt")
         .tools(["invoke_subagent"])
+        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
         .user_message("delegate")
         .send()
         .expect("run should start")
@@ -130,6 +131,7 @@ async fn parent_cancellation_stops_an_active_child() {
     let run = runtime
         .request("claude")
         .tools(["invoke_subagent"])
+        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
         .user_message("delegate")
         .send()
         .expect("run should start");
@@ -180,6 +182,7 @@ async fn profiles_explicitly_control_context_inheritance_and_child_depth() {
         runtime
             .request("lm-studio")
             .tools(["invoke_subagent"])
+            .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
             .context(context)
             .limits(limits)
             .user_message("delegate")

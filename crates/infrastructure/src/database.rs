@@ -9,8 +9,8 @@ mod security;
 mod values;
 
 pub(crate) use values::{
-    clone_database_file_path, database_operation_error, format_timestamp, parse_optional_timestamp, parse_timestamp,
-    parse_uuid, validate_nonblank_value, validate_usage_percentage,
+    database_operation_error, format_timestamp, parse_optional_timestamp, parse_timestamp, validate_nonblank_value,
+    validate_usage_percentage,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -28,11 +28,22 @@ pub(crate) async fn create_database_connection_pool(
     database_file_path: &Path,
     database_configuration: DatabaseConfiguration,
 ) -> InfrastructureResult<SqlitePool> {
-    security::validate_database_file_path(database_file_path)?;
-    security::prepare_private_database_location(database_file_path)?;
+    let private_database_path = database_file_path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        security::validate_database_file_path(&private_database_path)?;
+        security::prepare_private_database_location(&private_database_path)
+    })
+    .await
+    .map_err(|source| {
+        InfrastructureError::from_database_error(
+            InfrastructureErrorKind::DatabaseConfigurationFailed,
+            "failed to prepare private SQLite database location",
+            source,
+        )
+    })??;
 
     let connection_options =
-        pool::create_sqlite_connection_options(database_file_path, database_configuration.durability)?;
+        pool::create_sqlite_connection_options(database_file_path, database_configuration.durability);
 
     let connection_pool = SqlitePoolOptions::new()
         .min_connections(1)

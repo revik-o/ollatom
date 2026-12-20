@@ -25,7 +25,9 @@ impl ToolRegistry {
         let definition = tool.definition();
         let compiled_input_schema = definition.compile_input_schema()?;
 
-        if self.tools.contains_key(&definition.name) {
+        if self.tools.contains_key(&definition.name)
+            || crate::builtins::built_in_tool_definition(&definition.name).is_some()
+        {
             return Err(LlmError::InvalidToolDefinition(format!(
                 "duplicate tool {}",
                 definition.name

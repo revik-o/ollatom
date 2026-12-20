@@ -8,7 +8,29 @@ pub fn built_in_tool_definition(name: &str) -> Option<ToolDefinition> {
         ASK_USER_TOOL_NAME => Some(ToolDefinition {
             name: ASK_USER_TOOL_NAME.into(),
             description: "Ask the user one or more typed questions and wait for their answers.".into(),
-            input_schema: serde_json::json!({"type":"object","required":["questions"],"properties":{"questions":{"type":"array"}}}),
+            input_schema: serde_json::json!({
+                "type": "object",
+                "required": ["questions"],
+                "properties": {
+                    "questions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "required": ["id", "prompt", "kind", "choices", "allow_free_form"],
+                            "properties": {
+                                "id": {"type": "string", "minLength": 1},
+                                "prompt": {"type": "string", "minLength": 1},
+                                "kind": {"enum": ["text", "single_choice", "multiple_choice", "confirmation"]},
+                                "choices": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+                                "allow_free_form": {"type": "boolean"}
+                            },
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "additionalProperties": false
+            }),
             authorization_requirement: crate::ToolAuthorizationRequirement::CapabilityPolicy,
         }),
         INVOKE_SUBAGENT_TOOL_NAME => Some(ToolDefinition {

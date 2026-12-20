@@ -1,8 +1,21 @@
 use super::InfrastructureTransaction;
-use super::store::{BooleanEntitySetting, UsageEntitySetting, create_chat, delete_chat_by_id, update_chat};
+use super::store::{
+    BooleanEntitySetting, UsageEntitySetting, create_chat, delete_chat_by_id, get_chat_by_id, get_chats_list,
+    update_chat,
+};
 use crate::{Chat, ChatId, ChatInitializationParameters, ChatUpdateOptions, InfrastructureResult, ProjectId};
 
 impl InfrastructureTransaction {
+    pub async fn get_chat_by_id(&mut self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Option<Chat>> {
+        let result = get_chat_by_id(self.database_transaction_mut()?, chat_id.into()).await;
+        self.record_operation_result(result)
+    }
+
+    pub async fn get_chats_list(&mut self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<Chat>> {
+        let result = get_chats_list(self.database_transaction_mut()?, project_id.into()).await;
+        self.record_operation_result(result)
+    }
+
     pub async fn create_chat(
         &mut self,
         chat_name: impl Into<String>,

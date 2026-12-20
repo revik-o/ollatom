@@ -15,7 +15,7 @@ impl WebSearchTool {
         Self {
             definition: tool_support::create_tool_definition(
                 "web_search",
-                "Fetch a web page or search Google and return filtered text.",
+                "Search Google and return filtered response text.",
                 json!({"query": {"type": "string", "minLength": 1}}),
                 &["query"],
             ),
@@ -29,7 +29,6 @@ impl Tool for WebSearchTool {
     }
 
     fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
-        tool_support::validate_tool_call(&self.definition, tool_call)?;
         let search_query = parse_search_query(&tool_call.arguments)?;
         let network_host =
             search_target_host(search_query).map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
@@ -54,7 +53,11 @@ impl Tool for WebSearchTool {
 
             authorization_grant.claim_capabilities(&[RequiredCapability::Network { host: network_host }])?;
 
-            let web_search_response = web_search(search_query.to_owned()).await;
+            let web_search_response = tokio::select! {
+                biased;
+                () = authorization_grant.stop_token().cancelled() => return Err(ToolFailure::Cancelled("web search cancelled".into())),
+                response = web_search(search_query.to_owned()) => response,
+            };
             let filtered_text = web_search_response
                 .filter_html_code()
                 .map_err(|error| ToolFailure::Execution(error.to_string()))?;

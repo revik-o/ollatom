@@ -37,6 +37,13 @@ async fn open_configuration_file(
     let file_name = file_name.as_ref();
     let directory_path = directory_path.as_ref();
 
+    if Path::new(file_name).file_name() != Some(std::ffi::OsStr::new(file_name)) {
+        return Err(filesystem::FilesystemError::InvalidFilesystemEntryName {
+            entry_name: file_name.to_owned(),
+        }
+        .into());
+    }
+
     tokio::fs::create_dir_all(directory_path)
         .await
         .map_err(|source| YamlConfigurationError::Coordination {
@@ -44,12 +51,18 @@ async fn open_configuration_file(
             source,
         })?;
 
-    filesystem::restrict_directory_to_current_user(directory_path).map_err(|source| {
-        YamlConfigurationError::Coordination {
+    let private_directory = directory_path.to_owned();
+    
+    tokio::task::spawn_blocking(move || filesystem::restrict_directory_to_current_user(&private_directory))
+        .await
+        .map_err(|source| YamlConfigurationError::CoordinationTaskFailed {
             path: directory_path.to_owned(),
             source,
-        }
-    })?;
+        })?
+        .map_err(|source| YamlConfigurationError::Coordination {
+            path: directory_path.to_owned(),
+            source,
+        })?;
 
     let _opened_file = create_file(file_name, directory_path).await?;
     let canonical_parent =

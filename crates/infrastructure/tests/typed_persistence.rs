@@ -2,7 +2,7 @@ mod support;
 
 use infrastructure::{
     ChatUpdateOptions, CommandActionDetails, ExecutionSettingsUpdate, InfrastructureErrorKind, LlmActionDetails,
-    LlmActionInput, LlmActionStatus, LlmActionStatusEventInput, LlmMessageState, MessageRoleMetadata,
+    LlmActionInput, LlmActionStatus, LlmActionStatusEventInput, LlmMessageState, MessageRoleMetadata, MessageValidity,
 };
 use std::collections::BTreeMap;
 use support::{create_initialized_test_infrastructure, create_project_with_chat};

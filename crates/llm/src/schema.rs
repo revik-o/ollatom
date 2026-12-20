@@ -172,20 +172,12 @@ fn validate_required_properties(schema: &serde_json::Map<String, Value>, path: &
         return Ok(());
     };
 
-    let properties = schema.get("properties").and_then(Value::as_object);
-
     let mut seen_required = BTreeSet::new();
 
     for required_property in required.iter().filter_map(Value::as_str) {
         if !seen_required.insert(required_property) {
             return Err(format!(
                 "{path}.required contains duplicate property {required_property}"
-            ));
-        }
-
-        if !properties.is_some_and(|properties| properties.contains_key(required_property)) {
-            return Err(format!(
-                "{path}.required refers to property {required_property} absent from properties"
             ));
         }
     }

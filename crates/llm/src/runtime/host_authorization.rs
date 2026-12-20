@@ -43,7 +43,7 @@ impl RunHost {
         let can_request_approval = self.authorizer.is_some()
             || self.policy.approval().is_some()
             || self.interaction_callback.is_some()
-            || self.policy.streams_approvals();
+            || (self.policy.streams_approvals() && !self.policy.denies_untrusted());
 
         if can_request_approval {
             self.events
@@ -59,7 +59,10 @@ impl RunHost {
             .then(|| AuthorizationGrant::issue(execution_stop_token, tool_plan.required_capabilities.clone())))
     }
 
-    async fn request_approval_decision(&self, approval_request: ApprovalRequest) -> Result<ApprovalDecision, LlmError> {
+    pub(super) async fn request_approval_decision(
+        &self,
+        approval_request: ApprovalRequest,
+    ) -> Result<ApprovalDecision, LlmError> {
         if let Some(authorizer) = &self.authorizer {
             return await_unless_stopped(&self.stop, authorizer.authorize(approval_request.clone())).await?;
         }
@@ -113,6 +116,7 @@ where
     Operation: Future<Output = Output>,
 {
     tokio::select! {
+        biased;
         _ = stop_token.cancelled() => Err(LlmError::Cancelled),
         output = operation => Ok(output),
     }

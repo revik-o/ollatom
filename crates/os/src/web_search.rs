@@ -66,7 +66,7 @@ impl WebSearchResponse {
             return Err(error.clone());
         }
 
-        Ok(super::web_search_html::strip_html(&self.body))
+        super::web_search_html::strip_html(&self.body)
     }
 }
 
@@ -91,7 +91,9 @@ pub(super) fn build_search_target_url(search_query: &str) -> Result<Url, WebSear
 }
 
 pub(super) fn decode_response_body(response_body: &[u8], content_type: Option<&str>) -> Result<String, WebSearchError> {
-    let charset_label = content_type.and_then(extract_charset_label);
+    let charset_label = content_type
+        .and_then(extract_charset_label)
+        .filter(|label| !label.is_empty());
     let encoding = match charset_label {
         Some(charset_label) => Encoding::for_label(charset_label.as_bytes())
             .ok_or_else(|| WebSearchError::UnsupportedCharset(charset_label.to_owned()))?,

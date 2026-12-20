@@ -26,23 +26,24 @@ pub struct Usage {
 
 impl Usage {
     pub fn total_tokens_including_children(&self) -> Result<u64, UsageOverflow> {
-        let own_token_count = match self.total_tokens {
-            Some(total_token_count) => total_token_count,
-            None => self
-                .input_tokens
-                .unwrap_or(0)
-                .checked_add(self.output_tokens.unwrap_or(0))
-                .and_then(|token_count| token_count.checked_add(self.reasoning_tokens.unwrap_or(0)))
-                .ok_or(UsageOverflow)?,
-        };
+        let mut total = 0_u64;
+        let mut pending_usage = vec![self];
 
-        self.child_usage
-            .iter()
-            .try_fold(own_token_count, |accumulated_token_count, child_usage| {
-                accumulated_token_count
-                    .checked_add(child_usage.total_tokens_including_children()?)
-                    .ok_or(UsageOverflow)
-            })
+        while let Some(usage) = pending_usage.pop() {
+            let own_token_count = match usage.total_tokens {
+                Some(total_token_count) => total_token_count,
+                None => usage
+                    .input_tokens
+                    .unwrap_or(0)
+                    .checked_add(usage.output_tokens.unwrap_or(0))
+                    .and_then(|token_count| token_count.checked_add(usage.reasoning_tokens.unwrap_or(0)))
+                    .ok_or(UsageOverflow)?,
+            };
+            
+            total = total.checked_add(own_token_count).ok_or(UsageOverflow)?;
+            pending_usage.extend(&usage.child_usage);
+        }
+        Ok(total)
     }
 }
 

@@ -2,9 +2,7 @@ use super::host::RunHost;
 use crate::{LlmError, RunEvent, ToolCall, ToolEvent, ToolFailure, ToolOutput};
 impl RunHost {
     pub(super) async fn validate_tool_round(&self, round: u16, tool_calls: &[ToolCall]) -> Result<(), LlmError> {
-        if self.stop.is_stopped() {
-            return Err(LlmError::Cancelled);
-        }
+        self.ensure_active()?;
 
         if tool_calls.iter().any(|tool_call| tool_call.id.trim().is_empty()) {
             return Err(LlmError::ToolProtocol("tool call ID must be non-empty".into()));
@@ -25,9 +23,19 @@ impl RunHost {
             return Err(LlmError::LoopLimit("tool calls per round".into()));
         }
 
+        let new_call_count = u16::try_from(
+            tool_calls
+                .iter()
+                .filter(|call| !host_state.completed_calls.contains_key(&call.id))
+                .map(|call| call.id.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+        )
+        .map_err(|_| LlmError::LoopLimit("total tool calls".into()))?;
+
         let projected_total_calls = host_state
             .total_calls
-            .checked_add(tool_call_count)
+            .checked_add(new_call_count)
             .ok_or_else(|| LlmError::LoopLimit("total tool calls".into()))?;
 
         if projected_total_calls > self.limits.total_tool_calls {
@@ -40,8 +48,17 @@ impl RunHost {
     }
 
     pub(super) async fn preflight_tool_round(&self, tool_calls: &[ToolCall]) -> Result<(), LlmError> {
+        let mut calls_by_id = std::collections::BTreeMap::new();
         for tool_call in tool_calls {
             self.ensure_active()?;
+            if let Some(previous) = calls_by_id.insert(&tool_call.id, tool_call)
+                && previous != tool_call
+            {
+                return Err(LlmError::ToolProtocol(format!(
+                    "duplicate call id {} changed tool name or arguments",
+                    tool_call.id
+                )));
+            }
 
             if self.cached_tool_output(tool_call).await?.is_some() {
                 continue;
@@ -127,10 +144,11 @@ impl RunHost {
 
         let timeout = self
             .overall_deadline
-            .and_then(|deadline| deadline.checked_duration_since(std::time::Instant::now()))
+            .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
             .map_or(requested_timeout, |remaining| requested_timeout.min(remaining));
 
         let tool_output = tokio::select! {
+            biased;
             _ = self.stop.cancelled() => {
                 tool_stop.stop();
 
@@ -144,6 +162,10 @@ impl RunHost {
             _ = tokio::time::sleep(timeout) => {
                 tool_stop.stop();
 
+                if self.overall_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+                    return Err(LlmError::Timeout("LLM run exceeded its overall deadline".into()));
+                }
+                
                 ToolOutput::failure(
                     tool_call.id.clone(),
                     ToolFailure::Timeout(format!("tool exceeded {timeout:?}")),
