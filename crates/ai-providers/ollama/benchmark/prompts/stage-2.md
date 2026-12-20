@@ -1,0 +1,1 @@
+Create a Vite React project with TypeScript directly in the current directory. Use execute_command with program npm and arguments ["create", "vite@9.2.1", ".", "--", "--template", "react-ts", "--no-interactive"]. Then run npm install and npm run build. Address application and dependency errors until the build succeeds. If tooling is unavailable, report the failure accurately.
