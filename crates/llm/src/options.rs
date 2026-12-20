@@ -72,12 +72,41 @@ pub struct ContextOptions {
     pub optimization: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SamplingProfile {
+    #[default]
+    Auto,
+    Precise,
+    Balanced,
+    Creative,
+}
+
+impl FromStr for SamplingProfile {
+    type Err = crate::LlmError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "precise" => Ok(Self::Precise),
+            "balanced" => Ok(Self::Balanced),
+            "creative" => Ok(Self::Creative),
+            _ => Err(crate::LlmError::InvalidRequest(format!(
+                "unknown sampling profile: {value}"
+            ))),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GenerationOptions {
+    #[serde(default)]
+    pub profile: SamplingProfile,
     pub max_output_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub max_token_choices: Option<u32>,
     pub diversity_threshold: Option<f32>,
+    pub min_probability: Option<f32>,
     pub repeat_penalty: Option<f32>,
     pub stop_sequences: Option<Vec<String>>,
 }

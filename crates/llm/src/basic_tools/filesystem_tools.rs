@@ -15,7 +15,7 @@ pub(super) struct FilesystemTool {
 }
 
 impl FilesystemTool {
-    pub(super) fn create_all(configuration: Arc<BasicToolConfiguration>) -> [Self; 6] {
+    pub(super) fn create_all(configuration: Arc<BasicToolConfiguration>) -> [Self; 8] {
         FilesystemBasicTool::ALL.map(|operation| Self::new(configuration.clone(), operation))
     }
 
@@ -35,9 +35,21 @@ impl FilesystemTool {
             ),
             FilesystemBasicTool::WriteFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Atomically write UTF-8 content to a relative path.",
+                "Atomically write UTF-8 content to a relative path. The parent directory must already exist; use create_directory first if needed.",
                 json!({"path": {"type": "string", "minLength": 1}, "content": {"type": "string"}}),
                 &["path", "content"],
+            ),
+            FilesystemBasicTool::EditFile => tool_support::create_tool_definition(
+                operation.as_str(),
+                "Replace one exact, unique snippet in an existing UTF-8 file. Use a short old_text from read_file or search_files. Use write_file to replace an entire file.",
+                json!({"path": {"type": "string", "minLength": 1}, "old_text": {"type": "string", "minLength": 1}, "new_text": {"type": "string"}}),
+                &["path", "old_text", "new_text"],
+            ),
+            FilesystemBasicTool::SearchFiles => tool_support::create_tool_definition(
+                operation.as_str(),
+                "Search workspace UTF-8 files for literal text, returning bounded matching lines and relative paths.",
+                json!({"query": {"type": "string", "minLength": 1}}),
+                &["query"],
             ),
             FilesystemBasicTool::CreateDirectory => tool_support::create_tool_definition(
                 operation.as_str(),
@@ -74,7 +86,7 @@ impl Tool for FilesystemTool {
 
     fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
         let (required_capabilities, filesystem_capability) = match self.operation {
-            FilesystemBasicTool::ListFiles => (
+            FilesystemBasicTool::ListFiles | FilesystemBasicTool::SearchFiles => (
                 vec![tool_support::filesystem_capability(
                     self.configuration.root_directory().to_owned(),
                     FilesystemAccess::Read,
@@ -102,6 +114,17 @@ impl Tool for FilesystemTool {
                         self.configuration.root_directory().join(file.relative_path().as_path()),
                         FilesystemAccess::Modify,
                     )],
+                    Some(filesystem::WorkspaceCapability::File(file)),
+                )
+            }
+            FilesystemBasicTool::EditFile => {
+                let file = operations::resolve_workspace_file(&self.configuration, &tool_call.arguments, "path")?;
+                let path = self.configuration.root_directory().join(file.relative_path().as_path());
+                (
+                    vec![
+                        tool_support::filesystem_capability(path.clone(), FilesystemAccess::Read),
+                        tool_support::filesystem_capability(path, FilesystemAccess::Modify),
+                    ],
                     Some(filesystem::WorkspaceCapability::File(file)),
                 )
             }

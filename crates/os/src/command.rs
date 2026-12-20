@@ -108,7 +108,6 @@ pub enum CommandError {
     #[error("command termination failed: {0}")]
     Termination(String),
 }
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[must_use]
 pub struct TerminalLogs {
@@ -249,13 +248,13 @@ pub struct CommandHandle {
 pub type CommandEntity = CommandHandle;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OutputDestination {
+pub(crate) enum OutputDestination {
     StandardOutput,
     StandardError,
 }
 
 #[derive(Clone, Default)]
-struct TerminalOutputBuffer {
+pub(crate) struct TerminalOutputBuffer {
     blocks: Vec<Arc<OutputBlock>>,
 }
 
@@ -272,7 +271,7 @@ struct OutputSpan {
 }
 
 impl TerminalOutputBuffer {
-    fn append(&mut self, destination: OutputDestination, text: &str) -> Result<(), CommandError> {
+    pub(crate) fn append(&mut self, destination: OutputDestination, text: &str) -> Result<(), CommandError> {
         if text.is_empty() {
             return Ok(());
         }
@@ -302,7 +301,7 @@ impl TerminalOutputBuffer {
         Ok(())
     }
 
-    fn snapshot(&self) -> TerminalLogs {
+    pub(crate) fn snapshot(&self) -> TerminalLogs {
         let mut logs = TerminalLogs::default();
         for block in &self.blocks {
             let mut start = 0;
@@ -343,7 +342,3 @@ impl CommandOutcome {
         &self.terminal_logs
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/terminal_output.rs"]
-mod terminal_output_tests;

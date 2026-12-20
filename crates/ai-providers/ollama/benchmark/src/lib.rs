@@ -73,7 +73,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     let tool_registry = llm::register_basic_tools_in_domains(Some(tools), configuration.domains)?;
     let selected_tools = configuration.domains.into_iter().filter(|tool| {
         !configuration.read_only_files
-            || !matches!(tool, llm::BasicTool::Filesystem(tool) if !matches!(tool, llm::FilesystemBasicTool::ReadFile | llm::FilesystemBasicTool::ListFiles))
+            || !matches!(tool, llm::BasicTool::Filesystem(tool) if !matches!(tool, llm::FilesystemBasicTool::ReadFile | llm::FilesystemBasicTool::ListFiles | llm::FilesystemBasicTool::SearchFiles))
     });
 
     let provider = Arc::new(ollama::OllamaProvider::from_environment()?);
@@ -84,7 +84,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     let mut logger = StageLogger::open(log_path).await?;
 
     logger
-        .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path}))
+        .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path, "options": configuration.options}))
         .await?;
 
     let started_at = Instant::now();
@@ -92,6 +92,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .request(llm::BuiltInProvider::Ollama)
         .model(configuration.model.clone())
         .system_prompt(system_prompt)
+        .options(configuration.options.clone())
         .tools(selected_tools)
         .trusted_folder_grants([TrustedFolder::full_access(workspace_path)])
         .trusted_commands(configuration.command_patterns.clone())

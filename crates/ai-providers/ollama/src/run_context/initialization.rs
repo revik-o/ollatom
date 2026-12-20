@@ -4,13 +4,14 @@ use crate::{
     content_history::native_messages_from_history,
     provider::OllamaProvider,
     request::{
-        build_options, context_input_limit, estimate_serialized_tokens, model_is_gemma_four, validate_model_features,
+        build_options, context_input_limit, estimate_serialized_tokens, model_is_gemma_four,
+        model_parameter_context_length, validate_model_features,
     },
     run_request::{ConversationHistory, optimize_context_if_needed},
 };
 use llm::{
-    ContextOverflowPolicy, LlmError, LocalOptionPhase, OptionHandlingMode, ProviderRunHost, ProviderRunRequest,
-    RunEvent, StopToken,
+    ContextOverflowPolicy, ControlledFutureOutcome, LlmError, LocalOptionPhase, OptionHandlingMode, ProviderRunHost,
+    ProviderRunRequest, RunEvent, StopToken,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -36,12 +37,29 @@ pub(crate) async fn prepare_model_run(
 
     validate_model_features(&model_details, request)?;
 
-    let (native_options, native_reasoning) = build_options(request)?;
+    let (mut native_options, native_reasoning) = build_options(request, &model_details)?;
 
     emit_omitted_option_warnings(request, host).await?;
 
     let model_is_gemma_four = model_is_gemma_four(&request.model);
-    let input_token_limit = context_input_limit(request, &model_details);
+    let runtime_context_length = if request.options.context.optimization && request.options.local.context_size.is_none()
+    {
+        running_context_length(provider, request, stop)
+            .await?
+            .or_else(|| model_parameter_context_length(&model_details))
+    } else {
+        None
+    };
+    let input_token_limit = context_input_limit(request, &model_details, runtime_context_length);
+
+    if request.options.context.optimization
+        && request.options.local.context_size.is_none()
+        && runtime_context_length.is_none()
+        && let Some(limit) = input_token_limit
+    {
+        native_options.insert("num_ctx".into(), serde_json::json!(limit));
+    }
+
     let mut conversation_history = ConversationHistory::from_request(request);
     let initial_history_tokens = estimate_serialized_tokens(&(
         request.system_prompt.as_deref(),
@@ -76,6 +94,48 @@ pub(crate) async fn prepare_model_run(
         model_is_gemma_four,
         observed_tool_call_identifiers: BTreeSet::new(),
     })
+}
+
+async fn running_context_length(
+    provider: &OllamaProvider,
+    request: &ProviderRunRequest,
+    stop: &StopToken,
+) -> Result<Option<u64>, LlmError> {
+    let running_models = match stop
+        .run_until_cancelled(provider.fetch_running_models(&request.options.transport))
+        .await
+    {
+        ControlledFutureOutcome::Completed(Ok(models)) => models,
+        ControlledFutureOutcome::Cancelled => return Err(LlmError::Cancelled),
+        ControlledFutureOutcome::Completed(Err(_)) | ControlledFutureOutcome::TimedOut => return Ok(None),
+    };
+
+    let mut running_model = crate::models::select_model_entry(&running_models, &request.model)
+        .ok()
+        .flatten();
+        
+    if running_model.is_none()
+        && !request
+            .model
+            .as_str()
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.contains(':'))
+        && let Ok(normalized_model) = llm::ModelId::new(format!("{}:latest", request.model.as_str()))
+    {
+        running_model = crate::models::select_model_entry(&running_models, &normalized_model)
+            .ok()
+            .flatten();
+    }
+
+    Ok(running_model
+        .and_then(|model| {
+            model
+                .raw_value()
+                .get("context_length")
+                .and_then(crate::metadata_values::parse_unsigned_integer)
+        })
+        .filter(|size| *size > 0))
 }
 
 async fn emit_omitted_option_warnings(

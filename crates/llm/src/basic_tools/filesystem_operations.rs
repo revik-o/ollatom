@@ -32,11 +32,63 @@ pub(super) async fn write_file_from_workspace(
         return Err(ToolFailure::InvalidArguments("content is too large".into()));
     }
 
+    write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
+
+    Ok(json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size}))
+}
+
+pub(super) async fn edit_file_from_workspace(
+    configuration: &BasicToolConfiguration,
+    tool_arguments: &Value,
+    workspace_file: filesystem::WorkspaceFile,
+) -> Result<Value, ToolFailure> {
+    let old_text = tool_arguments
+        .get("old_text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolFailure::InvalidArguments("old_text must be nonempty".into()))?;
+    let new_text = tool_arguments
+        .get("new_text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ToolFailure::InvalidArguments("new_text must be a string".into()))?;
+    let content = workspace_file
+        .read_regular_file_text_bounded(configuration.maximum_file_size)
+        .await
+        .map_err(filesystem_operation_failure)?;
+    let mut matches = content.match_indices(old_text);
+    
+    let Some((index, _)) = matches.next() else {
+        return Err(ToolFailure::InvalidArguments(
+            "old_text was not found; read the file for the exact snippet or use write_file to replace the entire file"
+                .into(),
+        ));
+    };
+
+    let next_boundary = index.saturating_add(old_text.chars().next().map_or(1, char::len_utf8));
+
+    if content[next_boundary..].contains(old_text) {
+        return Err(ToolFailure::InvalidArguments("old_text must match exactly once".into()));
+    }
+    
+    let result_size = content
+        .len()
+        .saturating_sub(old_text.len())
+        .saturating_add(new_text.len());
+    
+    if u64::try_from(result_size).unwrap_or(u64::MAX) > configuration.maximum_file_size {
+        return Err(ToolFailure::InvalidArguments("edited content is too large".into()));
+    }
+    
+    let mut content = content;
+    
+    content.replace_range(index..index.saturating_add(old_text.len()), new_text);
+    write_content(workspace_file, content.into_bytes()).await?;
+    Ok(json!({"tool": "edit_file", "path": tool_arguments["path"], "bytes": result_size}))
+}
+
+async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<u8>) -> Result<(), ToolFailure> {
     let commit = workspace_file
-        .prepare_atomic_write(
-            file_content.as_bytes().to_vec(),
-            AtomicMetadataPolicy::PreserveSupported,
-        )
+        .prepare_atomic_write(contents, AtomicMetadataPolicy::PreserveSupported)
         .await
         .map_err(filesystem_operation_failure)?
         .start_commit()
@@ -52,7 +104,7 @@ pub(super) async fn write_file_from_workspace(
         }
     }
 
-    Ok(json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size}))
+    Ok(())
 }
 
 pub(super) async fn create_directory_from_workspace(

@@ -120,3 +120,45 @@ fn launcher_bounds_a_stubborn_child() {
     assert!(status.success());
     assert!(started_at.elapsed() < std::time::Duration::from_secs(6));
 }
+
+#[test]
+fn benchmark_configures_context_and_sampling_with_overrides() {
+    let defaults = ollama_benchmark::StageConfiguration::parse(arguments(&[])).unwrap();
+    assert!(defaults.options.context.optimization);
+    assert_eq!(defaults.options.local.context_size, Some(16_384));
+    assert_eq!(defaults.options.generation.profile, llm::SamplingProfile::Auto);
+    assert_eq!(defaults.options.generation.temperature, None);
+    let custom = ollama_benchmark::StageConfiguration::parse(arguments(&[
+        "--num-ctx",
+        "8192",
+        "--no-optimize-context",
+        "--effort",
+        "high",
+        "--sampling",
+        "precise",
+        "--temperature",
+        "0.2",
+        "--top-p",
+        "0.9",
+        "--top-k",
+        "40",
+        "--min-p",
+        "0.05",
+        "--repeat-penalty",
+        "1.08",
+    ]))
+    .unwrap();
+    assert!(!custom.options.context.optimization);
+    assert_eq!(custom.options.local.context_size, Some(8192));
+    assert_eq!(custom.options.reasoning.effort, llm::ReasoningEffort::High);
+    assert_eq!(custom.options.generation.profile, llm::SamplingProfile::Precise);
+    assert_eq!(custom.options.generation.temperature, Some(0.2));
+    assert_eq!(custom.options.generation.diversity_threshold, Some(0.9));
+    assert_eq!(custom.options.generation.max_token_choices, Some(40));
+    assert_eq!(custom.options.generation.min_probability, Some(0.05));
+    assert_eq!(custom.options.generation.repeat_penalty, Some(1.08));
+    assert!(ollama_benchmark::StageConfiguration::parse(arguments(&["--sampling", "invalid"])).is_err());
+    let selected = ollama_benchmark::StageConfiguration::parse(arguments(&["--sampling", "creative"])).unwrap();
+    assert_eq!(selected.options.generation.profile, llm::SamplingProfile::Creative);
+    assert_eq!(selected.options.generation.temperature, None);
+}

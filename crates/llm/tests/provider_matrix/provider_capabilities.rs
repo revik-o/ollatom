@@ -192,3 +192,86 @@ async fn omitted_models_require_a_configured_default() {
         Err(LlmError::ModelRequired(_))
     ));
 }
+
+#[tokio::test]
+async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
+    let mut capabilities = ProviderCapabilities::default();
+    for option in [
+        "temperature",
+        "diversity_threshold",
+        "max_token_choices",
+        "min_probability",
+        "repeat_penalty",
+    ] {
+        capabilities
+            .generation_options
+            .insert(option.into(), CapabilitySupport::Unsupported);
+    }
+    let provider =
+        ScriptedProvider::with_capabilities(BuiltInProvider::Claude, ProviderBehavior::Complete, capabilities);
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider.clone(), "model")
+        .build()
+        .unwrap();
+
+    let result = runtime
+        .request(BuiltInProvider::Claude)
+        .sampling(SamplingProfile::Precise)
+        .effort(ReasoningEffort::High)
+        .user_message("soft intent")
+        .send()
+        .unwrap()
+        .await;
+    assert!(matches!(result, Ok(LlmRunOutcome::Completed(_))));
+    assert_eq!(
+        provider.recorded_requests.lock().unwrap()[0].options.generation,
+        GenerationOptions {
+            profile: SamplingProfile::Precise,
+            ..Default::default()
+        }
+    );
+
+    let result = runtime
+        .request(BuiltInProvider::Claude)
+        .sampling(SamplingProfile::Precise)
+        .temperature(0.35)
+        .user_message("strict override")
+        .send()
+        .unwrap()
+        .await;
+    assert!(matches!(result, Err(LlmError::UnsupportedOption(option)) if option == "temperature"));
+
+    let mut run = runtime
+        .request(BuiltInProvider::Claude)
+        .options(LlmOptions {
+            handling: OptionHandlingMode::BestEffort,
+            ..Default::default()
+        })
+        .sampling(SamplingProfile::Creative)
+        .temperature(0.35)
+        .min_p(0.05)
+        .effort(ReasoningEffort::High)
+        .user_message("best effort overrides")
+        .send()
+        .unwrap();
+    let mut events = run.take_event_stream().unwrap();
+    assert!(matches!(run.await, Ok(LlmRunOutcome::Completed(_))));
+    let mut warnings = Vec::new();
+    while let Some(event) = events.next().await {
+        if let Some(RunEvent::Warning(message)) = event.into_event() {
+            warnings.push(message);
+        }
+    }
+    assert!(warnings.iter().any(|message| message.contains("temperature")));
+    assert!(warnings.iter().any(|message| message.contains("min_probability")));
+    let recorded_requests = provider.recorded_requests.lock().unwrap();
+    let request = recorded_requests.last().unwrap();
+    assert_eq!(request.options.reasoning.effort, ReasoningEffort::High);
+    assert_eq!(
+        request.options.generation,
+        GenerationOptions {
+            profile: SamplingProfile::Creative,
+            ..Default::default()
+        }
+    );
+}

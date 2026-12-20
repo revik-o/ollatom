@@ -15,6 +15,7 @@ mod events;
 mod ids;
 mod interaction;
 mod metadata;
+mod model_profiles;
 mod options;
 mod outcome;
 mod policy;
@@ -49,9 +50,10 @@ pub use metadata::{
     AvailabilityReport, AvailabilityState, CapabilitySupport, ModelCapability, ModelInfo, ModelScope, ModelState,
     NormalizedValue, ProviderCapabilities, ValueProvenance,
 };
+pub use model_profiles::{ModelProfileCatalog, ModelThinkingMode, SamplingParameters};
 pub use options::{
     ContextOptions, ContextOverflowPolicy, GenerationOptions, LlmOptions, LocalOptionPhase, LocalRuntimeOptions,
-    OptionHandlingMode, ReasoningEffort, ReasoningOptions, TransportOptions,
+    OptionHandlingMode, ReasoningEffort, ReasoningOptions, SamplingProfile, TransportOptions,
 };
 pub use outcome::{
     AssistantRound, FailedRun, FinishReason, LlmResponse, LlmRunOutcome, PartialResponse, ToolExecutionRecord, Usage,

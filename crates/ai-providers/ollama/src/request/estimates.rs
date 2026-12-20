@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::io::Write;
 
-const CONTEXT_OPTIMIZATION_PRESSURE_NUMERATOR: u64 = 9;
-const CONTEXT_OPTIMIZATION_PRESSURE_DENOMINATOR: u64 = 10;
+const CONTEXT_OPTIMIZATION_PRESSURE_NUMERATOR: u64 = 3;
+const CONTEXT_OPTIMIZATION_PRESSURE_DENOMINATOR: u64 = 4;
 
 pub(crate) fn estimate_serialized_tokens<ValueType>(value: &ValueType) -> Result<u64, LlmError>
 where
@@ -44,13 +44,19 @@ impl Write for CountingWriter {
     }
 }
 
-pub(crate) fn context_input_limit(request: &ProviderRunRequest, model_details: &Value) -> Option<u64> {
+pub(crate) fn context_input_limit(
+    request: &ProviderRunRequest,
+    model_details: &Value,
+    runtime_context_length: Option<u64>,
+) -> Option<u64> {
     let configured_context_length = request
         .options
         .local
         .context_size
         .map(u64::from)
-        .filter(|context_size| *context_size > 0);
+        .filter(|context_size| *context_size > 0)
+        .or(runtime_context_length)
+        .or(Some(4096));
 
     let discovered_context_length = first_unsigned_integer([
         model_details.get("context_length"),
@@ -70,6 +76,23 @@ pub(crate) fn context_input_limit(request: &ProviderRunRequest, model_details: &
         .flatten()
         .filter(|context_length| *context_length > 0)
         .min()
+}
+
+pub(crate) fn model_parameter_context_length(model_details: &Value) -> Option<u64> {
+    model_details
+        .get("parameters")?
+        .as_str()?
+        .lines()
+        .rev()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+
+            if parts.next()? != "num_ctx" {
+                return None;
+            }
+            
+            parts.next()?.parse::<u64>().ok().filter(|size| *size > 0)
+        })
 }
 
 pub(crate) fn context_pressure_reached(observed_input_tokens: u64, estimated_tool_tokens: u64, limit: u64) -> bool {

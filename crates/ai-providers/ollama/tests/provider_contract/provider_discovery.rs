@@ -135,7 +135,7 @@ async fn missing_model_report_preserves_the_exact_requested_identifier() {
 #[tokio::test]
 async fn public_options_map_to_the_native_ollama_fields() {
     let scripted_server = ScriptedServer::start(vec![
-        ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion"]})),
+        ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion", "thinking"]})),
         ScriptedResponse::stream(
             json!({
                 "message": {"role": "assistant", "content": "done"},
@@ -157,6 +157,7 @@ async fn public_options_map_to_the_native_ollama_fields() {
         generation: GenerationOptions {
             max_token_choices: Some(41),
             diversity_threshold: Some(0.73),
+            min_probability: Some(0.05),
             ..GenerationOptions::default()
         },
         local: LocalRuntimeOptions {
@@ -169,6 +170,7 @@ async fn public_options_map_to_the_native_ollama_fields() {
     let outcome = runtime
         .request(BuiltInProvider::Ollama)
         .options(options)
+        .effort(llm::ReasoningEffort::High)
         .user_message("hello")
         .send()
         .unwrap()
@@ -181,6 +183,8 @@ async fn public_options_map_to_the_native_ollama_fields() {
     let request_body = serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap();
     assert_eq!(request_body["options"]["top_k"], json!(41));
     assert_eq!(request_body["keep_alive"], json!(45));
+    assert_eq!(request_body["think"], json!(true));
+    assert!((request_body["options"]["min_p"].as_f64().unwrap() - 0.05).abs() < 1e-6);
     assert!(request_body.get("keep_alive_seconds").is_none());
     let native_diversity_threshold = request_body["options"]["top_p"].as_f64().unwrap();
     assert!((native_diversity_threshold - 0.73).abs() < f64::EPSILON * 1_000_000_000.0);

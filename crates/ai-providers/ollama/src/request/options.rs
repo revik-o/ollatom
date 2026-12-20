@@ -1,27 +1,64 @@
-use llm::{ContextOverflowPolicy, LlmError, LocalOptionPhase, OptionHandlingMode, ProviderRunRequest, ReasoningEffort};
+use llm::{
+    ContextOverflowPolicy, LlmError, LocalOptionPhase, ModelProfileCatalog, ModelThinkingMode, OptionHandlingMode,
+    ProviderRunRequest, ReasoningEffort,
+};
 use serde_json::{Map, Value, json};
 
-pub(crate) fn build_options(request: &ProviderRunRequest) -> Result<(Map<String, Value>, Option<Value>), LlmError> {
+pub(crate) fn build_options(
+    request: &ProviderRunRequest,
+    model_details: &Value,
+) -> Result<(Map<String, Value>, Option<Value>), LlmError> {
     let options = &request.options;
+    let native_reasoning = match options.reasoning.effort {
+        ReasoningEffort::Auto => None,
+        ReasoningEffort::None => Some(json!(false)),
+        ReasoningEffort::Minimal | ReasoningEffort::ExtraHigh => {
+            return Err(LlmError::UnsupportedEffort(format!("{:?}", options.reasoning.effort)));
+        }
+        ReasoningEffort::Low | ReasoningEffort::Medium | ReasoningEffort::High | ReasoningEffort::Max
+            if crate::metadata::uses_boolean_thinking(model_details) =>
+        {
+            Some(json!(true))
+        }
+        ReasoningEffort::Low => Some(json!("low")),
+        ReasoningEffort::Medium => Some(json!("medium")),
+        ReasoningEffort::High => Some(json!("high")),
+        ReasoningEffort::Max => Some(json!("max")),
+    };
+
+    let catalog = ModelProfileCatalog::built_in()?;
+    let thinking_enabled = match native_reasoning.as_ref() {
+        Some(Value::Bool(enabled)) => *enabled,
+        Some(Value::String(_)) => true,
+        _ => crate::metadata::model_default_thinking(model_details)
+            .unwrap_or_else(|| catalog.thinking_mode(&request.model) != ModelThinkingMode::Auto),
+    };
+    
+    let sampling = catalog.resolve(&request.model, thinking_enabled, &options.generation);
+
     let mut native_options = Map::new();
 
     if let Some(value) = options.generation.max_output_tokens {
         native_options.insert("num_predict".into(), json!(value));
     }
 
-    if let Some(value) = options.generation.temperature {
+    if let Some(value) = sampling.temperature {
         native_options.insert("temperature".into(), json!(value));
     }
 
-    if let Some(value) = options.generation.diversity_threshold {
+    if let Some(value) = sampling.diversity_threshold {
         native_options.insert("top_p".into(), json!(value));
     }
 
-    if let Some(value) = options.generation.max_token_choices {
+    if let Some(value) = sampling.max_token_choices {
         native_options.insert("top_k".into(), json!(value));
     }
 
-    if let Some(value) = options.generation.repeat_penalty {
+    if let Some(value) = sampling.min_probability {
+        native_options.insert("min_p".into(), json!(value));
+    }
+
+    if let Some(value) = sampling.repeat_penalty {
         native_options.insert("repeat_penalty".into(), json!(value));
     }
 
@@ -55,18 +92,6 @@ pub(crate) fn build_options(request: &ProviderRunRequest) -> Result<(Map<String,
     }
 
     configure_native_context_overflow(request, &mut native_options)?;
-
-    let native_reasoning = match options.reasoning.effort {
-        ReasoningEffort::Auto => None,
-        ReasoningEffort::None => Some(json!(false)),
-        ReasoningEffort::Minimal | ReasoningEffort::ExtraHigh => {
-            return Err(LlmError::UnsupportedEffort(format!("{:?}", options.reasoning.effort)));
-        }
-        ReasoningEffort::Low => Some(json!("low")),
-        ReasoningEffort::Medium => Some(json!("medium")),
-        ReasoningEffort::High => Some(json!("high")),
-        ReasoningEffort::Max => Some(json!("max")),
-    };
 
     Ok((native_options, native_reasoning))
 }

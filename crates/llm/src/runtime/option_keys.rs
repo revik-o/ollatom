@@ -6,15 +6,17 @@ pub(super) enum GenerationOptionKey {
     Temperature,
     DiversityThreshold,
     MaximumTokenChoices,
+    MinimumProbability,
     RepeatPenalty,
     StopSequences,
 }
 
-pub(super) const GENERATION_OPTION_KEYS: [GenerationOptionKey; 6] = [
+pub(super) const GENERATION_OPTION_KEYS: [GenerationOptionKey; 7] = [
     GenerationOptionKey::MaximumOutputTokens,
     GenerationOptionKey::Temperature,
     GenerationOptionKey::DiversityThreshold,
     GenerationOptionKey::MaximumTokenChoices,
+    GenerationOptionKey::MinimumProbability,
     GenerationOptionKey::RepeatPenalty,
     GenerationOptionKey::StopSequences,
 ];
@@ -26,6 +28,7 @@ impl GenerationOptionKey {
             Self::Temperature => "temperature",
             Self::DiversityThreshold => "diversity_threshold",
             Self::MaximumTokenChoices => "max_token_choices",
+            Self::MinimumProbability => "min_probability",
             Self::RepeatPenalty => "repeat_penalty",
             Self::StopSequences => "stop_sequences",
         }
@@ -37,6 +40,7 @@ impl GenerationOptionKey {
             Self::Temperature => options.temperature.is_some(),
             Self::DiversityThreshold => options.diversity_threshold.is_some(),
             Self::MaximumTokenChoices => options.max_token_choices.is_some(),
+            Self::MinimumProbability => options.min_probability.is_some(),
             Self::RepeatPenalty => options.repeat_penalty.is_some(),
             Self::StopSequences => options.stop_sequences.is_some(),
         }
@@ -56,6 +60,7 @@ impl GenerationOptionKey {
             Self::Temperature => options.temperature = None,
             Self::DiversityThreshold => options.diversity_threshold = None,
             Self::MaximumTokenChoices => options.max_token_choices = None,
+            Self::MinimumProbability => options.min_probability = None,
             Self::RepeatPenalty => options.repeat_penalty = None,
             Self::StopSequences => options.stop_sequences = None,
         }

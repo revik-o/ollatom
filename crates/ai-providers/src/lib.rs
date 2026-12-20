@@ -17,10 +17,10 @@ pub use llm::{
     NormalizedValue, OptionHandlingMode, PartialResponse, ProviderCapabilities, ProviderId, ProviderRunHost,
     ProviderRunOutcome, ProviderRunRequest, Question, QuestionAnswer, QuestionKind, ReasoningEffort, ReasoningOptions,
     RequestBuilder, RequiredCapability, RunEvent, RunEventSink, RunEventStream, RunId, RunLimits, RunPolicy,
-    SequencedEvent, StopHandle, StopToken, SubagentOutcome, SubagentProfile, SubagentProfileId, SubagentProfileRegistry,
-    SubagentRunner, Tool, ToolAuthorizationRequirement, ToolAuthorizer, ToolCall, ToolDefinition, ToolEvent,
-    ToolExecutionRecord, ToolFailure, ToolOutput, ToolPlan, ToolRegistry, TransportOptions, TrustedFolder, Usage,
-    UsageSource, UserMessage, ValueProvenance, register_basic_tools,
+    SamplingProfile, SequencedEvent, StopHandle, StopToken, SubagentOutcome, SubagentProfile, SubagentProfileId,
+    SubagentProfileRegistry, SubagentRunner, Tool, ToolAuthorizationRequirement, ToolAuthorizer, ToolCall,
+    ToolDefinition, ToolEvent, ToolExecutionRecord, ToolFailure, ToolOutput, ToolPlan, ToolRegistry, TransportOptions,
+    TrustedFolder, Usage, UsageSource, UserMessage, ValueProvenance, register_basic_tools,
 };
 pub use lm_studio;
 pub use ollama;

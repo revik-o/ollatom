@@ -111,18 +111,22 @@ pub(crate) async fn stream_round(
         ));
     }
 
-    if !round_stream_state.tool_calls.is_empty() {
-        if round_stream_state.finish_reason == FinishReason::Stop {
-            round_stream_state.finish_reason = FinishReason::ToolCalls;
-        } else if round_stream_state.finish_reason != FinishReason::ToolCalls {
-            return Err(LlmError::ProviderProtocol(
-                "Ollama returned incomplete tool calls".into(),
-            ));
-        }
+    if !round_stream_state.tool_calls.is_empty() && round_stream_state.finish_reason == FinishReason::Stop {
+        round_stream_state.finish_reason = FinishReason::ToolCalls;
     }
 
     assistant_round.finish_reason = round_stream_state.finish_reason;
     host.emit(RunEvent::Usage(aggregate_usage.clone())).await?;
+
+    if round_stream_state.finish_reason == FinishReason::Length {
+        round_stream_state.tool_calls.clear();
+    } else if !round_stream_state.tool_calls.is_empty() && round_stream_state.finish_reason != FinishReason::ToolCalls {
+        crate::run_context::emit_provider_round_finished(host, assistant_round).await?;
+        return Err(LlmError::ProviderProtocol(format!(
+            "Ollama returned incomplete tool calls (done_reason: {:?})",
+            round_stream_state.done_reason
+        )));
+    }
 
     Ok(RoundResult {
         tool_calls: round_stream_state.tool_calls.into_values().collect(),

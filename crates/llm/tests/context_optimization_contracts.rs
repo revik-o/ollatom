@@ -47,6 +47,7 @@ async fn optimization_compacts_history_without_losing_the_active_goal_or_recent_
     assert!(outcome.optimized);
     assert_eq!(outcome.preserved_history, original_history);
     assert_eq!(outcome.model_visible_history.len(), 8);
+    assert_eq!(outcome.model_visible_history[0].role, ConversationRole::User);
     assert_eq!(outcome.model_visible_history[1], original_history[2]);
     assert_eq!(&outcome.model_visible_history[2..], &original_history[5..]);
     let ContentBlock::Text { text: summary } = &outcome.model_visible_history[0].content[0] else {
@@ -70,6 +71,10 @@ async fn optimization_compacts_history_without_losing_the_active_goal_or_recent_
     assert_eq!(recorded_requests.len(), 2);
     let optimizer_request = &recorded_requests[1];
     assert!(optimizer_request.tools.is_empty());
+    assert_eq!(optimizer_request.options.generation.max_output_tokens, Some(250));
+    assert!(optimizer_request.user_message.content.iter().any(|block| matches!(
+        block, ContentBlock::Text { text } if text.contains("return fewer than 125 tokens")
+    )));
     assert!(!optimizer_request.options.context.optimization);
     assert_eq!(optimizer_request.limits.provider_rounds, 1);
     assert_eq!(optimizer_request.limits.total_tool_calls, 0);
@@ -139,4 +144,41 @@ async fn non_stop_summary_is_rejected_without_committing_optimization() {
     ));
     assert_eq!(provider.summary_call_count(), 1);
     assert!(!provider.has_optimization_outcome());
+}
+
+#[tokio::test]
+async fn oversized_history_is_summarized_in_bounded_segments() {
+    let mut history = optimization_history();
+    history[1].content = vec![ContentBlock::text("long prior output ".repeat(300))];
+    let provider = OptimizationProvider::new(history.clone());
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider.clone(), "test-model")
+        .build()
+        .unwrap();
+    let mut options = LlmOptions::default();
+    options.context.optimization = true;
+    let result = runtime
+        .request("ollama")
+        .options(options)
+        .user_message("start")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+    let LlmRunOutcome::Completed(response) = result else {
+        panic!("{result:?}");
+    };
+    let outcome = provider.optimization_outcome();
+    assert!(outcome.optimized);
+    assert_eq!(outcome.preserved_history, history);
+    let requests = provider.recorded_requests();
+    assert!(requests.len() > 2);
+    for request in &requests[1..] {
+        assert_eq!(request.options.generation.max_output_tokens, Some(250));
+        assert_eq!(request.options.reasoning.effort, ReasoningEffort::None);
+    }
+    assert_eq!(
+        response.usage.total_tokens_including_children().unwrap(),
+        u64::try_from(provider.summary_call_count()).unwrap() * 7
+    );
 }

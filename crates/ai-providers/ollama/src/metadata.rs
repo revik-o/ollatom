@@ -112,7 +112,65 @@ pub(super) fn create_model_info(
     }
 }
 
+fn model_supports_thinking(model_details: &Value) -> Option<bool> {
+    model_details
+        .get("capabilities")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .any(|value| value.as_str().is_some_and(|name| name.eq_ignore_ascii_case("thinking")))
+        })
+}
+
+pub(crate) fn model_default_thinking(model_details: &Value) -> Option<bool> {
+    match model_details.pointer("/thinking/default") {
+        Some(Value::Bool(enabled)) => return Some(*enabled),
+        Some(Value::String(value)) if value.eq_ignore_ascii_case("true") => return Some(true),
+        Some(Value::String(value)) if value.eq_ignore_ascii_case("false") => return Some(false),
+        Some(Value::String(value)) => {
+            if let Ok(effort) = value.parse::<ReasoningEffort>()
+                && effort != ReasoningEffort::Auto
+            {
+                return Some(effort != ReasoningEffort::None);
+            }
+        }
+        _ => {}
+    }
+
+    model_supports_thinking(model_details)
+}
+
+pub(crate) fn uses_boolean_thinking(model_details: &Value) -> bool {
+    model_supports_thinking(model_details).unwrap_or(false)
+        && !model_details
+            .pointer("/model_info/general.architecture")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case("gptoss"))
+        && !model_details
+            .pointer("/details/family")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case("gptoss"))
+        && !model_details
+            .pointer("/thinking/values")
+            .and_then(Value::as_array)
+            .is_some_and(|values| values.iter().any(Value::is_string))
+}
+
 fn apply_exact_reasoning_efforts(capabilities: &mut ProviderCapabilities, model_details: &Value) {
+    if uses_boolean_thinking(model_details) {
+        for effort in [
+            ReasoningEffort::Low,
+            ReasoningEffort::Medium,
+            ReasoningEffort::High,
+            ReasoningEffort::Max,
+        ] {
+            capabilities
+                .reasoning_efforts
+                .insert(effort, CapabilitySupport::Supported);
+        }
+    }
+    
     let Some(thinking_metadata) = model_details.get("thinking") else {
         return;
     };

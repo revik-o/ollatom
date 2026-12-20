@@ -1,11 +1,11 @@
-use crate::{LlmError, LlmOptions};
+use crate::{GenerationOptions, LlmError, LlmOptions};
 
 const POSITIVE_TOKEN_BUDGET_REQUIREMENT: &str = "token budgets must be greater than zero";
 
 pub(super) fn validate_option_values(options: &LlmOptions) -> Result<(), LlmError> {
     validate_context_options(options)?;
     validate_reasoning_options(options)?;
-    validate_generation_options(options)?;
+    validate_generation_options(&options.generation)?;
     validate_local_runtime_options(options)?;
     validate_transport_options(options)
 }
@@ -35,9 +35,9 @@ fn validate_reasoning_options(options: &LlmOptions) -> Result<(), LlmError> {
     Ok(())
 }
 
-fn validate_generation_options(options: &LlmOptions) -> Result<(), LlmError> {
-    let has_zero_output_limit = options.generation.max_output_tokens == Some(0);
-    let has_zero_candidate_limit = options.generation.max_token_choices == Some(0);
+pub(crate) fn validate_generation_options(options: &GenerationOptions) -> Result<(), LlmError> {
+    let has_zero_output_limit = options.max_output_tokens == Some(0);
+    let has_zero_candidate_limit = options.max_token_choices == Some(0);
 
     if has_zero_output_limit || has_zero_candidate_limit {
         return Err(LlmError::InvalidRequest(
@@ -46,7 +46,6 @@ fn validate_generation_options(options: &LlmOptions) -> Result<(), LlmError> {
     }
 
     let has_invalid_temperature = options
-        .generation
         .temperature
         .is_some_and(|temperature| !temperature.is_finite() || temperature < 0.0);
 
@@ -56,12 +55,9 @@ fn validate_generation_options(options: &LlmOptions) -> Result<(), LlmError> {
         ));
     }
 
-    let has_invalid_diversity_threshold = options
-        .generation
-        .diversity_threshold
-        .is_some_and(|diversity_threshold| {
-            !diversity_threshold.is_finite() || !(0.0..=1.0).contains(&diversity_threshold)
-        });
+    let has_invalid_diversity_threshold = options.diversity_threshold.is_some_and(|diversity_threshold| {
+        !diversity_threshold.is_finite() || !(0.0..=1.0).contains(&diversity_threshold)
+    });
 
     if has_invalid_diversity_threshold {
         return Err(LlmError::InvalidRequest(
@@ -69,8 +65,16 @@ fn validate_generation_options(options: &LlmOptions) -> Result<(), LlmError> {
         ));
     }
 
+    if options
+        .min_probability
+        .is_some_and(|value| !(0.0..=1.0).contains(&value))
+    {
+        return Err(LlmError::InvalidRequest(
+            "min_probability must be between zero and one".into(),
+        ));
+    }
+
     let has_invalid_repeat_penalty = options
-        .generation
         .repeat_penalty
         .is_some_and(|repeat_penalty| !repeat_penalty.is_finite() || repeat_penalty <= 0.0);
 

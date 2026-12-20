@@ -89,6 +89,7 @@ pub(super) struct RoundStreamState {
     pub(super) is_complete: bool,
     pub(super) finish_reason: FinishReason,
     pub(super) observed_input_tokens: u64,
+    pub(super) done_reason: Option<String>,
 }
 
 impl Default for RoundStreamState {
@@ -98,6 +99,7 @@ impl Default for RoundStreamState {
             is_complete: false,
             finish_reason: FinishReason::Stop,
             observed_input_tokens: 0,
+            done_reason: None,
         }
     }
 }
@@ -120,6 +122,7 @@ async fn process_frame(
     if frame.done {
         round_stream_state.is_complete = true;
         round_stream_state.finish_reason = finish_reason_from_native(frame.done_reason.as_deref());
+        round_stream_state.done_reason.clone_from(&frame.done_reason);
         record_completed_frame_usage(frame, aggregate_usage, assistant_round, round_stream_state)?;
     }
 

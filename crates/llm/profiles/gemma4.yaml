@@ -1,0 +1,12 @@
+family: gemma4
+priority: 100
+match_prefixes: ["gemma4"]
+thinking: boolean
+profiles:
+  precise:
+    thinking_on: { temperature: 0.3, top_p: 0.9, top_k: 64, min_p: 0.05, repeat_penalty: 1.05 }
+    thinking_off: { temperature: 0.1, top_p: 0.9, top_k: 40, min_p: 0.05, repeat_penalty: 1.05 }
+  balanced:
+    default: { temperature: 0.6, top_p: 0.95, top_k: 64, min_p: 0.05, repeat_penalty: 1.05 }
+  creative:
+    default: { temperature: 1.0, top_p: 0.95, top_k: 64, min_p: 0.02, repeat_penalty: 1.05 }

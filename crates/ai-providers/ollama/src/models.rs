@@ -88,7 +88,7 @@ pub(super) async fn info(
     ))
 }
 
-fn select_model_entry<'a>(
+pub(super) fn select_model_entry<'a>(
     model_entries: &'a [NativeModelListEntry],
     selected_model: &ModelId,
 ) -> Result<Option<&'a NativeModelListEntry>, LlmError> {

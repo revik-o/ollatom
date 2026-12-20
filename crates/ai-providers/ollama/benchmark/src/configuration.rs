@@ -1,17 +1,27 @@
 use crate::{BenchmarkResult, DEFAULT_MODEL_IDENTIFIER};
-use llm::BasicToolDomains;
+use llm::{BasicToolDomains, LlmOptions};
 use os::{SandboxNetworkPolicy, SandboxedCommandOptions};
 use std::{ffi::OsString, path::PathBuf};
 
 pub const HELP: &str =
     "Usage: ollama-benchmark --workspace DIR --prompt FILE --system-prompt FILE --log FILE [--model ID]
 Options:
+  --num-ctx TOKENS                  Runtime context size (default 16384)
+  --optimize-context                Enable context compaction (default)
+  --no-optimize-context             Disable context compaction
+  --effort EFFORT                   Reasoning effort (default auto)
+  --sampling PROFILE                Sampling style: auto, precise, balanced, creative (default auto)
+  --temperature VALUE               Override sampling temperature
+  --top-p VALUE                     Nucleus sampling threshold
+  --top-k COUNT                     Maximum sampling candidates
+  --min-p VALUE                     Minimum relative token probability
+  --repeat-penalty VALUE            Repetition penalty
   --allow-command PATTERN           Repeat for authorized local commands
   --executable-search-directory DIR Repeat for trusted executable locations
   --read-only-directory DIR         Repeat for explicit read-only toolchain mounts
   --exclude-directory NAME          Repeat for directories omitted from file listings
   --allow-network                   Enable network access for authorized agent commands
-  --read-only-files                 Advertise only filesystem read and list tools
+  --read-only-files                 Advertise only filesystem read, list, and search tools
   --no-tools                        Run a tool-free model evaluation
   --context-file RELATIVE_PATH      Include a bounded workspace file as input
   --verify-program PROGRAM          Run an independent sandboxed verification command
@@ -28,6 +38,7 @@ pub struct StageConfiguration {
     pub system_prompt: PathBuf,
     pub log: PathBuf,
     pub model: String,
+    pub options: LlmOptions,
     pub domains: BasicToolDomains,
     pub read_only_files: bool,
     pub command_patterns: Vec<String>,
@@ -49,6 +60,9 @@ impl StageConfiguration {
         let mut system_prompt = None;
         let mut log = None;
         let mut model = None;
+        let mut options = LlmOptions::default();
+        options.context.optimization = true;
+        options.local.context_size = Some(16_384);
         let mut command_patterns = Vec::new();
         let mut command_options = SandboxedCommandOptions::new();
         let mut excluded_directories = Vec::new();
@@ -64,6 +78,14 @@ impl StageConfiguration {
         while let Some(argument) = arguments.next() {
             let flag = argument.into_string().map_err(|_| "option names must be UTF-8")?;
             match flag.as_str() {
+                "--optimize-context" => {
+                    options.context.optimization = true;
+                    continue;
+                }
+                "--no-optimize-context" => {
+                    options.context.optimization = false;
+                    continue;
+                }
                 "--read-only-files" => {
                     read_only_files = true;
                     continue;
@@ -86,6 +108,14 @@ impl StageConfiguration {
                 "--system-prompt" => system_prompt = Some(PathBuf::from(value)),
                 "--log" => log = Some(PathBuf::from(value)),
                 "--model" => model = Some(utf8_value(value, &flag)?),
+                "--num-ctx" => options.local.context_size = Some(utf8_value(value, &flag)?.parse()?),
+                "--effort" => options.reasoning.effort = utf8_value(value, &flag)?.parse()?,
+                "--sampling" => options.generation.profile = utf8_value(value, &flag)?.parse()?,
+                "--temperature" => options.generation.temperature = Some(utf8_value(value, &flag)?.parse()?),
+                "--top-p" => options.generation.diversity_threshold = Some(utf8_value(value, &flag)?.parse()?),
+                "--top-k" => options.generation.max_token_choices = Some(utf8_value(value, &flag)?.parse()?),
+                "--min-p" => options.generation.min_probability = Some(utf8_value(value, &flag)?.parse()?),
+                "--repeat-penalty" => options.generation.repeat_penalty = Some(utf8_value(value, &flag)?.parse()?),
                 "--allow-command" => {
                     let pattern = utf8_value(value, &flag)?;
                     llm::CommandPattern::new(&pattern)?;
@@ -128,6 +158,7 @@ impl StageConfiguration {
             system_prompt: system_prompt.ok_or("--system-prompt is required")?,
             log: log.ok_or("--log is required")?,
             model: normalize_model(model.as_deref())?,
+            options,
             domains,
             read_only_files,
             command_patterns,

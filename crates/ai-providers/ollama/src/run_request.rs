@@ -91,22 +91,18 @@ pub(super) async fn send_native_chat_request(
 }
 
 pub(super) struct ConversationHistory {
-    pub(super) preserved: Vec<ConversationMessage>,
     pub(super) model_visible: Vec<ConversationMessage>,
 }
 
 impl ConversationHistory {
     pub(super) fn from_request(request: &ProviderRunRequest) -> Self {
-        let mut preserved = request.context.clone();
-        preserved.push(ConversationMessage {
+        let mut model_visible = request.context.clone();
+        model_visible.push(ConversationMessage {
             role: ConversationRole::User,
             content: request.user_message.content.clone(),
         });
 
-        Self {
-            model_visible: preserved.clone(),
-            preserved,
-        }
+        Self { model_visible }
     }
 
     pub(super) fn append_round(
@@ -115,17 +111,13 @@ impl ConversationHistory {
         tool_calls: &[ToolCall],
         tool_outputs: &[ToolOutput],
     ) -> Result<(), LlmError> {
-        let preserved_history_length = self.preserved.len();
         append_tool_round_to_history(
-            &mut self.preserved,
+            &mut self.model_visible,
             assistant_round.text.clone(),
             assistant_round.visible_reasoning.clone(),
             tool_calls.to_vec(),
             tool_outputs.to_vec(),
-        )?;
-        self.model_visible
-            .extend_from_slice(&self.preserved[preserved_history_length..]);
-        Ok(())
+        )
     }
 }
 
@@ -141,26 +133,52 @@ pub(super) async fn optimize_context_if_needed(
         return Ok(false);
     };
 
-    if !request.options.context.optimization
-        || !context_pressure_reached(observed_input_tokens, estimated_additional_tokens, input_token_limit)
-    {
+    if !context_pressure_reached(observed_input_tokens, estimated_additional_tokens, input_token_limit) {
         return Ok(false);
     }
 
-    let optimization_outcome = host
+    optimize_context(
+        request,
+        host,
+        conversation_history,
+        input_token_limit,
+        observed_input_tokens.saturating_add(estimated_additional_tokens),
+    )
+    .await
+}
+
+pub(super) async fn optimize_context(
+    request: &ProviderRunRequest,
+    host: &Arc<dyn ProviderRunHost>,
+    conversation_history: &mut ConversationHistory,
+    input_token_limit: u64,
+    observed_input_tokens: u64,
+) -> Result<bool, LlmError> {
+    if !request.options.context.optimization {
+        return Ok(false);
+    }
+
+    let optimization_outcome = match host
         .optimize_context(ContextOptimizationRequest {
-            history: conversation_history.preserved.clone(),
+            history: conversation_history.model_visible.clone(),
             observed_input_tokens,
             input_token_limit,
         })
-        .await?;
+        .await
+    {
+        Ok(outcome) => outcome,
+        Err(error @ (LlmError::ProviderProtocol(_) | LlmError::Provider(_) | LlmError::InvalidRequest(_))) => {
+            host.emit(llm::RunEvent::Warning(format!(
+                "Ollama context compaction failed: {error}"
+            )))
+            .await?;
+            return Ok(false);
+        }
+        Err(error) => return Err(error),
+    };
 
     if !optimization_outcome.optimized {
         return Ok(false);
-    }
-
-    if !optimization_outcome.preserved_history.is_empty() {
-        conversation_history.preserved = optimization_outcome.preserved_history;
     }
 
     conversation_history.model_visible = optimization_outcome.model_visible_history;

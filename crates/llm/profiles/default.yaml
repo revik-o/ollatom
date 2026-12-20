@@ -1,0 +1,11 @@
+family: default
+priority: 0
+match_prefixes: []
+thinking: auto
+profiles:
+  precise:
+    default: { temperature: 0.2, top_p: 0.9, top_k: 40, min_p: 0.05, repeat_penalty: 1.08 }
+  balanced:
+    default: { temperature: 0.6, top_p: 0.95, top_k: 64, min_p: 0.05, repeat_penalty: 1.05 }
+  creative:
+    default: { temperature: 1.0, top_p: 0.95, top_k: 64, min_p: 0.02, repeat_penalty: 1.05 }

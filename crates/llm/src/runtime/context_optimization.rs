@@ -6,6 +6,7 @@ use crate::{
 };
 use std::sync::Arc;
 
+const SUMMARY_PREFIX: &str = "Structured summary of compacted working history:\n";
 const CONTEXT_OPTIMIZATION_SYSTEM_PROMPT: &str = include_str!("prompts/context_optimization_system_prompt.txt");
 
 pub(super) struct ContextOptimizer {
@@ -65,10 +66,15 @@ impl ContextOptimizer {
             return Ok(unchanged_outcome(preserved_history));
         };
 
-        let recent_history_start_index = crate::context_optimization_selection::recent_history_start_index(
-            &preserved_history,
-            active_goal_index.saturating_add(1),
-        );
+        let recent_history_start_index =
+            if context_optimization_request.observed_input_tokens >= context_optimization_request.input_token_limit {
+                preserved_history.len()
+            } else {
+                crate::context_optimization_selection::recent_history_start_index(
+                    &preserved_history,
+                    active_goal_index.saturating_add(1),
+                )
+            };
         let compacted_history = preserved_history
             .iter()
             .enumerate()
@@ -76,23 +82,30 @@ impl ContextOptimizer {
             .map(|(_, message)| message.clone())
             .collect::<Vec<_>>();
 
-        if compacted_history.is_empty() {
+        if compacted_history.is_empty()
+            || (compacted_history.len() == 1
+                && compacted_history[0].role == ConversationRole::User
+                && matches!(compacted_history[0].content.as_slice(), [ContentBlock::Text { text }] if text.starts_with(SUMMARY_PREFIX)))
+        {
             return Ok(unchanged_outcome(preserved_history));
         }
 
-        let summary_response = self
-            .summarize(&preserved_history[active_goal_index], &compacted_history)
+        let (summary_text, summary_usage) = self
+            .summarize(
+                &preserved_history[active_goal_index],
+                &compacted_history,
+                context_optimization_request.input_token_limit,
+            )
             .await?;
 
-        let summary_text = summary_response
-            .assistant_rounds
-            .first()
-            .map(|assistant_round| assistant_round.text.trim())
-            .unwrap_or_default();
+        let summary_message = ConversationMessage {
+            role: ConversationRole::User,
+            content: vec![ContentBlock::text(format!("{SUMMARY_PREFIX}{summary_text}"))],
+        };
+        let summary_size = serialize_context_fragment(&summary_message, "summary")?.len();
+        let compacted_size = serialize_context_fragment(&compacted_history, "compacted history")?.len();
 
-        let summary_usage = summary_response.usage.clone();
-
-        if summary_text.is_empty() {
+        if summary_text.is_empty() || summary_size >= compacted_size {
             return Ok(ContextOptimizationOutcome {
                 model_visible_history: preserved_history.clone(),
                 preserved_history,
@@ -105,12 +118,7 @@ impl ContextOptimizer {
 
         let mut model_visible_history = Vec::with_capacity(retained_history_length.saturating_add(1));
 
-        model_visible_history.push(ConversationMessage {
-            role: ConversationRole::Assistant,
-            content: vec![ContentBlock::text(format!(
-                "Structured summary of compacted working history:\n{summary_text}"
-            ))],
-        });
+        model_visible_history.push(summary_message);
         model_visible_history.push(preserved_history[active_goal_index].clone());
         model_visible_history.extend_from_slice(&preserved_history[recent_history_start_index..]);
 
@@ -126,16 +134,89 @@ impl ContextOptimizer {
         &self,
         active_goal: &ConversationMessage,
         compacted_history: &[ConversationMessage],
-    ) -> Result<crate::LlmResponse, LlmError> {
+        input_token_limit: u64,
+    ) -> Result<(String, Usage), LlmError> {
         let serialized_active_goal = serialize_context_fragment(active_goal, "active goal")?;
-        let serialized_compacted_history = serialize_context_fragment(compacted_history, "compacted history")?;
+        let serialized_history = serialize_context_fragment(compacted_history, "compacted history")?;
+        let system_prompt = optimization_system_prompt(self.system_prompt.as_deref());
+        let summary_token_limit = u32::try_from((input_token_limit / 8).clamp(1, 1024)).unwrap_or(1024);
+        let summary_output_limit = summary_token_limit.saturating_mul(2);
+
+        let input_byte_budget = usize::try_from(
+            input_token_limit
+                .saturating_sub(u64::from(summary_output_limit))
+                .saturating_mul(2),
+        )
+        .unwrap_or(usize::MAX);
+
+        let history_budget = input_byte_budget
+            .saturating_sub(system_prompt.len())
+            .saturating_sub(serialized_active_goal.len())
+            .saturating_sub(256);
+
+        let mut summary = String::new();
+        let mut usage = Vec::new();
+        let mut remaining = serialized_history.as_str();
+
+        while !remaining.is_empty() {
+            let available = history_budget.saturating_sub(summary.len());
+            let end = remaining.floor_char_boundary(available.min(remaining.len()));
+
+            if end == 0 {
+                return Err(LlmError::InvalidRequest(
+                    "context optimization goal and summary exceed the input budget".into(),
+                ));
+            }
+            
+            let (segment, rest) = remaining.split_at(end);
+            let response = self
+                .summarize_segment(
+                    &system_prompt,
+                    &serialized_active_goal,
+                    segment,
+                    &summary,
+                    summary_token_limit,
+                    summary_output_limit,
+                )
+                .await?;
+                
+            summary = response.assistant_rounds[0].text.trim().to_owned();
+            usage.push(response.usage);
+            remaining = rest;
+
+            if summary.is_empty() {
+                break;
+            }
+        }
+
+        let usage = if usage.len() == 1 {
+            usage.pop().unwrap_or_default()
+        } else {
+            Usage {
+                child_usage: usage,
+                ..Usage::default()
+            }
+        };
+        
+        Ok((summary, usage))
+    }
+
+    async fn summarize_segment(
+        &self,
+        system_prompt: &str,
+        serialized_active_goal: &str,
+        serialized_compacted_history: &str,
+        previous_summary: &str,
+        summary_token_limit: u32,
+        summary_output_limit: u32,
+    ) -> Result<crate::LlmResponse, LlmError> {
         let mut optimization_options = self.options.clone();
         optimization_options.context.optimization = false;
         optimization_options.context.input_token_budget = None;
         optimization_options.context.overflow_policy = Some(ContextOverflowPolicy::Error);
-        optimization_options.generation.max_output_tokens = None;
+        optimization_options.generation.max_output_tokens = Some(summary_output_limit);
         optimization_options.generation.stop_sequences = None;
-        optimization_options.reasoning.effort = ReasoningEffort::Auto;
+        optimization_options.reasoning.effort = ReasoningEffort::None;
         optimization_options.reasoning.budget_tokens = None;
 
         let context_optimization_host = Arc::new(ContextOptimizationProviderHost::new(self.stop_token.clone()));
@@ -144,10 +225,10 @@ impl ContextOptimizer {
             run_id: self.run_id,
             provider: self.provider_id.clone(),
             model: self.model_id.clone(),
-            system_prompt: Some(optimization_system_prompt(self.system_prompt.as_deref())),
+            system_prompt: Some(system_prompt.to_owned()),
             context: Vec::new(),
             user_message: UserMessage::from(format!(
-                "Current goal that must remain exact:\n{serialized_active_goal}\n\nHistory to compact:\n{serialized_compacted_history}"
+                "Current goal that must remain exact:\n{serialized_active_goal}\n\nPrevious summary (if any):\n{previous_summary}\n\nHistory segment to compact and merge with the previous summary (return fewer than {summary_token_limit} tokens):\n{serialized_compacted_history}"
             )),
             options: optimization_options,
             tools: Vec::new(),

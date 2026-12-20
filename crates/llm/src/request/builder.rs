@@ -1,7 +1,7 @@
 use super::RequestData;
 use crate::{
     AllowedPermissions, ApprovalDecision, ApprovalRequest, ConversationMessage, IntoModelId, IntoProviderId, LlmError,
-    LlmOptions, LlmRun, ProviderId, ReasoningEffort, RunLimits, RunPolicy, TrustedFolder, UserMessage,
+    LlmOptions, LlmRun, ProviderId, ReasoningEffort, RunLimits, RunPolicy, SamplingProfile, TrustedFolder, UserMessage,
 };
 use std::{future::Future, marker::PhantomData, path::PathBuf, sync::Arc};
 
@@ -62,6 +62,21 @@ impl<State> RequestBuilder<State> {
             Err(error) => self.set_error(LlmError::UnsupportedEffort(error.to_string())),
         }
 
+        self
+    }
+
+    pub fn sampling(mut self, profile: SamplingProfile) -> Self {
+        self.data.options.generation.profile = profile;
+        self
+    }
+
+    pub fn temperature(mut self, temperature: f32) -> Self {
+        self.data.options.generation.temperature = Some(temperature);
+        self
+    }
+
+    pub fn min_p(mut self, min_probability: f32) -> Self {
+        self.data.options.generation.min_probability = Some(min_probability);
         self
     }
 

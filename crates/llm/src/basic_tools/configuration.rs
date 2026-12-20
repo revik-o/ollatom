@@ -6,7 +6,9 @@ pub struct BasicToolConfiguration {
     pub(super) root_directory: PathBuf,
     pub(super) workspace_directory: Option<filesystem::WorkspaceDirectory>,
     pub(super) maximum_file_size: u64,
+    pub(super) file_mutation_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub(super) command_timeout: Duration,
+    pub(super) maximum_command_output_bytes: usize,
     pub(super) command_options: os::SandboxedCommandOptions,
     pub(super) excluded_directory_names: BTreeSet<String>,
 }
@@ -17,7 +19,9 @@ impl BasicToolConfiguration {
             root_directory: root_directory.into(),
             workspace_directory: None,
             maximum_file_size: 4 * 1024 * 1024,
+            file_mutation_lock: Default::default(),
             command_timeout: Duration::from_mins(15),
+            maximum_command_output_bytes: 8192,
             command_options: os::SandboxedCommandOptions::default(),
             excluded_directory_names: BTreeSet::new(),
         }
@@ -30,6 +34,11 @@ impl BasicToolConfiguration {
 
     pub fn maximum_file_size(mut self, maximum_file_size: u64) -> Self {
         self.maximum_file_size = maximum_file_size;
+        self
+    }
+
+    pub fn maximum_command_output_bytes(mut self, maximum_command_output_bytes: usize) -> Self {
+        self.maximum_command_output_bytes = maximum_command_output_bytes;
         self
     }
 
@@ -68,6 +77,12 @@ impl BasicToolConfiguration {
         if domains.contains(super::BasicToolDomains::FILESYSTEM) && self.maximum_file_size == 0 {
             return Err(crate::LlmError::InvalidRequest(
                 "basic tool maximum file size must be greater than zero".into(),
+            ));
+        }
+
+        if domains.contains(super::BasicToolDomains::COMMAND) && self.maximum_command_output_bytes == 0 {
+            return Err(crate::LlmError::InvalidRequest(
+                "maximum command output bytes must be positive".into(),
             ));
         }
 

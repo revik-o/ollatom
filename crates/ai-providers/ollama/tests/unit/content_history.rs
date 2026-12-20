@@ -105,3 +105,12 @@ fn tool_result(call_identifier: &str) -> ConversationMessage {
         }],
     }
 }
+
+#[tokio::test]
+async fn native_tool_result_uses_tool_name_without_internal_identifier() {
+    let history = vec![assistant_tool_call("call-1"), tool_result("call-1")];
+    let native = native_messages_from_history(None, &history, false).await.unwrap();
+    let serialized = serde_json::to_value(&native[1]).unwrap();
+    assert_eq!(serialized["tool_name"], serde_json::json!("echo"));
+    assert!(serialized.get("tool_call_identifier").is_none());
+}

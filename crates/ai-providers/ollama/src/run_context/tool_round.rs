@@ -48,10 +48,16 @@ pub(crate) async fn continue_after_tool_round(
         .append_round(assistant_round, &tool_calls, &tool_outputs)?;
 
     if round_number < request.limits.provider_rounds {
-        let observed_input_tokens = observed_or_estimated_input_tokens(
-            round_result.observed_input_tokens,
-            &model_run_state.conversation_history.model_visible,
-        )?;
+        let observed_input_tokens = round_result.observed_input_tokens;
+        let estimated_additional_tokens = if observed_input_tokens == 0 {
+            estimate_serialized_tokens(&(
+                request.system_prompt.as_deref(),
+                &model_run_state.conversation_history.model_visible,
+                &request.tools,
+            ))?
+        } else {
+            estimate_serialized_tokens(&(assistant_round, &tool_outputs))?
+        };
 
         optimize_context_if_needed(
             request,
@@ -59,7 +65,7 @@ pub(crate) async fn continue_after_tool_round(
             &mut model_run_state.conversation_history,
             model_run_state.input_token_limit,
             observed_input_tokens,
-            estimate_serialized_tokens(&tool_outputs)?,
+            estimated_additional_tokens,
         )
         .await?;
     }
@@ -85,15 +91,4 @@ pub(crate) async fn emit_provider_round_finished(
         usage: assistant_round.usage.clone(),
     })
     .await
-}
-
-fn observed_or_estimated_input_tokens(
-    observed_input_tokens: u64,
-    model_visible_history: &[llm::ConversationMessage],
-) -> Result<u64, LlmError> {
-    if observed_input_tokens > 0 {
-        Ok(observed_input_tokens)
-    } else {
-        estimate_serialized_tokens(model_visible_history)
-    }
 }

@@ -13,9 +13,11 @@ ollama-benchmark \
   --model gemma4:e2b
 ```
 
+The default context is 16,384 tokens, context compaction is enabled, and reasoning effort and sampling are both auto. Use `--num-ctx` and `--no-optimize-context` for context controls. Select reasoning effort with `--effort` and sampling style with `--sampling auto|precise|balanced|creative`. With auto sampling, the model's native sampling defaults apply. The `--temperature`, `--top-p`, `--top-k`, `--min-p`, and `--repeat-penalty` flags override the selected sampling profile individually. Requested options are recorded in the stage log.
+
 Create the workspace and log directories first. The default tool domain is workspace filesystem operations. Command execution requires an explicit `--allow-command` pattern for each authorized command. Patterns use the runtime's anchored command-matching syntax. Additional executable directories and read-only toolchain directories can be supplied with `--executable-search-directory` and `--read-only-directory`; only supply the directories required by the stage. Commands have network access denied by default. `--allow-network` enables it for authorized agent commands, such as installing benchmark dependencies.
 
-Use `--read-only-files` to advertise only file listing and reading tools within the filesystem domain. Select `--no-tools` for an evaluation-only run. Use repeated `--context-file` options to include bounded workspace files in the prompt. A judge can require an exact final verdict using `--expected-text`.
+Use `--read-only-files` to advertise only file listing, search and reading tools within the filesystem domain. Select `--no-tools` for an evaluation-only run. Use repeated `--context-file` options to include bounded workspace files in the prompt. A judge can require an exact final verdict using `--expected-text`.
 
 An independent verification command can be supplied with `--verify-program` and repeated `--verify-arg`. It runs through the same OS sandbox with network access denied. Repeated `--require-file` arguments verify nonempty regular files. `--clear-path` clears explicitly named workspace outputs before independent verification. No stage-specific language, framework or output path is built into the runner.
 

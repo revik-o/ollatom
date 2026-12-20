@@ -111,9 +111,9 @@ with open(sys.argv[1], encoding="utf-8") as log:
                 if result.get("status") == "succeeded":
                     outputs.extend(result.get("terminal_logs", {}).get("standard_output", "").splitlines())
             if not all(any(line.startswith(prefix) for line in outputs) for prefix in ("rustc ", "cargo ")):
-                sys.exit("Stage 3 did not record both successful Rust toolchain version checks")
+                sys.exit("Stage 1 did not record both successful Rust toolchain version checks")
             sys.exit(0)
-sys.exit("Stage 3 has no completed outcome")
+sys.exit("Stage 1 has no completed outcome")
 PYTHON
 }
 
@@ -207,24 +207,24 @@ main() {
     fi
 
     local stage
-    for stage in 3 4 5 6; do
+    for stage in 1 2 3 4; do
         local stage_options=()
 
-        if [[ "$stage" == 3 ]]; then
+        if [[ "$stage" == 1 ]]; then
             stage_options+=(--read-only-files --allow-command 'rustc --version' --allow-command 'cargo --version')
         else
             stage_options+=(--allow-command 'npm run build' --allow-command 'npm install' --allow-network)
 
-            if [[ "$stage" == 4 ]]; then
+            if [[ "$stage" == 2 ]]; then
                 stage_options+=(--allow-command 'npm create vite@9\.2\.1 \. -- --template react-ts --no-interactive')
             fi
 
             stage_options+=(--verify-program npm --verify-arg run --verify-arg build --clear-path dist
                             --require-file package.json --require-file dist/index.html)
 
-            if ((stage >= 5)); then stage_options+=(--require-file src/components/TodoItem.tsx); fi
+            if ((stage >= 3)); then stage_options+=(--require-file src/components/TodoItem.tsx); fi
 
-            if ((stage >= 6)); then stage_options+=(--require-file src/components/TodoPage.tsx --require-file src/App.tsx); fi
+            if ((stage >= 4)); then stage_options+=(--require-file src/components/TodoPage.tsx --require-file src/App.tsx); fi
         fi
 
         if ! "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
@@ -235,12 +235,12 @@ main() {
             return 1
         fi
 
-        if [[ "$stage" == 3 ]]; then
-            verify_rust_versions "$logs/stage-3.jsonl"
+        if [[ "$stage" == 1 ]]; then
+            verify_rust_versions "$logs/stage-1.jsonl"
         elif [[ -n "$judge_model" ]]; then
             local judge_files=(--context-file package.json --context-file src/App.tsx)
-            if ((stage >= 5)); then judge_files+=(--context-file src/components/TodoItem.tsx); fi
-            if ((stage >= 6)); then judge_files+=(--context-file src/components/TodoPage.tsx); fi
+            if ((stage >= 3)); then judge_files+=(--context-file src/components/TodoItem.tsx); fi
+            if ((stage >= 4)); then judge_files+=(--context-file src/components/TodoPage.tsx); fi
             "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
                 --system-prompt "$script_directory/prompts/judge-system.md" --log "$logs/judge-$stage.jsonl" \
                 --model "$judge_model" --no-tools --expected-text PASS "${judge_files[@]}"

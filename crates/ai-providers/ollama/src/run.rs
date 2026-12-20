@@ -1,5 +1,6 @@
 use super::{
     provider::OllamaProvider,
+    request::{context_pressure_reached, estimate_serialized_tokens},
     run_context::{continue_after_tool_round, emit_provider_round_finished, prepare_model_run},
     run_request::{create_native_chat_request_body, send_native_chat_request},
     streaming::stream_round,
@@ -73,6 +74,7 @@ async fn execute_model_run(
     run_progress: &mut RunProgress,
 ) -> Result<ProviderRunOutcome, LlmError> {
     let mut model_run_state = prepare_model_run(provider, request, host, stop).await?;
+    let mut length_retry_attempted = false;
 
     for round_number in 1..=request.limits.provider_rounds {
         if stop.is_stopped() {
@@ -116,6 +118,75 @@ async fn execute_model_run(
                 .ok_or_else(|| LlmError::ProviderProtocol("Ollama provider round was not started".into()))?;
             emit_provider_round_finished(host, current_round).await?;
             run_progress.finish_current_round()?;
+            
+            if round_result.finish_reason == FinishReason::Length
+                && request.options.context.optimization
+                && !length_retry_attempted
+                && round_number < request.limits.provider_rounds
+                && let Some(limit) = model_run_state.input_token_limit
+            {
+                length_retry_attempted = true;
+
+                let observed_input_tokens = if round_result.observed_input_tokens > 0 {
+                    round_result.observed_input_tokens
+                } else {
+                    estimate_serialized_tokens(&(&model_run_state.native_messages, &model_run_state.native_tools))?
+                };
+
+                let mut optimized = super::run_request::optimize_context(
+                    request,
+                    host,
+                    &mut model_run_state.conversation_history,
+                    limit,
+                    observed_input_tokens,
+                )
+                .await?;
+
+                if !optimized
+                    && observed_input_tokens < limit
+                    && context_pressure_reached(observed_input_tokens, 0, limit)
+                {
+                    optimized = super::run_request::optimize_context(
+                        request,
+                        host,
+                        &mut model_run_state.conversation_history,
+                        limit,
+                        limit,
+                    )
+                    .await?;
+                }
+
+                if optimized {
+                    model_run_state.native_messages = super::content_history::native_messages_from_history(
+                        request.system_prompt.as_deref(),
+                        &model_run_state.conversation_history.model_visible,
+                        model_run_state.model_is_gemma_four,
+                    )
+                    .await?;
+                }
+
+                let recovery_instruction = "The previous generation reached its token limit. Retry the current step with shorter reasoning and smaller changes.";
+                
+                if let Some(system) = model_run_state
+                    .native_messages
+                    .first_mut()
+                    .filter(|message| message.role == "system")
+                {
+                    system.content.push_str("\n\n");
+                    system.content.push_str(recovery_instruction);
+                } else {
+                    let mut system = super::content::NativeMessage::new("system");
+                    system.content = recovery_instruction.into();
+                    model_run_state.native_messages.insert(0, system);
+                }
+
+                host.emit(llm::RunEvent::Warning(
+                    "Ollama reached its generation length limit; retrying with a shorter step".into(),
+                ))
+                .await?;
+                
+                continue;
+            }
             return Ok(completed_response(request, run_progress));
         }
 
@@ -131,6 +202,7 @@ async fn execute_model_run(
             ));
         };
 
+        length_retry_attempted = false;
         continue_after_tool_round(
             request,
             host,

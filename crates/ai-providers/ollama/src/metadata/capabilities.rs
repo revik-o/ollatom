@@ -27,6 +27,7 @@ pub(crate) fn provider_capabilities() -> ProviderCapabilities {
         "temperature",
         "diversity_threshold",
         "max_token_choices",
+        "min_probability",
         "repeat_penalty",
         "stop_sequences",
     ]);

@@ -42,17 +42,26 @@ pub(crate) async fn native_messages_from_history_with_budget(
     }
 
     for conversation_message in history {
-        messages.push(
-            message_from_content_async(
-                conversation_message.role,
-                &conversation_message.content,
-                model_is_gemma_four && conversation_message.role == ConversationRole::Assistant,
-                attachment_budget,
-                &mut historical_tool_names,
-                &mut seen_tool_call_identifiers,
-            )
-            .await?,
-        );
+        let message = message_from_content_async(
+            conversation_message.role,
+            &conversation_message.content,
+            model_is_gemma_four && conversation_message.role == ConversationRole::Assistant,
+            attachment_budget,
+            &mut historical_tool_names,
+            &mut seen_tool_call_identifiers,
+        )
+        .await?;
+        
+        if message.role == "user"
+            && let Some(previous) = messages.last_mut()
+            && previous.role == "user"
+        {
+            previous.content.push_str("\n\n");
+            previous.content.push_str(&message.content);
+            previous.media.extend(message.media);
+        } else {
+            messages.push(message);
+        }
     }
 
     if let Some(call_identifier) = historical_tool_names.keys().next() {

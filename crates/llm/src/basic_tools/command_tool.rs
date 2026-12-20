@@ -107,13 +107,32 @@ impl Tool for CommandExecutionTool {
                 }
                 command_result = &mut command_entity => {
                     let command_outcome = command_result.map_err(|error| ToolFailure::Execution(error.to_string()))?;
-                    Ok(ToolOutput::success(tool_plan.call.id, json!({"tool": super::CommandBasicTool::ExecuteCommand.as_str(), "result": command_outcome})))
+                    let logs = &command_outcome.terminal_logs;
+                    let budget = configuration.maximum_command_output_bytes;
+                    let stderr_budget = logs.standard_error.len().min(budget / 2);
+                    let stdout_budget = logs.standard_output.len().min(budget.saturating_sub(stderr_budget));
+                    let (stdout, stdout_omitted) = bounded_output(&logs.standard_output, stdout_budget);
+                    let (stderr, stderr_omitted) = bounded_output(&logs.standard_error, budget.saturating_sub(stdout_budget));
+
+                    Ok(ToolOutput::success(tool_plan.call.id, json!({
+                        "tool": super::CommandBasicTool::ExecuteCommand.as_str(),
+                        "result": {
+                            "command": command_outcome.command,
+                            "exit_code": command_outcome.exit_code,
+                            "status": command_outcome.status,
+                            "terminal_logs": {
+                                "standard_output": stdout,
+                                "standard_error": stderr,
+                                "standard_output_omitted_bytes": stdout_omitted,
+                                "standard_error_omitted_bytes": stderr_omitted,
+                            }
+                        }
+                    })))
                 }
             }
         })
     }
 }
-
 fn parse_command_arguments(tool_arguments: &Value) -> Result<(String, Vec<String>), ToolFailure> {
     let program = tool_arguments
         .get("program")
@@ -137,4 +156,22 @@ fn parse_command_arguments(tool_arguments: &Value) -> Result<(String, Vec<String
     })?;
 
     Ok((program, arguments))
+}
+
+pub(crate) fn bounded_output(output: &str, budget: usize) -> (String, usize) {
+    if output.len() <= budget {
+        return (output.to_owned(), 0);
+    }
+
+    let head_end = output.floor_char_boundary(budget / 2);
+    let tail_start = output.ceil_char_boundary(output.len().saturating_sub(budget.saturating_sub(head_end)));
+    let omitted_bytes = tail_start.saturating_sub(head_end);
+    (
+        format!(
+            "{}\n[... {omitted_bytes} bytes omitted ...]\n{}",
+            &output[..head_end],
+            &output[tail_start..]
+        ),
+        omitted_bytes,
+    )
 }

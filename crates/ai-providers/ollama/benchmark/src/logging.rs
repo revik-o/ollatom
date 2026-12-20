@@ -68,7 +68,3 @@ async fn write_line(writer: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> io::
     writer.write_all(line).await?;
     writer.flush().await
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/logging.rs"]
-mod tests;

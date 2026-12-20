@@ -17,7 +17,7 @@ pub(super) struct NativeMessage {
     pub(super) tool_calls: Vec<NativeToolCall>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) tool_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub(super) tool_call_identifier: Option<String>,
 }
 

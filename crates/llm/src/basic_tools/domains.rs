@@ -6,16 +6,20 @@ pub enum FilesystemBasicTool {
     ListFiles,
     ReadFile,
     WriteFile,
+    EditFile,
+    SearchFiles,
     CreateDirectory,
     RenamePath,
     DeletePath,
 }
 
 impl FilesystemBasicTool {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::ListFiles,
         Self::ReadFile,
         Self::WriteFile,
+        Self::EditFile,
+        Self::SearchFiles,
         Self::CreateDirectory,
         Self::RenamePath,
         Self::DeletePath,
@@ -26,6 +30,8 @@ impl FilesystemBasicTool {
             Self::ListFiles => "list_files",
             Self::ReadFile => "read_file",
             Self::WriteFile => "write_file",
+            Self::EditFile => "edit_file",
+            Self::SearchFiles => "search_files",
             Self::CreateDirectory => "create_directory",
             Self::RenamePath => "rename_path",
             Self::DeletePath => "delete_path",
@@ -71,10 +77,12 @@ pub enum BasicTool {
 }
 
 impl BasicTool {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Filesystem(FilesystemBasicTool::ListFiles),
         Self::Filesystem(FilesystemBasicTool::ReadFile),
         Self::Filesystem(FilesystemBasicTool::WriteFile),
+        Self::Filesystem(FilesystemBasicTool::EditFile),
+        Self::Filesystem(FilesystemBasicTool::SearchFiles),
         Self::Filesystem(FilesystemBasicTool::CreateDirectory),
         Self::Filesystem(FilesystemBasicTool::RenamePath),
         Self::Filesystem(FilesystemBasicTool::DeletePath),
@@ -167,7 +175,7 @@ impl BitOrAssign for BasicToolDomains {
 
 impl IntoIterator for BasicToolDomains {
     type Item = BasicTool;
-    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<BasicTool>, 8>>;
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<BasicTool>, 10>>;
 
     fn into_iter(self) -> Self::IntoIter {
         BasicTool::ALL

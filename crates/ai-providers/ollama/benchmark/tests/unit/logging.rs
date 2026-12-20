@@ -1,4 +1,7 @@
-use super::*;
+#[path = "../../src/logging.rs"]
+mod logging;
+
+use logging::{StageLogger, resolve_log_path};
 
 #[tokio::test]
 async fn log_path_must_be_outside_workspace() {

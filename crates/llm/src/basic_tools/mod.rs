@@ -1,4 +1,4 @@
-mod command_tool;
+pub(crate) mod command_tool;
 mod configuration;
 mod domains;
 mod filesystem_listing;
