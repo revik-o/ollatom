@@ -1,22 +1,12 @@
-use super::super::content_media::infer_media_type;
+use super::super::content_media::{infer_media_type, normalize_media_type};
+use crate::metadata_values::NativeCapabilities;
 use llm::{ContentBlock, LlmError, ProviderRunRequest, ReasoningEffort};
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 pub(crate) fn validate_model_features(model_details: &Value, request: &ProviderRunRequest) -> Result<(), LlmError> {
-    let capabilities =
-        model_details
-            .get("capabilities")
-            .and_then(Value::as_array)
-            .map_or_else(BTreeSet::new, |values| {
-                values
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_ascii_lowercase)
-                    .collect::<BTreeSet<_>>()
-            });
+    let capabilities = NativeCapabilities::from_model(model_details);
 
-    if model_details.get("capabilities").is_some() && !capabilities.contains("completion") {
+    if capabilities.reported() && !capabilities.contains("completion") {
         return Err(LlmError::UnsupportedOption("chat_completion".into()));
     }
 
@@ -56,10 +46,10 @@ fn request_contains_media(request: &ProviderRunRequest, prefix: &str) -> bool {
         .flat_map(|message| message.content.iter())
         .chain(request.user_message.content.iter())
         .any(|block| match block {
-            ContentBlock::Binary { media_type, .. } => media_type.starts_with(prefix),
+            ContentBlock::Binary { media_type, .. } => normalize_media_type(media_type).starts_with(prefix),
             ContentBlock::File { media_type, path } => media_type.as_deref().map_or_else(
                 || infer_media_type(path, None).is_ok_and(|value| value.starts_with(prefix)),
-                |value| value.starts_with(prefix),
+                |value| normalize_media_type(value).starts_with(prefix),
             ),
             _ => false,
         })

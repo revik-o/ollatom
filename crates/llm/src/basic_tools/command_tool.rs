@@ -19,12 +19,13 @@ impl CommandExecutionTool {
             configuration,
             definition: tool_support::create_tool_definition(
                 super::CommandBasicTool::ExecuteCommand.as_str(),
-                "Run a non-interactive command in the configured working directory.",
+                "Run a non-interactive command in the configured working directory. Pass each argument as a separate array element without repeating program (for example, program: npm, arguments: [run, build]).",
                 json!({
-                    "program": {"type": "string", "minLength": 1},
+                    "program": {"type": "string", "minLength": 1, "description": "Executable name or path only, such as npm."},
                     "arguments": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "description": "Separate array elements for each argument. For npm run build, use [\"run\", \"build\"] with program npm.",
                         "default": []
                     }
                 }),
@@ -99,35 +100,46 @@ impl Tool for CommandExecutionTool {
 
             let mut command_entity = command_entity;
 
-            tokio::select! {
-                biased;
-                () = authorization_grant.stop_token().cancelled() => {
-                    let _ = command_entity.terminate_and_wait().await.map_err(|error| ToolFailure::Execution(error.to_string()))?;
+            match authorization_grant
+                .stop_token()
+                .run_until_cancelled(&mut command_entity)
+                .await
+            {
+                crate::ControlledFutureOutcome::Cancelled => {
+                    let _ = command_entity
+                        .terminate_and_wait()
+                        .await
+                        .map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     Err(ToolFailure::Cancelled("command cancelled".into()))
                 }
-                command_result = &mut command_entity => {
+                crate::ControlledFutureOutcome::TimedOut => unreachable!(),
+                crate::ControlledFutureOutcome::Completed(command_result) => {
                     let command_outcome = command_result.map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     let logs = &command_outcome.terminal_logs;
                     let budget = configuration.maximum_command_output_bytes;
                     let stderr_budget = logs.standard_error.len().min(budget / 2);
                     let stdout_budget = logs.standard_output.len().min(budget.saturating_sub(stderr_budget));
                     let (stdout, stdout_omitted) = bounded_output(&logs.standard_output, stdout_budget);
-                    let (stderr, stderr_omitted) = bounded_output(&logs.standard_error, budget.saturating_sub(stdout_budget));
+                    let (stderr, stderr_omitted) =
+                        bounded_output(&logs.standard_error, budget.saturating_sub(stdout_budget));
 
-                    Ok(ToolOutput::success(tool_plan.call.id, json!({
-                        "tool": super::CommandBasicTool::ExecuteCommand.as_str(),
-                        "result": {
-                            "command": command_outcome.command,
-                            "exit_code": command_outcome.exit_code,
-                            "status": command_outcome.status,
-                            "terminal_logs": {
-                                "standard_output": stdout,
-                                "standard_error": stderr,
-                                "standard_output_omitted_bytes": stdout_omitted,
-                                "standard_error_omitted_bytes": stderr_omitted,
+                    Ok(ToolOutput::success(
+                        tool_plan.call.id,
+                        json!({
+                            "tool": super::CommandBasicTool::ExecuteCommand.as_str(),
+                            "result": {
+                                "command": command_outcome.command,
+                                "exit_code": command_outcome.exit_code,
+                                "status": command_outcome.status,
+                                "terminal_logs": {
+                                    "standard_output": stdout,
+                                    "standard_error": stderr,
+                                    "standard_output_omitted_bytes": stdout_omitted,
+                                    "standard_error_omitted_bytes": stderr_omitted,
+                                }
                             }
-                        }
-                    })))
+                        }),
+                    ))
                 }
             }
         })

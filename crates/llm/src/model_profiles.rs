@@ -164,7 +164,7 @@ impl ModelProfileCatalog {
                         "default model profile {name} must have no match prefixes"
                     )));
                 }
-                
+
                 default = Some(profile);
                 continue;
             }

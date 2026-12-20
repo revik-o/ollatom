@@ -4,7 +4,7 @@ use super::super::{
     host::{HostState, RunHost},
     negotiation, request_validation,
 };
-use crate::{LlmError, LlmRunOutcome, ProviderRunOutcome, RunEvent, events::EventDispatcher};
+use crate::{ControlledFutureOutcome, LlmError, LlmRunOutcome, ProviderRunOutcome, RunEvent, events::EventDispatcher};
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -49,10 +49,10 @@ pub(super) async fn execute_request(
 
     request_validation::validate_tool_limits(&request_data.selected_tools, request_data.limits)?;
 
-    let has_approval_path = runtime.inner.authorizer.is_some()
-        || request_data.interaction_callback.is_some()
-        || request_data.policy.approval().is_some()
-        || (request_data.policy.streams_approvals() && !request_data.policy.denies_untrusted());
+    let has_approval_path = request_data.policy.has_approval_path(
+        runtime.inner.authorizer.is_some(),
+        request_data.interaction_callback.is_some(),
+    );
 
     request_validation::validate_policy(&tool_definitions, has_approval_path)?;
 
@@ -197,36 +197,24 @@ async fn await_provider(
 ) -> Result<ProviderRunOutcome, LlmError> {
     tokio::pin!(provider_future);
 
-    match overall_timeout {
-        Some(timeout) => tokio::select! {
-            biased;
-            () = stop_token.cancelled() => {
-                if run_host.command_execution_active.load(std::sync::atomic::Ordering::Acquire) {
-                    let _ = tokio::time::timeout(Duration::from_secs(10), &mut provider_future).await;
-                }
-                Err(LlmError::Cancelled)
-            },
-            () = tokio::time::sleep(timeout) => {
-                stop_handle.stop();
+    let outcome = stop_token
+        .run_until_cancelled_or_optional_timeout(overall_timeout, &mut provider_future)
+        .await;
+    let error = match outcome {
+        ControlledFutureOutcome::Completed(result) => return result,
+        ControlledFutureOutcome::Cancelled => LlmError::Cancelled,
+        ControlledFutureOutcome::TimedOut => {
+            stop_handle.stop();
+            LlmError::Timeout("LLM run exceeded its overall deadline".into())
+        }
+    };
 
-                if run_host.command_execution_active.load(std::sync::atomic::Ordering::Acquire) {
-                    let _ = tokio::time::timeout(Duration::from_secs(10), &mut provider_future).await;
-                }
-
-                Err(LlmError::Timeout("LLM run exceeded its overall deadline".into()))
-            },
-            provider_result = &mut provider_future => provider_result,
-        },
-        None => tokio::select! {
-            biased;
-            () = stop_token.cancelled() => {
-                if run_host.command_execution_active.load(std::sync::atomic::Ordering::Acquire) {
-                    let _ = tokio::time::timeout(Duration::from_secs(10), &mut provider_future).await;
-                }
-
-                Err(LlmError::Cancelled)
-            },
-            provider_result = &mut provider_future => provider_result,
-        },
+    if run_host
+        .command_execution_active
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        let _ = tokio::time::timeout(Duration::from_secs(10), &mut provider_future).await;
     }
+
+    Err(error)
 }

@@ -190,16 +190,6 @@ fn append_unlisted_running_models(
 }
 
 pub(crate) fn native_model_supports_chat(model: &NativeModelListEntry) -> bool {
-    let raw_model = model.raw_value();
-    let Some(capabilities) = raw_model.get("capabilities") else {
-        return true;
-    };
-    let Some(capabilities) = capabilities.as_array() else {
-        return false;
-    };
-    capabilities.iter().any(|capability| {
-        capability
-            .as_str()
-            .is_some_and(|value| value.eq_ignore_ascii_case("completion"))
-    })
+    let capabilities = crate::metadata_values::NativeCapabilities::from_model(&model.raw_value());
+    !capabilities.reported() || capabilities.contains("completion")
 }

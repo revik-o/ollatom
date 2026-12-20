@@ -92,6 +92,7 @@ pub(super) async fn send_native_chat_request(
 
 pub(super) struct ConversationHistory {
     pub(super) model_visible: Vec<ConversationMessage>,
+    last_failed_optimization_round: Option<u16>,
 }
 
 impl ConversationHistory {
@@ -102,7 +103,10 @@ impl ConversationHistory {
             content: request.user_message.content.clone(),
         });
 
-        Self { model_visible }
+        Self {
+            model_visible,
+            last_failed_optimization_round: None,
+        }
     }
 
     pub(super) fn append_round(
@@ -125,6 +129,7 @@ pub(super) async fn optimize_context_if_needed(
     request: &ProviderRunRequest,
     host: &Arc<dyn ProviderRunHost>,
     conversation_history: &mut ConversationHistory,
+    round_number: u16,
     input_token_limit: Option<u64>,
     observed_input_tokens: u64,
     estimated_additional_tokens: u64,
@@ -141,6 +146,7 @@ pub(super) async fn optimize_context_if_needed(
         request,
         host,
         conversation_history,
+        round_number,
         input_token_limit,
         observed_input_tokens.saturating_add(estimated_additional_tokens),
     )
@@ -151,11 +157,20 @@ pub(super) async fn optimize_context(
     request: &ProviderRunRequest,
     host: &Arc<dyn ProviderRunHost>,
     conversation_history: &mut ConversationHistory,
+    round_number: u16,
     input_token_limit: u64,
     observed_input_tokens: u64,
 ) -> Result<bool, LlmError> {
     if !request.options.context.optimization {
         return Ok(false);
+    }
+
+    if let Some(failed_round) = conversation_history.last_failed_optimization_round {
+        let rounds_since_failure = round_number.saturating_sub(failed_round);
+        let near_limit = observed_input_tokens >= input_token_limit.saturating_sub(input_token_limit / 20);
+        if rounds_since_failure == 0 || (rounds_since_failure < 3 && !near_limit) {
+            return Ok(false);
+        }
     }
 
     let optimization_outcome = match host
@@ -167,7 +182,13 @@ pub(super) async fn optimize_context(
         .await
     {
         Ok(outcome) => outcome,
-        Err(error @ (LlmError::ProviderProtocol(_) | LlmError::Provider(_) | LlmError::InvalidRequest(_))) => {
+        Err(
+            error @ (LlmError::ProviderProtocol(_)
+            | LlmError::Provider(_)
+            | LlmError::InvalidRequest(_)
+            | LlmError::ToolProtocol(_)),
+        ) => {
+            conversation_history.last_failed_optimization_round = Some(round_number);
             host.emit(llm::RunEvent::Warning(format!(
                 "Ollama context compaction failed: {error}"
             )))
@@ -181,6 +202,7 @@ pub(super) async fn optimize_context(
         return Ok(false);
     }
 
+    conversation_history.last_failed_optimization_round = None;
     conversation_history.model_visible = optimization_outcome.model_visible_history;
 
     Ok(true)

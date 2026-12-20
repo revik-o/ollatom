@@ -52,7 +52,8 @@ pub use api::{
     prepare_sandboxed_command_with_options,
 };
 use authorization::{
-    open_authorized_executable, open_authorized_workspace, resolve_trusted_executable, validate_authorization_identity,
+    open_authorized_executable, open_authorized_workspace, open_directory_without_replacement,
+    open_executable_without_replacement, resolve_trusted_executable, validate_authorization_identity,
     validate_pinned_executable_path, validate_pinned_workspace_path,
 };
 use environment::build_sanitized_environment;
@@ -62,10 +63,7 @@ use environment::is_safe_environment_name;
 
 pub use execution::execute_sandboxed_command;
 
-#[cfg(windows)]
-use identity::windows_file_identity;
-
-use identity::{directory_identity, executable_identity};
+use identity::filesystem_identity;
 use monitor::monitor_command;
 use output::{append_output, command_semaphore, join_output_reader, output_drain_deadline, spawn_output_reader};
 
@@ -152,29 +150,8 @@ pub struct CommandInvocation {
     pub arguments: Vec<OsString>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExecutableIdentity {
-    Unix {
-        device_identifier: u64,
-        inode_identifier: u64,
-    },
-    Windows {
-        volume_identifier: Vec<u8>,
-        file_identifier: [u8; 16],
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DirectoryIdentity {
-    Unix {
-        device_identifier: u64,
-        inode_identifier: u64,
-    },
-    Windows {
-        volume_identifier: Vec<u8>,
-        file_identifier: [u8; 16],
-    },
-}
+pub use filesystem::FilesystemIdentity as ExecutableIdentity;
+pub use filesystem::FilesystemIdentity as DirectoryIdentity;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxFilesystemPolicy {

@@ -84,7 +84,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     let mut logger = StageLogger::open(log_path).await?;
 
     logger
-        .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path, "options": configuration.options}))
+        .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path, "options": configuration.options, "max_rounds": configuration.max_rounds}))
         .await?;
 
     let started_at = Instant::now();
@@ -98,7 +98,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .trusted_commands(configuration.command_patterns.clone())
         .deny_untrusted()
         .limits(RunLimits {
-            provider_rounds: 128,
+            provider_rounds: configuration.max_rounds,
             total_tool_calls: 512,
             tool_calls_per_round: 16,
             child_subagents: 0,

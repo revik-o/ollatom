@@ -9,10 +9,7 @@ use crate::{
     },
     run_request::{ConversationHistory, optimize_context_if_needed},
 };
-use llm::{
-    ContextOverflowPolicy, ControlledFutureOutcome, LlmError, LocalOptionPhase, OptionHandlingMode, ProviderRunHost,
-    ProviderRunRequest, RunEvent, StopToken,
-};
+use llm::{ControlledFutureOutcome, LlmError, ProviderRunHost, ProviderRunRequest, RunEvent, StopToken};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -37,9 +34,11 @@ pub(crate) async fn prepare_model_run(
 
     validate_model_features(&model_details, request)?;
 
-    let (mut native_options, native_reasoning) = build_options(request, &model_details)?;
+    let (mut native_options, native_reasoning, warnings) = build_options(request, &model_details)?;
 
-    emit_omitted_option_warnings(request, host).await?;
+    for warning in warnings {
+        host.emit(RunEvent::Warning(warning)).await?;
+    }
 
     let model_is_gemma_four = model_is_gemma_four(&request.model);
     let runtime_context_length = if request.options.context.optimization && request.options.local.context_size.is_none()
@@ -71,6 +70,7 @@ pub(crate) async fn prepare_model_run(
         request,
         host,
         &mut conversation_history,
+        0,
         input_token_limit,
         initial_history_tokens,
         0,
@@ -113,7 +113,7 @@ async fn running_context_length(
     let mut running_model = crate::models::select_model_entry(&running_models, &request.model)
         .ok()
         .flatten();
-        
+
     if running_model.is_none()
         && !request
             .model
@@ -136,57 +136,6 @@ async fn running_context_length(
                 .and_then(crate::metadata_values::parse_unsigned_integer)
         })
         .filter(|size| *size > 0))
-}
-
-async fn emit_omitted_option_warnings(
-    request: &ProviderRunRequest,
-    host: &Arc<dyn ProviderRunHost>,
-) -> Result<(), LlmError> {
-    if request.options.reasoning.budget_tokens.is_some() {
-        if request.options.handling == OptionHandlingMode::Strict {
-            return Err(LlmError::UnsupportedOption("reasoning.budget_tokens".into()));
-        }
-
-        host.emit(RunEvent::Warning(
-            "reasoning token budgets are not supported by Ollama and were omitted".into(),
-        ))
-        .await?;
-    }
-
-    if request.options.context.input_token_budget.is_some() && request.options.handling == OptionHandlingMode::BestEffort
-    {
-        host.emit(RunEvent::Warning(
-            "input token budgets are not supported by Ollama and were omitted".into(),
-        ))
-        .await?;
-    }
-
-    if matches!(
-        request.options.context.overflow_policy,
-        Some(ContextOverflowPolicy::Summarize)
-    ) && !request.options.context.optimization
-        && request.options.handling == OptionHandlingMode::BestEffort
-    {
-        host.emit(RunEvent::Warning(
-            "context summarization is not supported by Ollama and was omitted".into(),
-        ))
-        .await?;
-    }
-
-    if request
-        .options
-        .local
-        .required_phase
-        .is_some_and(|phase| phase != LocalOptionPhase::PerRequest)
-        && request.options.handling == OptionHandlingMode::BestEffort
-    {
-        host.emit(RunEvent::Warning(
-            "required option phase is not supported by Ollama and was omitted".into(),
-        ))
-        .await?;
-    }
-
-    Ok(())
 }
 
 fn build_native_tools(request: &ProviderRunRequest) -> Vec<NativeTool> {

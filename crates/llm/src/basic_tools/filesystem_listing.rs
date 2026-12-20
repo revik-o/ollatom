@@ -21,13 +21,15 @@ async fn list_relative_file_paths(
     stop: crate::StopToken,
 ) -> Result<Vec<String>, ToolFailure> {
     let worker_stop = stop.clone();
-    let mut worker =
+    let worker =
         tokio::task::spawn_blocking(move || collect_relative_file_paths(&configuration, &workspace, &worker_stop));
 
-    tokio::select! {
-        biased;
-        () = stop.cancelled() => Err(ToolFailure::Cancelled("file listing cancelled".into())),
-        result = &mut worker => result.map_err(|error| ToolFailure::Execution(error.to_string()))?,
+    match stop.run_until_cancelled(worker).await {
+        crate::ControlledFutureOutcome::Cancelled => Err(ToolFailure::Cancelled("file listing cancelled".into())),
+        crate::ControlledFutureOutcome::Completed(result) => {
+            result.map_err(|error| ToolFailure::Execution(error.to_string()))?
+        }
+        crate::ControlledFutureOutcome::TimedOut => unreachable!(),
     }
 }
 
@@ -52,7 +54,7 @@ fn collect_relative_file_paths(
                 #[cfg(windows)]
                 let relative_path = relative_path.replace('\\', "/");
                 let encoded_path = serde_json::to_string(&relative_path).map_err(io::Error::other)?;
-                
+
                 serialized_byte_count = serialized_byte_count
                     .saturating_add(encoded_path.len())
                     .saturating_add(1);
@@ -107,7 +109,7 @@ pub(super) async fn search_files(
             truncated = true;
             break;
         }
-        
+
         let file = workspace
             .file(path)
             .map_err(|error| ToolFailure::Execution(error.to_string()))?;
@@ -126,7 +128,7 @@ pub(super) async fn search_files(
         };
 
         remaining_scan_bytes = remaining_scan_bytes.saturating_sub(u64::try_from(content.len()).unwrap_or(u64::MAX));
-        
+
         let Ok(content) = std::str::from_utf8(&content) else {
             skipped_files = skipped_files.saturating_add(1);
             continue;
@@ -135,7 +137,8 @@ pub(super) async fn search_files(
         for (index, line) in content.lines().enumerate() {
             if let Some(position) = line.find(query) {
                 let start = line.ceil_char_boundary(position.saturating_sub(200));
-                let end = line.floor_char_boundary(position.saturating_add(query.len()).saturating_add(200).min(line.len()));
+                let end =
+                    line.floor_char_boundary(position.saturating_add(query.len()).saturating_add(200).min(line.len()));
                 let entry = json!({"path": path, "line": index.saturating_add(1), "text": &line[start..end]});
                 result_bytes = result_bytes.saturating_add(entry.to_string().len());
 

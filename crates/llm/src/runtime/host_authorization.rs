@@ -3,7 +3,6 @@ use crate::{
     ApprovalDecision, ApprovalRequest, AuthorizationGrant, InteractionReply, InteractionRequest, LlmError, RunEvent,
     ToolEvent, ToolPlan,
 };
-use std::future::Future;
 
 impl RunHost {
     pub(super) async fn authorize(
@@ -40,10 +39,9 @@ impl RunHost {
             summary: approval_summary(&tool_plan.call.name, requires_explicit_user_approval),
         };
 
-        let can_request_approval = self.authorizer.is_some()
-            || self.policy.approval().is_some()
-            || self.interaction_callback.is_some()
-            || (self.policy.streams_approvals() && !self.policy.denies_untrusted());
+        let can_request_approval = self
+            .policy
+            .has_approval_path(self.authorizer.is_some(), self.interaction_callback.is_some());
 
         if can_request_approval {
             self.events
@@ -64,36 +62,28 @@ impl RunHost {
         approval_request: ApprovalRequest,
     ) -> Result<ApprovalDecision, LlmError> {
         if let Some(authorizer) = &self.authorizer {
-            return await_unless_stopped(&self.stop, authorizer.authorize(approval_request.clone())).await?;
+            return self
+                .stop
+                .await_unless_stopped(authorizer.authorize(approval_request.clone()))
+                .await?;
         }
 
         if let Some(approval_handler) = self.policy.approval() {
-            return await_unless_stopped(&self.stop, approval_handler(approval_request)).await;
+            return self.stop.await_unless_stopped(approval_handler(approval_request)).await;
         }
 
-        if let Some(interaction_callback) = &self.interaction_callback {
-            let interaction_request = InteractionRequest::Approval {
-                id: crate::InteractionId(0),
-                request: approval_request,
-            };
-            let interaction_reply = await_unless_stopped(&self.stop, interaction_callback(interaction_request)).await?;
-            return approval_decision_from(interaction_reply);
-        }
-
-        if self.policy.denies_untrusted() || !self.policy.streams_approvals() {
+        if !self
+            .policy
+            .has_approval_path(false, self.interaction_callback.is_some())
+        {
             return Ok(ApprovalDecision::Deny);
         }
 
         let interaction_reply = self
-            .interactions
-            .request_interaction(
-                |interaction_id| InteractionRequest::Approval {
-                    id: interaction_id,
-                    request: approval_request,
-                },
-                &self.events,
-                &self.stop,
-            )
+            .request_user_interaction(|interaction_id| InteractionRequest::Approval {
+                id: interaction_id,
+                request: approval_request,
+            })
             .await?;
 
         approval_decision_from(interaction_reply)
@@ -105,20 +95,6 @@ fn approval_summary(tool_name: &str, requires_explicit_user_approval: bool) -> S
         format!("{tool_name} requires explicit approval")
     } else {
         format!("{tool_name} requests capabilities outside the run policy")
-    }
-}
-
-async fn await_unless_stopped<Output, Operation>(
-    stop_token: &crate::StopToken,
-    operation: Operation,
-) -> Result<Output, LlmError>
-where
-    Operation: Future<Output = Output>,
-{
-    tokio::select! {
-        biased;
-        _ = stop_token.cancelled() => Err(LlmError::Cancelled),
-        output = operation => Ok(output),
     }
 }
 

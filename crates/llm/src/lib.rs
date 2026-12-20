@@ -52,8 +52,9 @@ pub use metadata::{
 };
 pub use model_profiles::{ModelProfileCatalog, ModelThinkingMode, SamplingParameters};
 pub use options::{
-    ContextOptions, ContextOverflowPolicy, GenerationOptions, LlmOptions, LocalOptionPhase, LocalRuntimeOptions,
-    OptionHandlingMode, ReasoningEffort, ReasoningOptions, SamplingProfile, TransportOptions,
+    ContextOptions, ContextOverflowPolicy, GENERATION_OPTION_KEYS, GenerationOptions, LOCAL_RUNTIME_OPTION_KEYS,
+    LlmOptions, LocalOptionPhase, LocalRuntimeOptions, OptionHandlingMode, ReasoningEffort, ReasoningOptions,
+    SamplingProfile, TransportOptions,
 };
 pub use outcome::{
     AssistantRound, FailedRun, FinishReason, LlmResponse, LlmRunOutcome, PartialResponse, ToolExecutionRecord, Usage,

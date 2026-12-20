@@ -55,7 +55,7 @@ impl ConfigurationFile {
 
         Ok(ConfigurationCommitHandle {
             operation_identifier,
-            completion_receiver,
+            completion: completion_receiver,
             coordinator: Arc::clone(&self.coordinator),
         })
     }

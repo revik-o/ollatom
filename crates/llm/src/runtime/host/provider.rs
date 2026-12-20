@@ -10,7 +10,7 @@ impl ProviderRunHost for RunHost {
         Box::pin(async move {
             self.ensure_active()?;
 
-            if is_host_owned_event(&event) {
+            if event.is_host_owned() {
                 return Err(LlmError::ProviderProtocol(
                     "provider attempted to emit a host-owned run event".into(),
                 ));
@@ -112,16 +112,7 @@ impl ProviderRunHost for RunHost {
                 request,
             };
 
-            let interaction_reply = if let Some(callback) = &self.interaction_callback {
-                tokio::select! {
-                    _ = self.stop.cancelled() => Err(LlmError::Cancelled),
-                    reply = callback(create_interaction_request(crate::InteractionId(0))) => Ok(reply),
-                }?
-            } else {
-                self.interactions
-                    .request_interaction(create_interaction_request, &self.events, &self.stop)
-                    .await?
-            };
+            let interaction_reply = self.request_user_interaction(create_interaction_request).await?;
 
             let InteractionReply::UserAnswers(question_answers) = interaction_reply else {
                 return Err(LlmError::ProviderProtocol("ask_user received an approval reply".into()));
@@ -160,7 +151,10 @@ impl ProviderRunHost for RunHost {
             let original_message_count = context_optimization_request.history.len();
             let observed_input_tokens = context_optimization_request.observed_input_tokens;
             let input_token_limit = context_optimization_request.input_token_limit;
-            let context_optimization_outcome = self.context_optimizer.optimize(context_optimization_request).await?;
+            let context_optimization_outcome = self
+                .context_optimizer
+                .optimize(context_optimization_request, &self.events)
+                .await?;
 
             if context_optimization_outcome.usage != Usage::default() {
                 self.state
@@ -184,16 +178,4 @@ impl ProviderRunHost for RunHost {
             Ok(context_optimization_outcome)
         })
     }
-}
-
-fn is_host_owned_event(event: &RunEvent) -> bool {
-    let is_host_operation = matches!(
-        event,
-        RunEvent::Tool(_)
-            | RunEvent::InteractionRequested(_)
-            | RunEvent::ProviderRoundStarted { .. }
-            | RunEvent::ContextOptimized { .. }
-    );
-
-    is_host_operation || event.is_terminal()
 }

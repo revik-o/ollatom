@@ -63,6 +63,7 @@ pub(crate) async fn continue_after_tool_round(
             request,
             host,
             &mut model_run_state.conversation_history,
+            round_number,
             model_run_state.input_token_limit,
             observed_input_tokens,
             estimated_additional_tokens,

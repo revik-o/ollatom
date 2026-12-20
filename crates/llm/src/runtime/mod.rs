@@ -13,7 +13,6 @@ mod host_tool_results;
 mod host_tools;
 mod interactions;
 mod negotiation;
-mod option_keys;
 pub(crate) mod option_validation;
 mod provider_content_validation;
 mod request_validation;

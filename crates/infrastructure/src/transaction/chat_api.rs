@@ -7,13 +7,13 @@ use crate::{Chat, ChatId, ChatInitializationParameters, ChatUpdateOptions, Infra
 
 impl InfrastructureTransaction {
     pub async fn get_chat_by_id(&mut self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Option<Chat>> {
-        let result = get_chat_by_id(self.database_transaction_mut()?, chat_id.into()).await;
-        self.record_operation_result(result)
+        execute_operation!(self, transaction, { get_chat_by_id(transaction, chat_id.into()).await })
     }
 
     pub async fn get_chats_list(&mut self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<Chat>> {
-        let result = get_chats_list(self.database_transaction_mut()?, project_id.into()).await;
-        self.record_operation_result(result)
+        execute_operation!(self, transaction, {
+            get_chats_list(transaction, project_id.into()).await
+        })
     }
 
     pub async fn create_chat(
@@ -22,24 +22,25 @@ impl InfrastructureTransaction {
         project_id: impl Into<ProjectId>,
         initialization_parameters: ChatInitializationParameters,
     ) -> InfrastructureResult<Chat> {
-        let operation_result = create_chat(
-            self.database_transaction_mut()?,
-            chat_name.into(),
-            project_id.into(),
-            initialization_parameters,
-        )
-        .await;
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            create_chat(
+                transaction,
+                chat_name.into(),
+                project_id.into(),
+                initialization_parameters,
+            )
+            .await
+        })
     }
 
     pub async fn update_chat(&mut self, update_options: ChatUpdateOptions) -> InfrastructureResult<Option<Chat>> {
-        let operation_result = update_chat(self.database_transaction_mut()?, update_options).await;
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, { update_chat(transaction, update_options).await })
     }
 
     pub async fn delete_chat(&mut self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Option<Chat>> {
-        let operation_result = delete_chat_by_id(self.database_transaction_mut()?, chat_id.into()).await;
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            delete_chat_by_id(transaction, chat_id.into()).await
+        })
     }
 
     pub async fn set_llm_thinking_for_chat(

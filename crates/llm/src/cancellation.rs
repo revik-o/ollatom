@@ -44,12 +44,7 @@ impl StopToken {
     where
         Operation: Future<Output = OutputValue>,
     {
-        tokio::pin!(operation);
-        tokio::select! {
-            biased;
-            () = self.cancelled() => ControlledFutureOutcome::Cancelled,
-            output_value = &mut operation => ControlledFutureOutcome::Completed(output_value),
-        }
+        self.run_until_cancelled_or_optional_timeout(None, operation).await
     }
 
     pub async fn run_until_cancelled_or_timeout<OutputValue, Operation>(
@@ -60,12 +55,42 @@ impl StopToken {
     where
         Operation: Future<Output = OutputValue>,
     {
+        self.run_until_cancelled_or_optional_timeout(Some(timeout_duration), operation)
+            .await
+    }
+
+    pub async fn run_until_cancelled_or_optional_timeout<T, Operation>(
+        &self,
+        timeout: Option<Duration>,
+        operation: Operation,
+    ) -> ControlledFutureOutcome<T>
+    where
+        Operation: Future<Output = T>,
+    {
+        let deadline = async {
+            match timeout {
+                Some(duration) => tokio::time::sleep(duration).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
+
         tokio::pin!(operation);
+
         tokio::select! {
             biased;
             () = self.cancelled() => ControlledFutureOutcome::Cancelled,
-            () = tokio::time::sleep(timeout_duration) => ControlledFutureOutcome::TimedOut,
-            output_value = &mut operation => ControlledFutureOutcome::Completed(output_value),
+            () = deadline => ControlledFutureOutcome::TimedOut,
+            output = &mut operation => ControlledFutureOutcome::Completed(output),
+        }
+    }
+    pub(crate) async fn await_unless_stopped<T>(
+        &self,
+        operation: impl Future<Output = T>,
+    ) -> Result<T, crate::LlmError> {
+        match self.run_until_cancelled(operation).await {
+            ControlledFutureOutcome::Completed(value) => Ok(value),
+            ControlledFutureOutcome::Cancelled => Err(crate::LlmError::Cancelled),
+            ControlledFutureOutcome::TimedOut => unreachable!(),
         }
     }
 }

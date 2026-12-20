@@ -188,6 +188,13 @@ impl RunPolicy {
         self.stream_approvals
     }
 
+    pub(crate) fn has_approval_path(&self, has_authorizer: bool, has_interaction_callback: bool) -> bool {
+        has_authorizer
+            || has_interaction_callback
+            || self.approval().is_some()
+            || (self.streams_approvals() && !self.denies_untrusted())
+    }
+
     pub(crate) fn approval(&self) -> Option<&ApprovalHandler> {
         self.approval.as_ref()
     }

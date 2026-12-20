@@ -5,17 +5,7 @@ use time::OffsetDateTime;
 
 pub type ProjectInitializationParameters = super::ExecutionSettings;
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum ProjectFilesystemIdentity {
-    Unix {
-        device_identifier: u64,
-        inode_identifier: u64,
-    },
-    Windows {
-        volume_identifier: Vec<u8>,
-        file_identifier: [u8; 16],
-    },
-}
+pub use filesystem::FilesystemIdentity as ProjectFilesystemIdentity;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Project {

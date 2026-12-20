@@ -114,3 +114,16 @@ async fn native_tool_result_uses_tool_name_without_internal_identifier() {
     assert_eq!(serialized["tool_name"], serde_json::json!("echo"));
     assert!(serialized.get("tool_call_identifier").is_none());
 }
+
+#[tokio::test]
+async fn attachment_can_use_a_bare_relative_file_name() {
+    use std::io::Write;
+
+    let mut attachment = tempfile::NamedTempFile::new_in(".").unwrap();
+    attachment.write_all(&[1, 2, 3]).unwrap();
+    let file_name = attachment.path().file_name().unwrap().to_str().unwrap();
+    let bytes = crate::content_media::read_attachment(file_name, "image/png", &AttachmentBudget::default())
+        .await
+        .unwrap();
+    assert_eq!(bytes, [1, 2, 3]);
+}

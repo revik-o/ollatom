@@ -51,7 +51,7 @@ pub(crate) async fn native_messages_from_history_with_budget(
             &mut seen_tool_call_identifiers,
         )
         .await?;
-        
+
         if message.role == "user"
             && let Some(previous) = messages.last_mut()
             && previous.role == "user"

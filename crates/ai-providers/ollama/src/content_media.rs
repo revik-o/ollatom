@@ -1,8 +1,7 @@
 use super::content::NativeMessage;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64_STANDARD};
-use filesystem::{FilesystemError, WorkspaceDirectory};
+use filesystem::{FilePointer, FilesystemError};
 use llm::LlmError;
-use std::path::{Path, PathBuf};
 
 const MAXIMUM_ATTACHMENT_SIZE_BYTES: u64 = 32 * 1024 * 1024;
 const MAXIMUM_AGGREGATE_ATTACHMENT_SIZE_BYTES: u64 = 64 * 1024 * 1024;
@@ -88,7 +87,7 @@ pub(super) fn add_media(
     Ok(())
 }
 
-fn normalize_media_type(media_type: &str) -> &str {
+pub(super) fn normalize_media_type(media_type: &str) -> &str {
     media_type.split(';').next().unwrap_or(media_type).trim()
 }
 
@@ -107,26 +106,12 @@ pub(super) async fn read_attachment(
     media_type: &str,
     attachment_budget: &AttachmentBudget,
 ) -> Result<Vec<u8>, LlmError> {
-    attachment_kind(media_type)?;
-    let path_ref = Path::new(path);
-    let parent = path_ref.parent().unwrap_or_else(|| Path::new("."));
-
-    let file_name = path_ref
-        .file_name()
-        .ok_or_else(|| LlmError::InvalidRequest("attachment path must name a regular file".into()))?;
-
-    let workspace = WorkspaceDirectory::open(parent)
-        .await
-        .map_err(|error| LlmError::InvalidRequest(format!("cannot open attachment directory: {error}")))?;
-
-    let attachment = workspace
-        .file(PathBuf::from(file_name))
-        .map_err(|error| LlmError::InvalidRequest(format!("invalid attachment path: {error}")))?;
+    attachment_kind(normalize_media_type(media_type))?;
 
     let maximum_read_size_bytes = attachment_budget.maximum_next_attachment_size_bytes();
 
-    attachment
-        .read_regular_file_bytes_bounded(maximum_read_size_bytes)
+    FilePointer::from_path(path)
+        .read_bytes_bounded(maximum_read_size_bytes)
         .await
         .map_err(|error| match error {
             FilesystemError::FileSizeLimitExceeded { .. } if attachment_budget.aggregate_limit_would_be_exceeded() => {

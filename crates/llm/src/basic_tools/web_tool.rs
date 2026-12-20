@@ -53,10 +53,16 @@ impl Tool for WebSearchTool {
 
             authorization_grant.claim_capabilities(&[RequiredCapability::Network { host: network_host }])?;
 
-            let web_search_response = tokio::select! {
-                biased;
-                () = authorization_grant.stop_token().cancelled() => return Err(ToolFailure::Cancelled("web search cancelled".into())),
-                response = web_search(search_query.to_owned()) => response,
+            let web_search_response = match authorization_grant
+                .stop_token()
+                .run_until_cancelled(web_search(search_query.to_owned()))
+                .await
+            {
+                crate::ControlledFutureOutcome::Cancelled => {
+                    return Err(ToolFailure::Cancelled("web search cancelled".into()));
+                }
+                crate::ControlledFutureOutcome::Completed(response) => response,
+                crate::ControlledFutureOutcome::TimedOut => unreachable!(),
             };
             let filtered_text = web_search_response
                 .extract_plain_text()

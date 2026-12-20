@@ -1,5 +1,8 @@
 use super::host::RunHost;
-use crate::{ApprovalDecision, ApprovalRequest, InvokeSubagentRequest, LlmError, RequiredCapability, SubagentOutcome};
+use crate::{
+    ApprovalDecision, ApprovalRequest, ControlledFutureOutcome, InvokeSubagentRequest, LlmError, RequiredCapability,
+    SubagentOutcome,
+};
 
 impl RunHost {
     pub(super) async fn invoke_configured_subagent(
@@ -78,28 +81,24 @@ impl RunHost {
             remaining_depth,
         );
 
-        let subagent_outcome = tokio::select! {
-            biased;
-            _ = self.stop.cancelled() => {
+        let subagent_outcome = match self
+            .stop
+            .run_until_cancelled_or_optional_timeout(subagent_timeout, subagent_future)
+            .await
+        {
+            ControlledFutureOutcome::Completed(result) => result,
+            ControlledFutureOutcome::Cancelled => {
                 child_stop_guard.stop();
                 Err(LlmError::Cancelled)
-            },
-            _ = wait_for_timeout(subagent_timeout) => {
+            }
+            ControlledFutureOutcome::TimedOut => {
                 child_stop_guard.stop();
                 Err(LlmError::Timeout("subagent timed out".into()))
-            },
-            subagent_result = subagent_future => subagent_result,
+            }
         }?;
 
         self.state.lock().await.child_usage.push(subagent_outcome.usage.clone());
 
         Ok(subagent_outcome)
-    }
-}
-
-async fn wait_for_timeout(timeout: Option<std::time::Duration>) {
-    match timeout {
-        Some(timeout) => tokio::time::sleep(timeout).await,
-        None => std::future::pending::<()>().await,
     }
 }

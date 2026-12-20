@@ -153,3 +153,32 @@ pub struct LlmOptions {
     pub transport: TransportOptions,
     pub handling: OptionHandlingMode,
 }
+
+impl TransportOptions {
+    pub fn validate(&self) -> Result<(), crate::LlmError> {
+        let timeouts = [
+            self.connect_timeout_ms,
+            self.stream_idle_timeout_ms,
+            self.overall_timeout_ms,
+            self.event_delivery_timeout_ms,
+        ];
+        if timeouts.into_iter().flatten().any(|timeout| timeout == 0) {
+            return Err(crate::LlmError::InvalidRequest(
+                "transport timeouts must be greater than zero".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub const GENERATION_OPTION_KEYS: [&str; 7] = [
+    "max_output_tokens",
+    "temperature",
+    "diversity_threshold",
+    "max_token_choices",
+    "min_probability",
+    "repeat_penalty",
+    "stop_sequences",
+];
+pub const LOCAL_RUNTIME_OPTION_KEYS: [&str; 4] =
+    ["context_size", "evaluation_batch_size", "threads", "keep_alive_seconds"];

@@ -12,7 +12,7 @@ fn generation(profile: SamplingProfile) -> GenerationOptions {
 }
 
 #[test]
-fn built_in_catalog_resolves_auto_gemma4_qwen3_and_default_recipes() {
+fn built_in_catalog_resolves_auto_gemma4_and_default_recipes() {
     let catalog = ModelProfileCatalog::built_in().unwrap();
     assert!(std::ptr::eq(catalog, ModelProfileCatalog::built_in().unwrap()));
 
@@ -31,10 +31,10 @@ fn built_in_catalog_resolves_auto_gemma4_qwen3_and_default_recipes() {
         thinking,
         SamplingParameters {
             temperature: Some(0.3),
-            diversity_threshold: Some(0.9),
+            diversity_threshold: Some(0.5),
             max_token_choices: Some(64),
-            min_probability: Some(0.05),
-            repeat_penalty: Some(1.05),
+            min_probability: Some(0.1),
+            repeat_penalty: Some(1.08),
         }
     );
     assert_eq!(
@@ -42,48 +42,31 @@ fn built_in_catalog_resolves_auto_gemma4_qwen3_and_default_recipes() {
         SamplingParameters {
             temperature: Some(0.1),
             max_token_choices: Some(40),
+            min_probability: Some(0.15),
             ..thinking.clone()
         }
     );
     assert_eq!(catalog.thinking_mode(&gemma4), ModelThinkingMode::Boolean);
 
-    let qwen3 = model("Qwen3:4b");
-    assert_eq!(
-        catalog.resolve(&qwen3, true, &precise),
-        SamplingParameters {
-            temperature: Some(0.6),
-            diversity_threshold: Some(0.95),
-            max_token_choices: Some(20),
-            min_probability: Some(0.0),
-            repeat_penalty: None,
+    for model_name in ["Qwen3:4b", "unknown-model"] {
+        for thinking in [true, false] {
+            assert_eq!(
+                catalog.resolve(&model(model_name), thinking, &precise),
+                SamplingParameters {
+                    temperature: Some(0.2),
+                    diversity_threshold: Some(0.3),
+                    max_token_choices: Some(40),
+                    min_probability: Some(0.1),
+                    repeat_penalty: Some(1.08),
+                }
+            );
         }
-    );
-    assert_eq!(
-        catalog.resolve(&qwen3, false, &precise),
-        SamplingParameters {
-            temperature: Some(0.3),
-            diversity_threshold: Some(0.8),
-            max_token_choices: Some(20),
-            min_probability: Some(0.05),
-            repeat_penalty: None,
-        }
-    );
-
-    assert_eq!(
-        catalog.resolve(&model("unknown-model"), false, &precise),
-        SamplingParameters {
-            temperature: Some(0.2),
-            diversity_threshold: Some(0.9),
-            max_token_choices: Some(40),
-            min_probability: Some(0.05),
-            repeat_penalty: Some(1.08),
-        }
-    );
+    }
     assert_eq!(
         catalog
             .resolve(&gemma4, false, &generation(SamplingProfile::Balanced))
             .temperature,
-        Some(0.6)
+        Some(0.7)
     );
     assert_eq!(
         catalog
@@ -94,29 +77,29 @@ fn built_in_catalog_resolves_auto_gemma4_qwen3_and_default_recipes() {
 }
 
 #[test]
-fn catalog_recognizes_namespaced_reasoning_model_families() {
+fn catalog_recognizes_namespaced_model_families_and_falls_back_for_unknown_models() {
     let catalog = ModelProfileCatalog::built_in().unwrap();
-    let deepseek_r1 = model("deepseek-ai/DeepSeek-R1");
-    let gpt_oss = model("openai/gpt-oss-20b");
+    let gemma4 = model("google/Gemma4:e2b");
+    assert_eq!(catalog.thinking_mode(&gemma4), ModelThinkingMode::Boolean);
+    assert_eq!(
+        catalog.resolve(&gemma4, true, &generation(SamplingProfile::Precise)),
+        catalog.resolve(&model("gemma4:e2b"), true, &generation(SamplingProfile::Precise))
+    );
 
-    assert_eq!(catalog.thinking_mode(&deepseek_r1), ModelThinkingMode::Boolean);
-    assert_eq!(catalog.thinking_mode(&gpt_oss), ModelThinkingMode::Granular);
-    assert_eq!(
-        catalog.resolve(&deepseek_r1, true, &generation(SamplingProfile::Balanced)),
-        SamplingParameters {
-            temperature: Some(0.6),
-            diversity_threshold: Some(0.95),
-            ..Default::default()
-        }
-    );
-    assert_eq!(
-        catalog.resolve(&gpt_oss, true, &generation(SamplingProfile::Precise)),
-        SamplingParameters {
-            temperature: Some(1.0),
-            diversity_threshold: Some(1.0),
-            ..Default::default()
-        }
-    );
+    for model_name in ["deepseek-ai/DeepSeek-R1", "openai/gpt-oss-20b"] {
+        let unknown = model(model_name);
+        assert_eq!(catalog.thinking_mode(&unknown), ModelThinkingMode::Auto);
+        assert_eq!(
+            catalog.resolve(&unknown, true, &generation(SamplingProfile::Balanced)),
+            SamplingParameters {
+                temperature: Some(0.7),
+                diversity_threshold: Some(0.7),
+                max_token_choices: Some(64),
+                min_probability: Some(0.1),
+                repeat_penalty: Some(1.05),
+            }
+        );
+    }
 }
 
 #[test]
@@ -130,10 +113,10 @@ fn explicit_sampling_overrides_are_field_specific_and_auto_preserves_them() {
         catalog.resolve(&model, true, &options),
         SamplingParameters {
             temperature: Some(0.35),
-            diversity_threshold: Some(0.9),
+            diversity_threshold: Some(0.5),
             max_token_choices: Some(64),
             min_probability: Some(0.07),
-            repeat_penalty: Some(1.05),
+            repeat_penalty: Some(1.08),
         }
     );
     options.profile = SamplingProfile::Auto;

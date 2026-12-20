@@ -104,3 +104,9 @@ pub(super) fn output_drain_deadline() -> Result<tokio::time::Instant, CommandErr
         .checked_add(OUTPUT_DRAIN_TIMEOUT)
         .ok_or_else(|| CommandError::Output("output drain deadline overflowed".into()))
 }
+
+pub(super) fn snapshot_logs(terminal_logs: &Arc<Mutex<TerminalOutputBuffer>>) -> TerminalLogs {
+    terminal_logs
+        .lock()
+        .map_or_else(|poisoned| poisoned.into_inner().snapshot(), |output| output.snapshot())
+}

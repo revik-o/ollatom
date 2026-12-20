@@ -36,9 +36,21 @@ async fn optimization_compacts_history_without_losing_the_active_goal_or_recent_
         panic!("expected completion");
     };
     let mut context_optimized_event = None;
+    let mut optimization_started = false;
 
     while let Some(sequenced_event) = events.next().await {
+        if matches!(
+            sequenced_event.event(),
+            Some(RunEvent::ContextOptimizationStarted {
+                original_message_count: 11,
+                observed_input_tokens: 900,
+                input_token_limit: 1_000,
+            })
+        ) {
+            optimization_started = true;
+        }
         if matches!(sequenced_event.event(), Some(RunEvent::ContextOptimized { .. })) {
+            assert!(optimization_started);
             context_optimized_event = sequenced_event.into_event();
         }
     }
@@ -102,7 +114,10 @@ async fn disabled_optimization_returns_lossless_history_without_a_child_request(
     let mut optimization_event_was_emitted = false;
 
     while let Some(sequenced_event) = events.next().await {
-        optimization_event_was_emitted |= matches!(sequenced_event.event(), Some(RunEvent::ContextOptimized { .. }));
+        optimization_event_was_emitted |= matches!(
+            sequenced_event.event(),
+            Some(RunEvent::ContextOptimized { .. } | RunEvent::ContextOptimizationStarted { .. })
+        );
     }
 
     let outcome = provider.optimization_outcome();
@@ -138,9 +153,9 @@ async fn non_stop_summary_is_rejected_without_committing_optimization() {
     assert!(matches!(
         result,
         Ok(LlmRunOutcome::Failed(FailedRun {
-            error: LlmError::ProviderProtocol(_),
+            error: LlmError::ProviderProtocol(message),
             ..
-        }))
+        })) if message.contains("finish_reason: Length") && message.contains("tool_calls: 0") && message.contains("tool_executions: 0")
     ));
     assert_eq!(provider.summary_call_count(), 1);
     assert!(!provider.has_optimization_outcome());

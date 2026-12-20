@@ -1,5 +1,4 @@
 use crate::database::{create_database_connection_pool, database_operation_error};
-use crate::mapping::map_project_row;
 use crate::{
     DatabaseConfiguration, DatabaseSchemaVersion, InfrastructureResult, InfrastructureTransaction, Project, ProjectId,
 };
@@ -86,111 +85,76 @@ impl Infrastructure {
     }
 
     pub async fn get_project_by_id(&self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Option<Project>> {
-        self.get_project_by_lookup(ProjectLookup::Identifier(project_id.into()))
+        self.execute_read_transaction(async move |transaction| transaction.get_project_by_id(project_id).await)
             .await
     }
 
     pub async fn get_project_by_name(&self, project_name: &str) -> InfrastructureResult<Option<Project>> {
-        self.get_project_by_lookup(ProjectLookup::Name(project_name)).await
+        self.execute_read_transaction(async move |transaction| transaction.get_project_by_name(project_name).await)
+            .await
     }
 
     pub async fn get_project_by_path(&self, project_path: impl AsRef<Path>) -> InfrastructureResult<Option<Project>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let project = transaction.get_project_by_path(project_path).await?;
-        transaction.commit().await?;
-        Ok(project)
+        self.execute_read_transaction(async move |transaction| transaction.get_project_by_path(project_path).await)
+            .await
     }
 
     pub async fn get_projects_list(&self) -> InfrastructureResult<Vec<Project>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_projects_list().await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_projects_list().await)
+            .await
     }
 
     pub async fn get_chat_by_id(&self, chat_id: impl Into<crate::ChatId>) -> InfrastructureResult<Option<crate::Chat>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_chat_by_id(chat_id).await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_chat_by_id(chat_id).await)
+            .await
     }
 
     pub async fn get_chats_list(&self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<crate::Chat>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_chats_list(project_id).await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_chats_list(project_id).await)
+            .await
     }
 
     pub async fn get_message_by_id(
         &self,
         message_id: impl Into<crate::MessageId>,
     ) -> InfrastructureResult<Option<crate::Message>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_message_by_id(message_id).await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_message_by_id(message_id).await)
+            .await
     }
 
     pub async fn get_chat_history(
         &self,
         chat_id: impl Into<crate::ChatId>,
     ) -> InfrastructureResult<Vec<crate::Message>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_chat_history(chat_id).await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_chat_history(chat_id).await)
+            .await
     }
 
     pub async fn get_llm_action_by_id(
         &self,
         action_id: impl Into<crate::LlmActionId>,
     ) -> InfrastructureResult<Option<crate::LlmAction>> {
-        let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_llm_action_by_id(action_id).await?;
-        transaction.commit().await?;
-        Ok(result)
+        self.execute_read_transaction(async move |transaction| transaction.get_llm_action_by_id(action_id).await)
+            .await
     }
 
     pub async fn get_llm_actions_for_message(
         &self,
         message_id: impl Into<crate::MessageId>,
     ) -> InfrastructureResult<Vec<crate::LlmAction>> {
+        self.execute_read_transaction(async move |transaction| transaction.get_llm_actions_for_message(message_id).await)
+            .await
+    }
+
+    async fn execute_read_transaction<T>(
+        &self,
+        operation: impl for<'transaction> std::ops::AsyncFnOnce(
+            &'transaction mut InfrastructureTransaction,
+        ) -> InfrastructureResult<T>,
+    ) -> InfrastructureResult<T> {
         let mut transaction = self.begin_read_transaction().await?;
-        let result = transaction.get_llm_actions_for_message(message_id).await?;
+        let result = operation(&mut transaction).await?;
         transaction.commit().await?;
         Ok(result)
     }
-
-    async fn get_project_by_lookup(&self, project_lookup: ProjectLookup<'_>) -> InfrastructureResult<Option<Project>> {
-        let database_row = match project_lookup {
-            ProjectLookup::Identifier(project_identifier) => {
-                sqlx::query(concat!(
-                    "SELECT ",
-                    crate::transaction::project_columns!(),
-                    " FROM projects WHERE id = ?"
-                ))
-                .bind(project_identifier)
-                .fetch_optional(&self.connection_pool)
-                .await
-            }
-            ProjectLookup::Name(project_name) => {
-                sqlx::query(concat!(
-                    "SELECT ",
-                    crate::transaction::project_columns!(),
-                    " FROM projects WHERE name = ?"
-                ))
-                .bind(project_name)
-                .fetch_optional(&self.connection_pool)
-                .await
-            }
-        }
-        .map_err(|source| database_operation_error("failed to get project", source))?;
-        database_row.as_ref().map(map_project_row).transpose()
-    }
-}
-
-enum ProjectLookup<'a> {
-    Identifier(ProjectId),
-    Name(&'a str),
 }

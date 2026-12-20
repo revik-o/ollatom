@@ -1,10 +1,7 @@
-use super::{
-    ProviderRegistration,
-    option_keys::{GENERATION_OPTION_KEYS, LOCAL_RUNTIME_OPTION_KEYS},
-    option_validation::validate_option_values,
-};
+use super::{ProviderRegistration, option_validation::validate_option_values};
 use crate::{
-    CapabilitySupport, LlmError, LlmOptions, ModelCapability, OptionHandlingMode, ProviderCapabilities, ReasoningEffort,
+    CapabilitySupport, GenerationOptions, LlmError, LlmOptions, LocalOptionPhase, LocalRuntimeOptions, ModelCapability,
+    OptionHandlingMode, ProviderCapabilities, ReasoningEffort,
 };
 
 pub(super) use super::provider_content_validation::{validate_context, validate_user_message};
@@ -85,17 +82,36 @@ fn negotiate_generation_options(
     provider_capabilities: &ProviderCapabilities,
     warning_messages: &mut Vec<String>,
 ) -> Result<(), LlmError> {
-    for option_key in GENERATION_OPTION_KEYS {
-        let option_is_configured = option_key.is_present(&options.generation);
-        let option_is_unsupported = option_key.provider_support(provider_capabilities) == CapabilitySupport::Unsupported;
+    let GenerationOptions {
+        profile: _,
+        max_output_tokens,
+        temperature,
+        diversity_threshold,
+        max_token_choices,
+        min_probability,
+        repeat_penalty,
+        stop_sequences,
+    } = &mut options.generation;
 
-        if option_is_configured && option_is_unsupported {
-            handle_unsupported_option(options.handling, option_key.capability_name(), warning_messages)?;
-
-            option_key.clear_configured_value(&mut options.generation);
-        }
+    macro_rules! negotiate {
+        ($field:ident) => {
+            negotiate_option(
+                $field,
+                stringify!($field),
+                options.handling,
+                &provider_capabilities.generation_options,
+                false,
+                warning_messages,
+            )?
+        };
     }
-
+    negotiate!(max_output_tokens);
+    negotiate!(temperature);
+    negotiate!(diversity_threshold);
+    negotiate!(max_token_choices);
+    negotiate!(min_probability);
+    negotiate!(repeat_penalty);
+    negotiate!(stop_sequences);
     Ok(())
 }
 
@@ -104,27 +120,52 @@ fn negotiate_local_runtime_options(
     provider_capabilities: &ProviderCapabilities,
     warning_messages: &mut Vec<String>,
 ) -> Result<(), LlmError> {
-    for option_key in LOCAL_RUNTIME_OPTION_KEYS {
-        if !option_key.is_present(&options.local) {
-            continue;
-        }
+    let LocalRuntimeOptions {
+        context_size,
+        evaluation_batch_size,
+        threads,
+        keep_alive_seconds,
+        required_phase,
+    } = &mut options.local;
 
-        let option_is_unsupported = option_key.provider_support(provider_capabilities) == CapabilitySupport::Unsupported;
+    let requested_phase_is_unsupported = required_phase.is_some_and(|phase| phase != LocalOptionPhase::PerRequest);
 
-        let requested_phase_is_unsupported = options
-            .local
-            .required_phase
-            .is_some_and(|phase| phase != crate::LocalOptionPhase::PerRequest);
-        let requires_different_lifecycle_phase = option_key
-            .lifecycle_phase(provider_capabilities)
-            .is_some_and(|phase| phase != crate::LocalOptionPhase::PerRequest);
-
-        if option_is_unsupported || requires_different_lifecycle_phase || requested_phase_is_unsupported {
-            handle_unsupported_option(options.handling, option_key.capability_name(), warning_messages)?;
-            option_key.clear_configured_value(&mut options.local);
-        }
+    macro_rules! negotiate {
+        ($field:ident) => {
+            negotiate_option(
+                $field,
+                stringify!($field),
+                options.handling,
+                &provider_capabilities.local_runtime_options,
+                requested_phase_is_unsupported
+                    || provider_capabilities
+                        .local_option_phases
+                        .get(stringify!($field))
+                        .is_some_and(|phase| *phase != LocalOptionPhase::PerRequest),
+                warning_messages,
+            )?
+        };
     }
 
+    negotiate!(context_size);
+    negotiate!(evaluation_batch_size);
+    negotiate!(threads);
+    negotiate!(keep_alive_seconds);
+    Ok(())
+}
+
+fn negotiate_option<T>(
+    option: &mut Option<T>,
+    name: &str,
+    handling: OptionHandlingMode,
+    supported: &std::collections::BTreeMap<String, CapabilitySupport>,
+    phase_is_unsupported: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(), LlmError> {
+    if option.is_some() && (supported.get(name) == Some(&CapabilitySupport::Unsupported) || phase_is_unsupported) {
+        handle_unsupported_option(handling, name, warnings)?;
+        *option = None;
+    }
     Ok(())
 }
 

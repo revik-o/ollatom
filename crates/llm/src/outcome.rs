@@ -25,20 +25,47 @@ pub struct Usage {
 }
 
 impl Usage {
+    pub fn own_total_tokens(&self) -> Result<u64, UsageOverflow> {
+        match self.total_tokens {
+            Some(total) => Ok(total),
+            None => self
+                .input_tokens
+                .unwrap_or(0)
+                .checked_add(self.output_tokens.unwrap_or(0))
+                .and_then(|total| total.checked_add(self.reasoning_tokens.unwrap_or(0)))
+                .ok_or(UsageOverflow),
+        }
+    }
+
+    pub fn accumulate_reported_tokens(&mut self, round: &Usage) -> Result<(), UsageOverflow> {
+        fn sum(left: Option<u64>, right: Option<u64>) -> Result<Option<u64>, UsageOverflow> {
+            match right {
+                Some(value) => left.unwrap_or(0).checked_add(value).map(Some).ok_or(UsageOverflow),
+                None => Ok(left),
+            }
+        }
+        let mut accumulated = Self {
+            source: UsageSource::ApiReported,
+            input_tokens: sum(self.input_tokens, round.input_tokens)?,
+            output_tokens: sum(self.output_tokens, round.output_tokens)?,
+            reasoning_tokens: sum(self.reasoning_tokens, round.reasoning_tokens)?,
+            ..Self::default()
+        };
+        accumulated.total_tokens = Some(accumulated.own_total_tokens()?);
+        self.source = accumulated.source;
+        self.input_tokens = accumulated.input_tokens;
+        self.output_tokens = accumulated.output_tokens;
+        self.reasoning_tokens = accumulated.reasoning_tokens;
+        self.total_tokens = accumulated.total_tokens;
+        Ok(())
+    }
+
     pub fn total_tokens_including_children(&self) -> Result<u64, UsageOverflow> {
         let mut total = 0_u64;
         let mut pending_usage = vec![self];
 
         while let Some(usage) = pending_usage.pop() {
-            let own_token_count = match usage.total_tokens {
-                Some(total_token_count) => total_token_count,
-                None => usage
-                    .input_tokens
-                    .unwrap_or(0)
-                    .checked_add(usage.output_tokens.unwrap_or(0))
-                    .and_then(|token_count| token_count.checked_add(usage.reasoning_tokens.unwrap_or(0)))
-                    .ok_or(UsageOverflow)?,
-            };
+            let own_token_count = usage.own_total_tokens()?;
 
             total = total.checked_add(own_token_count).ok_or(UsageOverflow)?;
             pending_usage.extend(&usage.child_usage);

@@ -31,11 +31,7 @@ impl CommandHandle {
     }
 
     pub fn terminal_logs(&self) -> TerminalLogs {
-        let output = self.terminal_logs.lock().map_or_else(
-            |poisoned| poisoned.into_inner().clone(),
-            |terminal_logs| terminal_logs.clone(),
-        );
-        output.snapshot()
+        super::output::snapshot_logs(&self.terminal_logs)
     }
 
     pub async fn terminate_and_wait(self) -> Result<CommandOutcome, CommandError> {

@@ -42,6 +42,7 @@ pub(super) struct HostState {
     pub(super) completed_calls: BTreeMap<String, CompletedToolCall>,
     pub(super) child_usage: Vec<crate::Usage>,
     pub(super) tool_records: Vec<crate::ToolExecutionRecord>,
+    pub(super) file_mutations: super::host_tools::FileMutationHistory,
 }
 
 pub(super) struct CompletedToolCall {
@@ -52,6 +53,21 @@ pub(super) struct CompletedToolCall {
 }
 
 impl RunHost {
+    pub(super) async fn request_user_interaction(
+        &self,
+        create_request: impl FnOnce(crate::InteractionId) -> crate::InteractionRequest,
+    ) -> Result<crate::InteractionReply, LlmError> {
+        if let Some(callback) = &self.interaction_callback {
+            self.stop
+                .await_unless_stopped(callback(create_request(crate::InteractionId(0))))
+                .await
+        } else {
+            self.interactions
+                .request_interaction(create_request, &self.events, &self.stop)
+                .await
+        }
+    }
+
     pub(super) fn finalize(&self) {
         self.finalized.store(true, Ordering::Release);
     }

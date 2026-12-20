@@ -166,10 +166,16 @@ pub fn prepare_sandboxed_command_with_options(
     let environment = build_sanitized_environment(requested_environment, &trusted_search_directories);
 
     Ok(SandboxedCommandAuthorization {
-        executable_identity: executable_identity(&executable_path, &executable_metadata)?,
+        executable_identity: filesystem_identity(
+            &executable_path,
+            &open_executable_without_replacement(&executable_path)?,
+        )?,
         executable_path,
         arguments: command_invocation.arguments,
-        working_directory_identity: directory_identity(&workspace_directory, &workspace_metadata)?,
+        working_directory_identity: filesystem_identity(
+            &workspace_directory,
+            &open_directory_without_replacement(&workspace_directory)?,
+        )?,
         environment,
         filesystem_policy: SandboxFilesystemPolicy {
             workspace_directory,

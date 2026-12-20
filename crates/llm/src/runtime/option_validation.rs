@@ -106,23 +106,5 @@ fn validate_local_runtime_options(options: &LlmOptions) -> Result<(), LlmError> 
 }
 
 pub(crate) fn validate_transport_options(options: &LlmOptions) -> Result<(), LlmError> {
-    let transport_timeouts = [
-        options.transport.connect_timeout_ms,
-        options.transport.stream_idle_timeout_ms,
-        options.transport.overall_timeout_ms,
-        options.transport.event_delivery_timeout_ms,
-    ];
-
-    let has_zero_transport_timeout = transport_timeouts
-        .into_iter()
-        .flatten()
-        .any(|timeout_milliseconds| timeout_milliseconds == 0);
-
-    if has_zero_transport_timeout {
-        return Err(LlmError::InvalidRequest(
-            "transport timeouts must be greater than zero".into(),
-        ));
-    }
-
-    Ok(())
+    options.transport.validate()
 }

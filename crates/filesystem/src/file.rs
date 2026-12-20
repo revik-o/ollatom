@@ -120,20 +120,19 @@ pub async fn create_file(
     Ok(FilePointer { path: file_path })
 }
 
-fn create_entry_path(entry_name: &str, parent_directory_path: &Path) -> Result<PathBuf, FilesystemError> {
-    let entry_name_path = Path::new(entry_name);
-    let mut path_components = entry_name_path.components();
-    let first_path_component = path_components.next();
-    let has_exactly_one_normal_component =
-        matches!(first_path_component, Some(Component::Normal(_))) && path_components.next().is_none();
+pub fn is_valid_entry_name(entry_name: &str) -> bool {
+    let mut components = Path::new(entry_name).components();
+    matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
+}
 
-    if entry_name.is_empty() || !has_exactly_one_normal_component {
+fn create_entry_path(entry_name: &str, parent_directory_path: &Path) -> Result<PathBuf, FilesystemError> {
+    if !is_valid_entry_name(entry_name) {
         return Err(FilesystemError::InvalidFilesystemEntryName {
             entry_name: entry_name.to_owned(),
         });
     }
 
-    Ok(parent_directory_path.join(entry_name_path))
+    Ok(parent_directory_path.join(entry_name))
 }
 
 async fn write_file_atomically(
@@ -143,13 +142,12 @@ async fn write_file_atomically(
     let file_path = file_path.as_ref().to_owned();
     let contents = contents.into();
 
-    let commit = workspace_file(&file_path)
+    let status = workspace_file(&file_path)
         .await?
-        .prepare_atomic_write(contents, AtomicMetadataPolicy::PreserveSupported)
-        .await?
-        .start_commit()?;
+        .write_atomically(contents, AtomicMetadataPolicy::PreserveSupported)
+        .await?;
 
-    match commit.wait().await {
+    match status {
         AtomicCommitStatus::Succeeded => Ok(()),
         AtomicCommitStatus::Pending => unreachable!(),
         AtomicCommitStatus::Failed(message) => Err(FilesystemError::from_input_output_operation(

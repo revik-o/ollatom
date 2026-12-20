@@ -40,6 +40,11 @@ pub enum RunEvent {
         tool_calls: Vec<ToolCall>,
         usage: Usage,
     },
+    ContextOptimizationStarted {
+        original_message_count: usize,
+        observed_input_tokens: u64,
+        input_token_limit: u64,
+    },
     ContextOptimized {
         original_message_count: usize,
         optimized_message_count: usize,
@@ -58,11 +63,31 @@ impl RunEvent {
             Self::Tool(_)
                 | Self::InteractionRequested(_)
                 | Self::ProviderRoundFinished { .. }
+                | Self::ContextOptimizationStarted { .. }
                 | Self::ContextOptimized { .. }
                 | Self::Completed
                 | Self::Cancelled
                 | Self::Failed(_)
         )
+    }
+
+    pub fn is_host_owned(&self) -> bool {
+        match self {
+            Self::Tool(_)
+            | Self::InteractionRequested(_)
+            | Self::ProviderRoundStarted { .. }
+            | Self::ContextOptimizationStarted { .. }
+            | Self::ContextOptimized { .. }
+            | Self::Completed
+            | Self::Cancelled
+            | Self::Failed(_) => true,
+            Self::ReasoningSummaryDelta(_)
+            | Self::ModelTraceDelta(_)
+            | Self::ResponseDelta(_)
+            | Self::Usage(_)
+            | Self::Warning(_)
+            | Self::ProviderRoundFinished { .. } => false,
+        }
     }
 
     pub fn is_terminal(&self) -> bool {

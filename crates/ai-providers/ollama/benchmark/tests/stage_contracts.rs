@@ -126,7 +126,7 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
     let defaults = ollama_benchmark::StageConfiguration::parse(arguments(&[])).unwrap();
     assert!(defaults.options.context.optimization);
     assert_eq!(defaults.options.local.context_size, Some(16_384));
-    assert_eq!(defaults.options.generation.profile, llm::SamplingProfile::Auto);
+    assert_eq!(defaults.options.generation.profile, llm::SamplingProfile::Precise);
     assert_eq!(defaults.options.generation.temperature, None);
     let custom = ollama_benchmark::StageConfiguration::parse(arguments(&[
         "--num-ctx",
@@ -161,4 +161,32 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
     let selected = ollama_benchmark::StageConfiguration::parse(arguments(&["--sampling", "creative"])).unwrap();
     assert_eq!(selected.options.generation.profile, llm::SamplingProfile::Creative);
     assert_eq!(selected.options.generation.temperature, None);
+}
+
+#[test]
+fn benchmark_bounds_model_runs_by_default_and_accepts_positive_overrides() {
+    let defaults = ollama_benchmark::StageConfiguration::parse(arguments(&[])).unwrap();
+    assert_eq!(defaults.max_rounds, 32);
+    assert_eq!(defaults.options.transport.overall_timeout_ms, Some(1_200_000));
+
+    let custom = ollama_benchmark::StageConfiguration::parse(arguments(&[
+        "--max-rounds",
+        "15",
+        "--overall-timeout-secs",
+        "90",
+        "--sampling",
+        "auto",
+    ]))
+    .unwrap();
+    assert_eq!(custom.max_rounds, 15);
+    assert_eq!(custom.options.transport.overall_timeout_ms, Some(90_000));
+    assert_eq!(custom.options.generation.profile, llm::SamplingProfile::Auto);
+    for extra in [
+        ["--max-rounds", "0"],
+        ["--max-rounds", "65536"],
+        ["--overall-timeout-secs", "0"],
+        ["--overall-timeout-secs", "18446744073709551615"],
+    ] {
+        assert!(ollama_benchmark::StageConfiguration::parse(arguments(&extra)).is_err());
+    }
 }

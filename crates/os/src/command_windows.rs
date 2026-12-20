@@ -17,7 +17,6 @@ mod monitor;
 
 pub(super) use monitor::monitor_command;
 
-const MAXIMUM_COMBINED_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const FILE_EXECUTE_ACCESS: u32 = 0x0000_0020;
 const FILE_DELETE_CHILD_ACCESS: u32 = 0x0000_0040;
 const DELETE_ACCESS: u32 = 0x0001_0000;
@@ -120,39 +119,36 @@ impl WorkspacePackageAccess {
     }
 
     fn revoke(&mut self) -> Result<(), CommandError> {
+        let mut first_error = None;
+
         for directory in self.additional_read_only_directories.drain(..).rev() {
-            remove_package_access(&directory, &self.package_security_identifier)?;
+            if let Err(error) = remove_package_access(&directory, &self.package_security_identifier) {
+                first_error.get_or_insert(error);
+            }
         }
 
         if self.access_granted {
-            remove_package_access(&self.workspace_directory, &self.package_security_identifier)?;
-            self.access_granted = false;
+            match remove_package_access(&self.workspace_directory, &self.package_security_identifier) {
+                Ok(()) => self.access_granted = false,
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
         }
 
-        if let Some(package_profile) = self.package_profile.take() {
-            package_profile
-                .delete()
-                .map_err(|error| CommandError::Termination(error.to_string()))?;
+        if let Some(package_profile) = self.package_profile.take()
+            && let Err(error) = package_profile.delete()
+        {
+            first_error.get_or_insert(CommandError::Termination(error.to_string()));
         }
 
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 }
 
 impl Drop for WorkspacePackageAccess {
     fn drop(&mut self) {
-        for directory in self.additional_read_only_directories.drain(..).rev() {
-            let _ = remove_package_access(&directory, &self.package_security_identifier);
-        }
-
-        if self.access_granted {
-            let _ = remove_package_access(&self.workspace_directory, &self.package_security_identifier);
-            self.access_granted = false;
-        }
-
-        if let Some(package_profile) = self.package_profile.take() {
-            let _ = package_profile.delete();
-        }
+        let _ = self.revoke();
     }
 }
 fn remove_package_access(workspace_directory: &Path, package_security_identifier: &str) -> Result<(), CommandError> {

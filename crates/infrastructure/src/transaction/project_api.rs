@@ -8,8 +8,7 @@ use std::path::Path;
 
 impl InfrastructureTransaction {
     pub async fn get_projects_list(&mut self) -> InfrastructureResult<Vec<Project>> {
-        let result = get_projects_list(self.database_transaction_mut()?).await;
-        self.record_operation_result(result)
+        execute_operation!(self, transaction, { get_projects_list(transaction).await })
     }
 
     pub async fn create_project(
@@ -18,54 +17,52 @@ impl InfrastructureTransaction {
         project_path: impl AsRef<Path>,
         initialization_parameters: ProjectInitializationParameters,
     ) -> InfrastructureResult<Project> {
-        let operation_result = create_project(
-            self.database_transaction_mut()?,
-            project_name.into(),
-            project_path.as_ref(),
-            initialization_parameters,
-        )
-        .await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            create_project(
+                transaction,
+                project_name.into(),
+                project_path.as_ref(),
+                initialization_parameters,
+            )
+            .await
+        })
     }
 
     pub async fn get_project_by_id(
         &mut self,
         project_id: impl Into<ProjectId>,
     ) -> InfrastructureResult<Option<Project>> {
-        let operation_result = get_project_by_id(self.database_transaction_mut()?, project_id.into()).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            get_project_by_id(transaction, project_id.into()).await
+        })
     }
 
     pub async fn get_project_by_name(&mut self, project_name: &str) -> InfrastructureResult<Option<Project>> {
-        let operation_result = get_project_by_name(self.database_transaction_mut()?, project_name).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            get_project_by_name(transaction, project_name).await
+        })
     }
 
     pub async fn get_project_by_path(
         &mut self,
         project_path: impl AsRef<Path>,
     ) -> InfrastructureResult<Option<Project>> {
-        let operation_result = get_project_by_path(self.database_transaction_mut()?, project_path.as_ref()).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            get_project_by_path(transaction, project_path.as_ref()).await
+        })
     }
 
     pub async fn update_project(
         &mut self,
         update_options: ProjectUpdateOptions,
     ) -> InfrastructureResult<Option<Project>> {
-        let operation_result = update_project(self.database_transaction_mut()?, update_options).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, { update_project(transaction, update_options).await })
     }
 
     pub async fn delete_project(&mut self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Option<Project>> {
-        let operation_result = delete_project_by_id(self.database_transaction_mut()?, project_id.into()).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            delete_project_by_id(transaction, project_id.into()).await
+        })
     }
 
     pub async fn set_llm_thinking_for_project(

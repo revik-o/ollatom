@@ -1412,6 +1412,7 @@ dependencies = [
  "cap-std",
  "nix",
  "rustix",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2327,7 +2328,6 @@ name = "infrastructure"
 version = "0.0.1"
 dependencies = [
  "filesystem",
- "nix",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -3346,6 +3346,7 @@ name = "os"
 version = "0.0.1"
 dependencies = [
  "encoding_rs",
+ "filesystem",
  "html-escape",
  "lol_html",
  "nix",
@@ -3359,7 +3360,6 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
- "win-file-id",
 ]
 
 [[package]]

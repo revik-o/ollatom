@@ -71,7 +71,7 @@ impl OllamaProvider {
         transport: &TransportOptions,
         body: Option<Value>,
     ) -> Result<Response, llm::LlmError> {
-        validate_discovery_transport_options(transport)?;
+        transport.validate()?;
 
         let request = if let Some(connection_timeout_milliseconds) = transport.connect_timeout_ms {
             self.request_with_connection_timeout(method, path, Duration::from_millis(connection_timeout_milliseconds))?
@@ -116,20 +116,4 @@ impl OllamaProvider {
 
         validate_model_details_response(Self::read_json_with_stop(response, Some(model), Some(stop)).await?)
     }
-}
-fn validate_discovery_transport_options(transport: &TransportOptions) -> Result<(), llm::LlmError> {
-    let timeouts = [
-        transport.connect_timeout_ms,
-        transport.stream_idle_timeout_ms,
-        transport.overall_timeout_ms,
-        transport.event_delivery_timeout_ms,
-    ];
-
-    if timeouts.into_iter().flatten().any(|timeout| timeout == 0) {
-        return Err(llm::LlmError::InvalidRequest(
-            "transport timeouts must be greater than zero".into(),
-        ));
-    }
-
-    Ok(())
 }

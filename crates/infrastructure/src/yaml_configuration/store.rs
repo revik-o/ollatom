@@ -1,10 +1,10 @@
-use filesystem::FilePointer;
+use filesystem::{CommitCompletion, FilePointer};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tokio::sync::{Mutex as AsyncMutex, watch};
+use tokio::sync::Mutex as AsyncMutex;
 
 pub(crate) mod commit;
 mod coordinator;
@@ -25,7 +25,7 @@ pub struct ConfigurationCommitIdentifier(u64);
 
 #[derive(Debug, Default)]
 pub(crate) struct ConfigurationCommitRegistry {
-    statuses: Mutex<HashMap<ConfigurationCommitIdentifier, watch::Receiver<ConfigurationCommitStatus>>>,
+    statuses: Mutex<HashMap<ConfigurationCommitIdentifier, CommitCompletion>>,
 }
 
 #[derive(Debug)]
@@ -68,7 +68,7 @@ pub struct YamlConfigurationUpdate {
 
 pub struct ConfigurationCommitHandle {
     operation_identifier: ConfigurationCommitIdentifier,
-    completion_receiver: watch::Receiver<ConfigurationCommitStatus>,
+    completion: CommitCompletion,
     coordinator: Arc<ConfigurationCoordinator>,
 }
 

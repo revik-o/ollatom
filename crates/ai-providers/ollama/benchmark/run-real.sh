@@ -229,7 +229,7 @@ main() {
 
         if ! "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
             --system-prompt "$script_directory/prompts/system.md" --log "$logs/stage-$stage.jsonl" \
-            --model "$model_identifier" --exclude-directory node_modules --exclude-directory dist \
+            --model "$model_identifier" --sampling precise --exclude-directory node_modules --exclude-directory dist \
             "${toolchain_options[@]}" "${stage_options[@]}"; then
             echo "Stage $stage failed; inspect $logs/stage-$stage.jsonl" >&2
             return 1
@@ -243,7 +243,7 @@ main() {
             if ((stage >= 4)); then judge_files+=(--context-file src/components/TodoPage.tsx); fi
             "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
                 --system-prompt "$script_directory/prompts/judge-system.md" --log "$logs/judge-$stage.jsonl" \
-                --model "$judge_model" --no-tools --expected-text PASS "${judge_files[@]}"
+                --model "$judge_model" --sampling precise --no-tools --expected-text PASS "${judge_files[@]}"
         fi
     done
 }

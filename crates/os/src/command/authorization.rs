@@ -57,9 +57,11 @@ pub(super) fn validate_pinned_executable_path(
     if executable_path_metadata.file_type().is_symlink()
         || !executable_path_metadata.is_file()
         || !pinned_metadata.is_file()
-        || executable_identity(&authorization.executable_path, &pinned_metadata)? != authorization.executable_identity
-        || executable_identity(&authorization.executable_path, &executable_path_metadata)?
-            != authorization.executable_identity
+        || filesystem_identity(&authorization.executable_path, pinned_executable)? != authorization.executable_identity
+        || filesystem_identity(
+            &authorization.executable_path,
+            &open_executable_without_replacement(&authorization.executable_path)?,
+        )? != authorization.executable_identity
     {
         return Err(CommandError::InvalidAuthorization(
             "approved executable identity changed".into(),
@@ -83,11 +85,11 @@ pub(super) fn validate_pinned_workspace_path(
     if workspace_path_metadata.file_type().is_symlink()
         || !workspace_path_metadata.is_dir()
         || !pinned_metadata.is_dir()
-        || directory_identity(&authorization.filesystem_policy.workspace_directory, &pinned_metadata)?
+        || filesystem_identity(&authorization.filesystem_policy.workspace_directory, pinned_workspace)?
             != authorization.working_directory_identity
-        || directory_identity(
+        || filesystem_identity(
             &authorization.filesystem_policy.workspace_directory,
-            &workspace_path_metadata,
+            &open_directory_without_replacement(&authorization.filesystem_policy.workspace_directory)?,
         )? != authorization.working_directory_identity
     {
         return Err(CommandError::InvalidAuthorization(
@@ -99,74 +101,12 @@ pub(super) fn validate_pinned_workspace_path(
 }
 
 pub(super) fn open_executable_without_replacement(path: &Path) -> Result<std::fs::File, CommandError> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-
-        std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ_ONLY)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_NONBLOCK).bits())
-            .open(path)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
-
-    #[cfg(not(any(unix, windows)))]
-    {
-        std::fs::File::open(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
+    filesystem::open_file_nofollow_read(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
 }
 
 pub(super) fn open_directory_without_replacement(path: &Path) -> Result<std::fs::File, CommandError> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-
-        std::fs::OpenOptions::new()
-            .access_mode(0)
-            .share_mode(FILE_SHARE_READ_WRITE)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_DIRECTORY).bits())
-            .open(path)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
-
-    #[cfg(not(any(unix, windows)))]
-    {
-        std::fs::File::open(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
-    }
+    filesystem::open_directory_nofollow(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
 }
-
-#[cfg(windows)]
-const FILE_SHARE_READ_ONLY: u32 = 0x0000_0001;
-
-#[cfg(windows)]
-const FILE_SHARE_READ_WRITE: u32 = 0x0000_0003;
-
-#[cfg(windows)]
-const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-
-#[cfg(windows)]
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
 pub(super) fn resolve_trusted_executable(
     executable: &OsStr,

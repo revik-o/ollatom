@@ -1,5 +1,5 @@
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult, ProjectFilesystemIdentity};
-use filesystem::{DirectoryIdentity, WorkspaceDirectory};
+use filesystem::WorkspaceDirectory;
 use std::path::{Path, PathBuf};
 
 pub(super) async fn resolve_project_directory(
@@ -20,24 +20,7 @@ pub(super) async fn resolve_project_directory(
         }
     };
 
-    let filesystem_identity = match workspace_directory.filesystem_identity() {
-        #[cfg(unix)]
-        DirectoryIdentity::Unix {
-            device_identifier,
-            inode_identifier,
-        } => ProjectFilesystemIdentity::Unix {
-            device_identifier: *device_identifier,
-            inode_identifier: *inode_identifier,
-        },
-        #[cfg(windows)]
-        DirectoryIdentity::Windows {
-            volume_identifier,
-            file_identifier,
-        } => ProjectFilesystemIdentity::Windows {
-            volume_identifier: volume_identifier.clone(),
-            file_identifier: *file_identifier,
-        },
-    };
+    let filesystem_identity = workspace_directory.filesystem_identity().clone();
     Ok((canonical_directory_path, canonical_path_text, filesystem_identity))
 }
 

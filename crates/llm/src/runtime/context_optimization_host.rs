@@ -79,6 +79,12 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
                 return Err(LlmError::Cancelled);
             }
 
+            if event.is_host_owned() {
+                return Err(LlmError::ProviderProtocol(
+                    "context optimizer emitted a host-owned event".into(),
+                ));
+            }
+
             match event {
                 RunEvent::ResponseDelta(response_delta) => {
                     self.streamed_round.lock().await.text.push_str(&response_delta);
@@ -109,17 +115,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
                     streamed_round.usage = usage;
                 }
                 RunEvent::ModelTraceDelta(_) | RunEvent::Warning(_) => {}
-                RunEvent::Tool(_)
-                | RunEvent::InteractionRequested(_)
-                | RunEvent::ProviderRoundStarted { .. }
-                | RunEvent::ContextOptimized { .. }
-                | RunEvent::Completed
-                | RunEvent::Cancelled
-                | RunEvent::Failed(_) => {
-                    return Err(LlmError::ProviderProtocol(
-                        "context optimizer emitted a host-owned event".into(),
-                    ));
-                }
+                _ => unreachable!("host-owned events were rejected"),
             }
 
             Ok(())
@@ -152,12 +148,14 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
     fn execute_tool_round(
         &self,
         _provider_round: u16,
-        _tool_calls: Vec<ToolCall>,
+        tool_calls: Vec<ToolCall>,
     ) -> crate::BoxFuture<'_, Result<Vec<ToolOutput>, LlmError>> {
-        Box::pin(async {
-            Err(LlmError::ToolProtocol(
-                "context optimization does not expose tools".into(),
-            ))
+        Box::pin(async move {
+            let finish_reason = self.streamed_round.lock().await.finish_reason;
+            Err(LlmError::ProviderProtocol(format!(
+                "context optimization does not expose tools (finish_reason: {finish_reason:?}, tool_calls: {}, tool_executions: 0)",
+                tool_calls.len()
+            )))
         })
     }
 

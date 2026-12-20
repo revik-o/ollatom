@@ -9,8 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-filesystem = { version = "0.0.1", path = "../filesystem" }
-nix.workspace = true
+filesystem = { version = "0.0.1", path = "../filesystem", features = ["serde"] }
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true

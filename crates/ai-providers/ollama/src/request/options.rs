@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 pub(crate) fn build_options(
     request: &ProviderRunRequest,
     model_details: &Value,
-) -> Result<(Map<String, Value>, Option<Value>), LlmError> {
+) -> Result<(Map<String, Value>, Option<Value>, Vec<String>), LlmError> {
     let options = &request.options;
     let native_reasoning = match options.reasoning.effort {
         ReasoningEffort::Auto => None,
@@ -33,7 +33,7 @@ pub(crate) fn build_options(
         _ => crate::metadata::model_default_thinking(model_details)
             .unwrap_or_else(|| catalog.thinking_mode(&request.model) != ModelThinkingMode::Auto),
     };
-    
+
     let sampling = catalog.resolve(&request.model, thinking_enabled, &options.generation);
 
     let mut native_options = Map::new();
@@ -78,35 +78,57 @@ pub(crate) fn build_options(
         native_options.insert("num_thread".into(), json!(value));
     }
 
+    let mut warnings = Vec::new();
+    let mut unsupported = |key: String, warning: &str| -> Result<(), LlmError> {
+        if options.handling == OptionHandlingMode::Strict {
+            return Err(LlmError::UnsupportedOption(key));
+        }
+
+        warnings.push(warning.into());
+        Ok(())
+    };
+
     if let Some(required_phase) = options.local.required_phase
         && required_phase != LocalOptionPhase::PerRequest
-        && options.handling == OptionHandlingMode::Strict
     {
-        return Err(LlmError::UnsupportedOption(format!(
-            "required_phase:{required_phase:?}"
-        )));
+        unsupported(
+            format!("required_phase:{required_phase:?}"),
+            "required option phase is not supported by Ollama and was omitted",
+        )?;
     }
 
-    if options.context.input_token_budget.is_some() && options.handling == OptionHandlingMode::Strict {
-        return Err(LlmError::UnsupportedOption("input_token_budget".into()));
+    if options.context.input_token_budget.is_some() {
+        unsupported(
+            "input_token_budget".into(),
+            "input token budgets are not supported by Ollama and were omitted",
+        )?;
     }
 
-    configure_native_context_overflow(request, &mut native_options)?;
+    if options.context.overflow_policy == Some(ContextOverflowPolicy::Summarize) && !options.context.optimization {
+        unsupported(
+            "context_overflow:summarize".into(),
+            "context summarization is not supported by Ollama and was omitted",
+        )?;
+    }
 
-    Ok((native_options, native_reasoning))
+    if options.reasoning.budget_tokens.is_some() {
+        unsupported(
+            "reasoning.budget_tokens".into(),
+            "reasoning token budgets are not supported by Ollama and were omitted",
+        )?;
+    }
+
+    configure_native_context_overflow(request, &mut native_options);
+
+    Ok((native_options, native_reasoning, warnings))
 }
 
-fn configure_native_context_overflow(
-    request: &ProviderRunRequest,
-    native_options: &mut Map<String, Value>,
-) -> Result<(), LlmError> {
+fn configure_native_context_overflow(request: &ProviderRunRequest, native_options: &mut Map<String, Value>) {
     let context_options = &request.options.context;
     let native_truncation = match context_options.overflow_policy {
         Some(ContextOverflowPolicy::TruncateOldest) => Some(true),
         Some(ContextOverflowPolicy::Error) => Some(false),
-        Some(ContextOverflowPolicy::Summarize) if request.options.handling == OptionHandlingMode::Strict => {
-            return Err(LlmError::UnsupportedOption("context_overflow:summarize".into()));
-        }
+        Some(ContextOverflowPolicy::Summarize) if context_options.optimization => Some(false),
         Some(ContextOverflowPolicy::Summarize) => None,
         None if context_options.optimization => Some(false),
         None => None,
@@ -116,6 +138,4 @@ fn configure_native_context_overflow(
         native_options.insert("truncate".into(), json!(native_truncation));
         native_options.insert("shift".into(), json!(native_truncation));
     }
-
-    Ok(())
 }

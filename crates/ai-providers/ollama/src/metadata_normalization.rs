@@ -2,35 +2,7 @@ use super::{
     metadata::ModelInformationSources,
     metadata_values::{first_string, first_unsigned_integer, model_info_value},
 };
-use llm::{ModelId, ModelState, NormalizedValue, ValueProvenance};
-
-pub(super) fn api_reported_value<ValueType>(value: ValueType) -> NormalizedValue<ValueType> {
-    NormalizedValue {
-        value: Some(value),
-        provenance: ValueProvenance::ApiReported,
-    }
-}
-
-pub(super) fn inferred_value<ValueType>(value: ValueType) -> NormalizedValue<ValueType> {
-    NormalizedValue {
-        value: Some(value),
-        provenance: ValueProvenance::Inferred,
-    }
-}
-
-pub(super) fn optional_api_reported_value<ValueType>(value: Option<ValueType>) -> NormalizedValue<ValueType> {
-    match value {
-        Some(value) => api_reported_value(value),
-        None => unknown_value(),
-    }
-}
-
-pub(super) fn unknown_value<ValueType>() -> NormalizedValue<ValueType> {
-    NormalizedValue {
-        value: None,
-        provenance: ValueProvenance::Unknown,
-    }
-}
+use llm::{ModelId, ModelState, NormalizedValue};
 
 pub(super) fn normalized_display_name(
     model_identifier: &ModelId,
@@ -42,17 +14,24 @@ pub(super) fn normalized_display_name(
     ]);
 
     match reported_display_name {
-        Some(display_name) => api_reported_value(display_name),
-        None => inferred_value(model_identifier.as_str().to_string()),
+        Some(display_name) => NormalizedValue::api_reported(display_name),
+        None => NormalizedValue::inferred(model_identifier.as_str().to_string()),
     }
 }
 
 pub(super) fn normalized_context_window(sources: &ModelInformationSources<'_>) -> NormalizedValue<u32> {
-    let context_window = first_unsigned_integer([
+    NormalizedValue::from_optional_api_reported(
+        extract_context_length(sources).and_then(|value| u32::try_from(value).ok()),
+    )
+}
+
+pub(super) fn extract_context_length(sources: &ModelInformationSources<'_>) -> Option<u64> {
+    first_unsigned_integer([
         sources
             .architecture_information
             .and_then(|value| value.get("context_length")),
         sources.model_details.get("context_length"),
+        sources.details.and_then(|value| value.get("context_length")),
         sources.model_tag.and_then(|value| value.get("context_length")),
     ])
     .or_else(|| {
@@ -61,9 +40,6 @@ pub(super) fn normalized_context_window(sources: &ModelInformationSources<'_>) -
             .and_then(|value| model_info_value(value, "context_length"))
             .and_then(super::metadata_values::parse_unsigned_integer)
     })
-    .and_then(|value| u32::try_from(value).ok());
-
-    optional_api_reported_value(context_window)
 }
 
 pub(super) fn normalized_maximum_output_tokens(sources: &ModelInformationSources<'_>) -> NormalizedValue<u32> {
@@ -82,11 +58,11 @@ pub(super) fn normalized_maximum_output_tokens(sources: &ModelInformationSources
     })
     .and_then(|value| u32::try_from(value).ok());
 
-    optional_api_reported_value(maximum_output_tokens)
+    NormalizedValue::from_optional_api_reported(maximum_output_tokens)
 }
 
 pub(super) fn normalized_quantization(sources: &ModelInformationSources<'_>) -> NormalizedValue<String> {
-    optional_api_reported_value(first_string([
+    NormalizedValue::from_optional_api_reported(first_string([
         sources.details.and_then(|value| value.get("quantization_level")),
         sources.details.and_then(|value| value.get("quantization")),
         sources.model_tag.and_then(|value| value.get("quantization_level")),
@@ -107,10 +83,10 @@ pub(super) fn normalized_owner(
     ]);
 
     match reported_owner {
-        Some(owner) => api_reported_value(owner),
+        Some(owner) => NormalizedValue::api_reported(owner),
         None => match super::metadata_values::derive_owner_from_model_id(model_identifier.as_str()) {
-            Some(owner) => inferred_value(owner),
-            None => unknown_value(),
+            Some(owner) => NormalizedValue::inferred(owner),
+            None => NormalizedValue::unknown(),
         },
     }
 }
@@ -121,10 +97,10 @@ pub(super) fn normalized_model_state(
     is_running: bool,
 ) -> NormalizedValue<ModelState> {
     if is_running {
-        api_reported_value(ModelState::Available)
+        NormalizedValue::api_reported(ModelState::Available)
     } else if has_model_tag || has_model_details {
-        inferred_value(ModelState::Unloaded)
+        NormalizedValue::inferred(ModelState::Unloaded)
     } else {
-        inferred_value(ModelState::Missing)
+        NormalizedValue::inferred(ModelState::Missing)
     }
 }

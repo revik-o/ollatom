@@ -3,6 +3,7 @@ use super::super::{
     WorkspaceFile, io_error,
 };
 
+use crate::CommitCompletion;
 use crate::FilesystemError;
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::OpenOptions;
@@ -10,12 +11,24 @@ use cap_std::fs::OpenOptionsExt;
 use std::ffi::OsString;
 use std::io::Write;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::watch;
+use std::sync::atomic::AtomicU64;
 
 static NEXT_ATOMIC_COMMIT_IDENTIFIER: AtomicU64 = AtomicU64::new(1);
 
 impl WorkspaceFile {
+    pub async fn write_atomically(
+        &self,
+        contents: Vec<u8>,
+        metadata_policy: AtomicMetadataPolicy,
+    ) -> Result<AtomicCommitStatus, FilesystemError> {
+        Ok(self
+            .prepare_atomic_write(contents, metadata_policy)
+            .await?
+            .start_commit()?
+            .wait()
+            .await)
+    }
+
     pub async fn prepare_atomic_write(
         &self,
         contents: Vec<u8>,
@@ -109,7 +122,7 @@ impl WorkspaceFile {
 impl PreparedAtomicWrite {
     pub fn start_commit(mut self) -> Result<AtomicCommitHandle, FilesystemError> {
         let operation_identifier = next_atomic_commit_identifier()?;
-        let (completion_sender, completion_receiver) = watch::channel(AtomicCommitStatus::Pending);
+        let (completion_sender, completion) = CommitCompletion::channel("atomic commit task disconnected");
 
         tokio::task::spawn_blocking(move || {
             let status =
@@ -133,7 +146,7 @@ impl PreparedAtomicWrite {
 
         Ok(AtomicCommitHandle {
             operation_identifier,
-            completion_receiver,
+            completion,
         })
     }
 }
@@ -152,23 +165,16 @@ impl AtomicCommitHandle {
     }
 
     pub fn status(&self) -> AtomicCommitStatus {
-        self.completion_receiver.borrow().clone()
+        self.completion.status()
     }
 
-    pub async fn wait(mut self) -> AtomicCommitStatus {
-        while *self.completion_receiver.borrow() == AtomicCommitStatus::Pending {
-            if self.completion_receiver.changed().await.is_err() {
-                return AtomicCommitStatus::Failed("atomic commit task disconnected".into());
-            }
-        }
-
-        self.completion_receiver.borrow().clone()
+    pub async fn wait(self) -> AtomicCommitStatus {
+        self.completion.wait().await
     }
 }
 
 fn next_atomic_commit_identifier() -> Result<AtomicCommitIdentifier, FilesystemError> {
-    NEXT_ATOMIC_COMMIT_IDENTIFIER
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+    crate::allocate_monotonic_identifier(&NEXT_ATOMIC_COMMIT_IDENTIFIER)
         .map(AtomicCommitIdentifier)
-        .map_err(|_| FilesystemError::AtomicCommitIdentifierExhausted)
+        .ok_or(FilesystemError::AtomicCommitIdentifierExhausted)
 }

@@ -1,4 +1,4 @@
-use super::super::metadata_values::{first_unsigned_integer, model_info_value};
+use crate::{metadata::ModelInformationSources, metadata_normalization::extract_context_length};
 use llm::{LlmError, ModelId, ProviderRunRequest};
 use serde::Serialize;
 use serde_json::Value;
@@ -58,18 +58,7 @@ pub(crate) fn context_input_limit(
         .or(runtime_context_length)
         .or(Some(4096));
 
-    let discovered_context_length = first_unsigned_integer([
-        model_details.get("context_length"),
-        model_details
-            .get("details")
-            .and_then(|value| value.get("context_length")),
-        model_details
-            .get("model_info")
-            .and_then(|value| value.get("context_length")),
-        model_details
-            .get("model_info")
-            .and_then(|value| model_info_value(value, "context_length")),
-    ]);
+    let discovered_context_length = extract_context_length(&ModelInformationSources::new(model_details, None, None));
 
     [configured_context_length, discovered_context_length]
         .into_iter()
@@ -90,7 +79,7 @@ pub(crate) fn model_parameter_context_length(model_details: &Value) -> Option<u6
             if parts.next()? != "num_ctx" {
                 return None;
             }
-            
+
             parts.next()?.parse::<u64>().ok().filter(|size| *size > 0)
         })
 }

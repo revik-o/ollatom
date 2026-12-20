@@ -134,3 +134,95 @@ async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn malformed_command_denial_explains_argument_boundaries() {
+    use llm::{LlmRunOutcome, LlmRuntime, ToolCall, ToolFailure, TrustedFolder};
+    use serde_json::json;
+
+    let root = temporary_root();
+    let provider = common::ScriptedProvider::new(
+        llm::BuiltInProvider::Ollama,
+        common::ProviderBehavior::ExecuteToolRound(vec![ToolCall {
+            id: "command".into(),
+            name: "execute_command".into(),
+            arguments: json!({"program": "npm", "arguments": ["npm run build"]}),
+        }]),
+    );
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider, "test-model")
+        .tools(register_basic_tools(BasicToolConfiguration::new(&root)).unwrap())
+        .build()
+        .unwrap();
+    let outcome = runtime
+        .request("ollama")
+        .tools(["execute_command"])
+        .trusted_folder_grants([TrustedFolder::full_access(&root)])
+        .trusted_commands(["npm run build"])
+        .deny_untrusted()
+        .user_message("build")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+    let LlmRunOutcome::Completed(response) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let Some(ToolFailure::Denied(message)) = response.tool_executions[0].output.as_failure() else {
+        panic!("expected command denial");
+    };
+    assert!(message.contains(r#"npm "npm run build""#));
+    assert!(message.contains("Pass each argument separately without repeating program"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn alternating_file_content_warns_and_eventually_stops_the_run() {
+    use llm::{LlmError, LlmRunOutcome, LlmRuntime, ToolCall, TrustedFolder};
+    use serde_json::json;
+
+    let root = temporary_root();
+    let calls = ["first", "second", "first", "second", "first", "unreached"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, content)| ToolCall {
+            id: format!("write-{index}"),
+            name: if index == 2 { "edit_file" } else { "write_file" }.into(),
+            arguments: if index == 2 {
+                json!({"path": "main.txt", "old_text": "second", "new_text": content})
+            } else {
+                json!({"path": "main.txt", "content": content})
+            },
+        })
+        .collect();
+    let provider = common::ScriptedProvider::new(
+        llm::BuiltInProvider::Ollama,
+        common::ProviderBehavior::ExecuteToolRound(calls),
+    );
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider, "test-model")
+        .tools(register_basic_tools(BasicToolConfiguration::new(&root)).unwrap())
+        .build()
+        .unwrap();
+    let outcome = runtime
+        .request("ollama")
+        .tools(["write_file", "edit_file"])
+        .trusted_folder_grants([TrustedFolder::full_access(&root)])
+        .deny_untrusted()
+        .user_message("write")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+    let LlmRunOutcome::Failed(failed) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(matches!(failed.error, LlmError::LoopLimit(_)));
+    let records = failed.partial_response.tool_executions;
+    assert_eq!(records.len(), 5);
+    let warning = records[2].output.content().unwrap()["warning"].as_str().unwrap();
+    assert!(warning.contains("already written"));
+    assert!(warning.contains("Run a build or check"));
+    assert_eq!(fs::read_to_string(root.join("main.txt")).unwrap(), "first");
+    fs::remove_dir_all(root).unwrap();
+}

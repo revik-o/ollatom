@@ -1,6 +1,6 @@
 use llm::{
-    IntoModelId, IntoProviderId, LlmError, LlmProvider, LlmRuntime, ModelId, ProviderId, RunEventSink,
-    SubagentProfileRegistry, SubagentRunner, ToolAuthorizer, ToolRegistry,
+    IntoModelId, IntoProviderId, LlmError, LlmProvider, LlmRuntime, LlmRuntimeBuilder, ModelId, ProviderId,
+    RunEventSink, SubagentProfileRegistry, SubagentRunner, ToolAuthorizer, ToolRegistry,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -34,24 +34,16 @@ pub struct BuiltInProviders;
 #[must_use]
 pub struct BuiltInProvidersBuilder {
     configuration: BuiltInProviderConfiguration,
-    tools: ToolRegistry,
+    runtime_builder: LlmRuntimeBuilder,
     providers: Vec<Arc<dyn LlmProvider>>,
-    subagent_profiles: SubagentProfileRegistry,
-    event_sink: Option<Arc<dyn RunEventSink>>,
-    subagent_runner: Option<Arc<dyn SubagentRunner>>,
-    tool_authorizer: Option<Arc<dyn ToolAuthorizer>>,
 }
 
 impl BuiltInProviders {
     pub fn builder() -> BuiltInProvidersBuilder {
         BuiltInProvidersBuilder {
             configuration: BuiltInProviderConfiguration::default(),
-            tools: ToolRegistry::new(),
+            runtime_builder: LlmRuntime::builder(),
             providers: Vec::new(),
-            subagent_profiles: SubagentProfileRegistry::default(),
-            event_sink: None,
-            subagent_runner: None,
-            tool_authorizer: None,
         }
     }
 }
@@ -63,7 +55,7 @@ impl BuiltInProvidersBuilder {
     }
 
     pub fn tools(mut self, tool_registry: ToolRegistry) -> Self {
-        self.tools = tool_registry;
+        self.runtime_builder = self.runtime_builder.tools(tool_registry);
         self
     }
 
@@ -73,22 +65,22 @@ impl BuiltInProvidersBuilder {
     }
 
     pub fn subagent_profiles(mut self, subagent_profiles: SubagentProfileRegistry) -> Self {
-        self.subagent_profiles = subagent_profiles;
+        self.runtime_builder = self.runtime_builder.subagent_profiles(subagent_profiles);
         self
     }
 
     pub fn event_sink(mut self, event_sink: Arc<dyn RunEventSink>) -> Self {
-        self.event_sink = Some(event_sink);
+        self.runtime_builder = self.runtime_builder.event_sink(event_sink);
         self
     }
 
     pub fn subagent_runner(mut self, subagent_runner: Arc<dyn SubagentRunner>) -> Self {
-        self.subagent_runner = Some(subagent_runner);
+        self.runtime_builder = self.runtime_builder.subagent_runner(subagent_runner);
         self
     }
 
     pub fn tool_authorizer(mut self, tool_authorizer: Arc<dyn ToolAuthorizer>) -> Self {
-        self.tool_authorizer = Some(tool_authorizer);
+        self.runtime_builder = self.runtime_builder.tool_authorizer(tool_authorizer);
         self
     }
 
@@ -97,21 +89,7 @@ impl BuiltInProvidersBuilder {
             return Err(error);
         }
 
-        let mut runtime_builder = LlmRuntime::builder()
-            .tools(self.tools)
-            .subagent_profiles(self.subagent_profiles);
-
-        if let Some(event_sink) = self.event_sink {
-            runtime_builder = runtime_builder.event_sink(event_sink);
-        }
-
-        if let Some(subagent_runner) = self.subagent_runner {
-            runtime_builder = runtime_builder.subagent_runner(subagent_runner);
-        }
-
-        if let Some(tool_authorizer) = self.tool_authorizer {
-            runtime_builder = runtime_builder.tool_authorizer(tool_authorizer);
-        }
+        let mut runtime_builder = self.runtime_builder;
 
         let mut default_models = self.configuration.default_models;
 

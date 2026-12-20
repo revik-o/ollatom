@@ -3,7 +3,7 @@ use super::{
         normalized_context_window, normalized_display_name, normalized_maximum_output_tokens, normalized_model_state,
         normalized_owner, normalized_quantization,
     },
-    metadata_values::{apply_model_capabilities, native_capabilities, parse_parameter_value},
+    metadata_values::{NativeCapabilities, parse_parameter_value},
 };
 use llm::{CapabilitySupport, ModelCapability, ModelId, ModelInfo, ProviderCapabilities, ProviderId, ReasoningEffort};
 use serde::Deserialize;
@@ -66,16 +66,13 @@ pub(super) fn create_model_info(
     let native_model_capabilities = sources.native_capabilities();
     let mut capabilities = provider_capabilities();
 
-    apply_model_capabilities(&mut capabilities, &native_model_capabilities);
+    native_model_capabilities.apply(&mut capabilities);
     apply_exact_reasoning_efforts(&mut capabilities, &model_details_value);
 
     if sources.model_details.get("capabilities").is_some() {
         capabilities.features.insert(
             ModelCapability::ChatCompletion,
-            if native_model_capabilities
-                .iter()
-                .any(|capability| capability.eq_ignore_ascii_case("completion"))
-            {
+            if native_model_capabilities.contains("completion") {
                 CapabilitySupport::Supported
             } else {
                 CapabilitySupport::Unsupported
@@ -107,20 +104,14 @@ pub(super) fn create_model_info(
             model_tag_value,
             running_model_value,
             parameter_count,
-            &native_model_capabilities,
+            native_model_capabilities.names(),
         ),
     }
 }
 
 fn model_supports_thinking(model_details: &Value) -> Option<bool> {
-    model_details
-        .get("capabilities")
-        .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .any(|value| value.as_str().is_some_and(|name| name.eq_ignore_ascii_case("thinking")))
-        })
+    let capabilities = NativeCapabilities::from_model(model_details);
+    capabilities.valid_array().then(|| capabilities.contains("thinking"))
 }
 
 pub(crate) fn model_default_thinking(model_details: &Value) -> Option<bool> {
@@ -170,7 +161,7 @@ fn apply_exact_reasoning_efforts(capabilities: &mut ProviderCapabilities, model_
                 .insert(effort, CapabilitySupport::Supported);
         }
     }
-    
+
     let Some(thinking_metadata) = model_details.get("thinking") else {
         return;
     };
@@ -191,15 +182,9 @@ fn apply_exact_reasoning_efforts(capabilities: &mut ProviderCapabilities, model_
             Value::Bool(false) => Some(ReasoningEffort::None),
             Value::Bool(true) => Some(ReasoningEffort::Auto),
             Value::String(value) => match value.to_ascii_lowercase().as_str() {
-                "auto" => Some(ReasoningEffort::Auto),
-                "none" | "false" => Some(ReasoningEffort::None),
-                "minimal" => Some(ReasoningEffort::Minimal),
-                "low" => Some(ReasoningEffort::Low),
-                "medium" => Some(ReasoningEffort::Medium),
-                "high" => Some(ReasoningEffort::High),
-                "xhigh" | "extra_high" => Some(ReasoningEffort::ExtraHigh),
-                "max" => Some(ReasoningEffort::Max),
-                _ => None,
+                "false" => Some(ReasoningEffort::None),
+                "xhigh" => Some(ReasoningEffort::ExtraHigh),
+                _ => value.parse().ok(),
             },
             _ => None,
         };
@@ -233,8 +218,8 @@ impl<'a> ModelInformationSources<'a> {
         }
     }
 
-    pub(super) fn native_capabilities(&self) -> Vec<String> {
-        native_capabilities(self.model_details, self.model_tag, self.running_model)
+    pub(super) fn native_capabilities(&self) -> NativeCapabilities {
+        NativeCapabilities::from_sources(self.model_details, self.model_tag, self.running_model)
     }
 }
 

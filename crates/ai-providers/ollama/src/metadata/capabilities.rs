@@ -1,4 +1,7 @@
-use llm::{CapabilitySupport, LocalOptionPhase, ModelCapability, ProviderCapabilities, ReasoningEffort};
+use llm::{
+    CapabilitySupport, GENERATION_OPTION_KEYS, LOCAL_RUNTIME_OPTION_KEYS, LocalOptionPhase, ModelCapability,
+    ProviderCapabilities, ReasoningEffort,
+};
 use std::collections::BTreeMap;
 
 pub(crate) fn provider_capabilities() -> ProviderCapabilities {
@@ -22,18 +25,9 @@ pub(crate) fn provider_capabilities() -> ProviderCapabilities {
         (ReasoningEffort::ExtraHigh, CapabilitySupport::Unsupported),
         (ReasoningEffort::Max, CapabilitySupport::Unknown),
     ]);
-    let generation_options = supported_options([
-        "max_output_tokens",
-        "temperature",
-        "diversity_threshold",
-        "max_token_choices",
-        "min_probability",
-        "repeat_penalty",
-        "stop_sequences",
-    ]);
-    let local_runtime_options =
-        supported_options(["context_size", "evaluation_batch_size", "threads", "keep_alive_seconds"]);
-    let local_option_phases = ["context_size", "evaluation_batch_size", "threads", "keep_alive_seconds"]
+    let generation_options = supported_options(GENERATION_OPTION_KEYS);
+    let local_runtime_options = supported_options(LOCAL_RUNTIME_OPTION_KEYS);
+    let local_option_phases = LOCAL_RUNTIME_OPTION_KEYS
         .into_iter()
         .map(|name| (name.to_string(), LocalOptionPhase::PerRequest))
         .collect();

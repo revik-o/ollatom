@@ -423,9 +423,9 @@ async fn discovered_runtime_context_sizes_are_preserved_without_request_override
 async fn sampling_profile_and_reasoning_effort_resolve_to_native_options_independently() {
     use llm::{ReasoningEffort, SamplingProfile};
     for (effort, expected_think, override_sampling, expected_temperature, expected_top_k, expected_min_p) in [
-        (ReasoningEffort::High, Some(true), false, 0.3, 64, 0.05),
-        (ReasoningEffort::None, Some(false), false, 0.1, 40, 0.05),
-        (ReasoningEffort::Auto, None, false, 0.1, 40, 0.05),
+        (ReasoningEffort::High, Some(true), false, 0.3, 64, 0.1),
+        (ReasoningEffort::None, Some(false), false, 0.1, 40, 0.15),
+        (ReasoningEffort::Auto, None, false, 0.1, 40, 0.15),
         (ReasoningEffort::High, Some(true), true, 0.35, 64, 0.07),
     ] {
         let server = ScriptedServer::start(vec![
@@ -465,9 +465,9 @@ async fn sampling_profile_and_reasoning_effort_resolve_to_native_options_indepen
         assert_eq!(body.get("think").and_then(serde_json::Value::as_bool), expected_think);
         assert!((options["temperature"].as_f64().unwrap() - expected_temperature).abs() < 1e-6);
         assert!((options["min_p"].as_f64().unwrap() - expected_min_p).abs() < 1e-6);
-        assert!((options["top_p"].as_f64().unwrap() - 0.9).abs() < 1e-6);
+        assert!((options["top_p"].as_f64().unwrap() - 0.5).abs() < 1e-6);
         assert_eq!(options["top_k"], json!(expected_top_k));
-        assert!((options["repeat_penalty"].as_f64().unwrap() - 1.05).abs() < 1e-6);
+        assert!((options["repeat_penalty"].as_f64().unwrap() - 1.08).abs() < 1e-6);
         assert!(options.get("profile").is_none());
     }
 }
@@ -504,4 +504,84 @@ async fn auto_sampling_never_sends_implicit_sampling_parameters() {
     assert_eq!(options.len(), 1);
     assert!((options["min_p"].as_f64().unwrap() - 0.05).abs() < 1e-6);
     assert!(body.get("think").is_none());
+}
+
+#[tokio::test]
+async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
+    for (second_round_tokens, early_retry) in [(3200, false), (4000, true)] {
+        let details = json!({"capabilities": ["completion", "tools"]});
+        let read = |tokens| {
+            ScriptedResponse::stream(
+                json!({
+                    "message": {"tool_calls": [{"function": {"name": "read_file", "arguments": {"path": "note.txt"}}}]},
+                    "done": true, "done_reason": "stop", "prompt_eval_count": tokens, "eval_count": 2
+                })
+                .to_string(),
+            )
+        };
+        let mut responses = vec![
+            ScriptedResponse::json(200, "OK", details.clone()),
+            read(3200),
+            ScriptedResponse::json(200, "OK", details.clone()),
+            ScriptedResponse::stream(json!({"done": true, "done_reason": "length"}).to_string()),
+            read(second_round_tokens),
+        ];
+        if !early_retry {
+            responses.extend([read(3200), read(3200)]);
+        }
+        responses.extend([
+            ScriptedResponse::json(200, "OK", details),
+            ScriptedResponse::stream(
+                json!({"message": {"content": "compact summary"}, "done": true, "done_reason": "stop"}).to_string(),
+            ),
+            ScriptedResponse::stream(
+                json!({"message": {"content": "done"}, "done": true, "done_reason": "stop"}).to_string(),
+            ),
+        ]);
+        let server = ScriptedServer::start(responses);
+        let fixture = tempfile::tempdir().unwrap();
+        std::fs::write(fixture.path().join("note.txt"), "file contents").unwrap();
+        let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
+        let runtime = llm::LlmRuntime::builder()
+            .provider_with_default(std::sync::Arc::new(provider), "test-model")
+            .tools(llm::register_basic_tools(llm::BasicToolConfiguration::new(fixture.path())).unwrap())
+            .build()
+            .unwrap();
+        let mut options = LlmOptions::default();
+        options.context.optimization = true;
+        options.local.context_size = Some(4096);
+        let mut run = runtime
+            .request(BuiltInProvider::Ollama)
+            .options(options)
+            .context([
+                llm::ConversationMessage {
+                    role: llm::ConversationRole::User,
+                    content: vec![ContentBlock::text("old goal")],
+                },
+                llm::ConversationMessage {
+                    role: llm::ConversationRole::Assistant,
+                    content: vec![ContentBlock::text("old history marker ".repeat(20))],
+                },
+            ])
+            .tools(["read_file"])
+            .trusted_folder_grants([llm::TrustedFolder::full_access(fixture.path())])
+            .deny_untrusted()
+            .user_message("active goal")
+            .send()
+            .unwrap();
+        let mut events = run.take_event_stream().unwrap();
+        let outcome = run.await.unwrap();
+        assert!(matches!(outcome, LlmRunOutcome::Completed(_)), "{outcome:?}");
+        let mut current_round = 0;
+        let mut optimization_rounds = Vec::new();
+        while let Some(event) = events.next().await {
+            match event.into_event() {
+                Some(llm::RunEvent::ProviderRoundStarted { round }) => current_round = round,
+                Some(llm::RunEvent::ContextOptimizationStarted { .. }) => optimization_rounds.push(current_round),
+                _ => {}
+            }
+        }
+        assert_eq!(optimization_rounds, [1, if early_retry { 2 } else { 4 }]);
+        server.finish();
+    }
 }

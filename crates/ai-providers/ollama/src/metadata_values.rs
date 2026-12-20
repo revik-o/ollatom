@@ -143,48 +143,64 @@ fn parse_scaled_parameter_count(numeric_text: &str, multiplier: u128) -> Option<
     u64::try_from(scaled_integer.checked_add(scaled_fraction)?).ok()
 }
 
-pub(super) fn native_capabilities(show: &Value, tag: Option<&Value>, running: Option<&Value>) -> Vec<String> {
-    let values = show
-        .get("capabilities")
-        .or_else(|| tag.and_then(|value| value.get("capabilities")))
-        .or_else(|| running.and_then(|value| value.get("capabilities")))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(ToString::to_string)
-        .collect::<BTreeSet<_>>();
-
-    values.into_iter().collect()
+pub(super) struct NativeCapabilities {
+    reported: bool,
+    valid_array: bool,
+    names: Vec<String>,
 }
 
-pub(super) fn apply_model_capabilities(capabilities: &mut ProviderCapabilities, native: &[String]) {
-    let native = native
-        .iter()
-        .map(|value| value.to_ascii_lowercase())
-        .collect::<BTreeSet<_>>();
-
-    if native.contains("tools") {
-        capabilities
-            .features
-            .insert(ModelCapability::Tools, CapabilitySupport::Supported);
+impl NativeCapabilities {
+    pub(super) fn from_model(model: &Value) -> Self {
+        Self::from_sources(model, None, None)
     }
 
-    if native.contains("vision") {
-        capabilities
-            .features
-            .insert(ModelCapability::Images, CapabilitySupport::Supported);
+    pub(super) fn from_sources(show: &Value, tag: Option<&Value>, running: Option<&Value>) -> Self {
+        let value = show
+            .get("capabilities")
+            .or_else(|| tag.and_then(|value| value.get("capabilities")))
+            .or_else(|| running.and_then(|value| value.get("capabilities")));
+        let array = value.and_then(Value::as_array);
+        let names = array
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(ToString::to_string)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        Self {
+            reported: value.is_some(),
+            valid_array: array.is_some(),
+            names,
+        }
     }
 
-    if native.contains("audio") {
-        capabilities
-            .features
-            .insert(ModelCapability::Audio, CapabilitySupport::Supported);
+    pub(super) fn reported(&self) -> bool {
+        self.reported
     }
 
-    if native.contains("thinking") {
-        capabilities
-            .features
-            .insert(ModelCapability::Reasoning, CapabilitySupport::Supported);
+    pub(super) fn valid_array(&self) -> bool {
+        self.valid_array
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.names.iter().any(|value| value.eq_ignore_ascii_case(name))
+    }
+
+    pub(super) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    pub(super) fn apply(&self, capabilities: &mut ProviderCapabilities) {
+        for (native, feature) in [
+            ("tools", ModelCapability::Tools),
+            ("vision", ModelCapability::Images),
+            ("audio", ModelCapability::Audio),
+            ("thinking", ModelCapability::Reasoning),
+        ] {
+            if self.contains(native) {
+                capabilities.features.insert(feature, CapabilitySupport::Supported);
+            }
+        }
     }
 }

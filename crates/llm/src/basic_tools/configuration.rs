@@ -109,7 +109,7 @@ impl BasicToolConfiguration {
             && self
                 .excluded_directory_names
                 .iter()
-                .any(|directory_name| !is_directory_name(directory_name))
+                .any(|directory_name| !filesystem::is_valid_entry_name(directory_name))
         {
             return Err(crate::LlmError::InvalidRequest(
                 "excluded directories must be non-empty names without path separators".into(),
@@ -118,11 +118,4 @@ impl BasicToolConfiguration {
 
         Ok(())
     }
-}
-
-fn is_directory_name(directory_name: &str) -> bool {
-    let directory_path = std::path::Path::new(directory_name);
-    let mut components = directory_path.components();
-
-    matches!(components.next(), Some(std::path::Component::Normal(_))) && components.next().is_none()
 }

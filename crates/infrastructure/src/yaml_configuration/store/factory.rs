@@ -37,7 +37,9 @@ async fn open_configuration_file(
     let file_name = file_name.as_ref();
     let directory_path = directory_path.as_ref();
 
-    if Path::new(file_name).file_name() != Some(std::ffi::OsStr::new(file_name)) {
+    if !filesystem::is_valid_entry_name(file_name)
+        || Path::new(file_name).file_name() != Some(std::ffi::OsStr::new(file_name))
+    {
         return Err(filesystem::FilesystemError::InvalidFilesystemEntryName {
             entry_name: file_name.to_owned(),
         }

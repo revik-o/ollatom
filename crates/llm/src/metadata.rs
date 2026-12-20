@@ -26,6 +26,27 @@ pub struct NormalizedValue<T> {
     pub provenance: ValueProvenance,
 }
 
+impl<T> NormalizedValue<T> {
+    pub fn api_reported(value: T) -> Self {
+        Self {
+            value: Some(value),
+            provenance: ValueProvenance::ApiReported,
+        }
+    }
+    pub fn inferred(value: T) -> Self {
+        Self {
+            value: Some(value),
+            provenance: ValueProvenance::Inferred,
+        }
+    }
+    pub fn unknown() -> Self {
+        Self::default()
+    }
+    pub fn from_optional_api_reported(value: Option<T>) -> Self {
+        value.map_or_else(Self::unknown, Self::api_reported)
+    }
+}
+
 impl<T> Default for NormalizedValue<T> {
     fn default() -> Self {
         Self {

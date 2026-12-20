@@ -1,5 +1,6 @@
+use crate::CommitCompletion;
 use crate::FilesystemError;
-use cap_fs_ext::{DirExt, MetadataExt};
+use cap_fs_ext::DirExt;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use std::ffi::OsString;
@@ -7,29 +8,10 @@ use std::fs::canonicalize;
 use std::io::Error;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::watch;
-
-#[cfg(windows)]
-use cap_std::fs::Metadata;
-#[cfg(windows)]
-use std::io::ErrorKind;
 
 mod file;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum DirectoryIdentity {
-    #[cfg(unix)]
-    Unix {
-        device_identifier: u64,
-        inode_identifier: u64,
-    },
-
-    #[cfg(windows)]
-    Windows {
-        volume_identifier: Vec<u8>,
-        file_identifier: [u8; 16],
-    },
-}
+pub use crate::FilesystemIdentity as DirectoryIdentity;
 
 #[derive(Clone, Debug)]
 pub struct WorkspaceDirectory {
@@ -93,7 +75,7 @@ pub enum AtomicCommitStatus {
 
 pub struct AtomicCommitHandle {
     operation_identifier: AtomicCommitIdentifier,
-    completion_receiver: watch::Receiver<AtomicCommitStatus>,
+    completion: CommitCompletion,
 }
 
 impl WorkspaceDirectory {
@@ -123,16 +105,7 @@ impl WorkspaceDirectory {
             });
         }
 
-        #[cfg(unix)]
-        let filesystem_identity = {
-            DirectoryIdentity::Unix {
-                device_identifier: dir_metadata.dev(),
-                inode_identifier: dir_metadata.ino(),
-            }
-        };
-
-        #[cfg(windows)]
-        let filesystem_identity = directory_filesystem_identity(&canonical_directory_path, &dir_metadata)?;
+        let filesystem_identity = DirectoryIdentity::from_metadata(&canonical_directory_path, &dir_metadata)?;
 
         Ok(Self {
             directory: Arc::new(directory),
@@ -194,58 +167,6 @@ impl WorkspaceDirectory {
     }
 }
 
-#[cfg(windows)]
-fn directory_filesystem_identity(
-    canonical_directory_path: &Path,
-    opened_directory_metadata: &Metadata,
-) -> Result<DirectoryIdentity, FilesystemError> {
-    let file_identity = win_file_id::get_high_res_file_id(canonical_directory_path)
-        .map_err(|source| io_error(canonical_directory_path, source))?;
-
-    let win_file_id::FileId::HighRes {
-        volume_serial_number,
-        file_id,
-    } = file_identity
-    else {
-        return Err(io_error(
-            canonical_directory_path,
-            Error::new(
-                ErrorKind::Unsupported,
-                "high-resolution directory identity is unavailable",
-            ),
-        ));
-    };
-
-    let file_identifier_bytes = file_id.to_le_bytes();
-
-    let opened_file_identifier = u64::from_le_bytes([
-        file_identifier_bytes[0],
-        file_identifier_bytes[1],
-        file_identifier_bytes[2],
-        file_identifier_bytes[3],
-        file_identifier_bytes[4],
-        file_identifier_bytes[5],
-        file_identifier_bytes[6],
-        file_identifier_bytes[7],
-    ]);
-
-    let opened_volume_identifier = volume_serial_number & u64::from(u32::MAX);
-    let is_directory_changed = opened_directory_metadata.dev() != opened_volume_identifier
-        || opened_directory_metadata.ino() != opened_file_identifier;
-
-    if is_directory_changed {
-        return Err(io_error(
-            canonical_directory_path,
-            Error::new(ErrorKind::InvalidData, "directory identity changed while it was opened"),
-        ));
-    }
-
-    Ok(DirectoryIdentity::Windows {
-        volume_identifier: volume_serial_number.to_le_bytes().to_vec(),
-        file_identifier: file_id.to_le_bytes(),
-    })
-}
-
 impl WorkspaceRelativePath {
     pub fn new(path: impl AsRef<Path>) -> Result<Self, FilesystemError> {
         let path = path.as_ref();
@@ -276,6 +197,6 @@ fn map_open_error(path: &Path, source: Error) -> FilesystemError {
     io_error(path, source)
 }
 
-fn io_error(path: impl Into<PathBuf>, source: Error) -> FilesystemError {
+pub(crate) fn io_error(path: impl Into<PathBuf>, source: Error) -> FilesystemError {
     FilesystemError::from_input_output_operation(path, source)
 }

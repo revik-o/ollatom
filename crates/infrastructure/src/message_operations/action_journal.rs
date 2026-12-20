@@ -136,13 +136,31 @@ pub(crate) async fn insert_action_status_event(
     })
 }
 
+macro_rules! latest_action_status {
+    () => { "COALESCE((SELECT status_event.status FROM action_status_events AS status_event WHERE status_event.llm_action_id = action.id ORDER BY status_event.sequence_number DESC LIMIT 1), action.initial_status)" };
+}
+macro_rules! latest_action_sequence {
+    () => {
+        "COALESCE((SELECT MAX(sequence_number) FROM action_status_events WHERE llm_action_id = action.id), 1)"
+    };
+}
+macro_rules! unfinished_action_filter {
+    () => {
+        " NOT IN ('succeeded', 'failed', 'cancelled')"
+    };
+}
+
 pub(crate) async fn ensure_all_actions_are_terminal(
     database_transaction: &mut Transaction<'static, Sqlite>,
     message_id: MessageId,
 ) -> InfrastructureResult<()> {
-    let unfinished_action_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM llm_actions AS action WHERE action.message_id = ? AND COALESCE((SELECT status_event.status FROM action_status_events AS status_event WHERE status_event.llm_action_id = action.id ORDER BY status_event.sequence_number DESC LIMIT 1), action.initial_status) NOT IN ('succeeded', 'failed', 'cancelled')",
-    )
+    let unfinished_action_count: i64 = sqlx::query_scalar(concat!(
+        "SELECT COUNT(*) FROM llm_actions AS action WHERE action.message_id = ? AND ",
+        latest_action_status!(),
+        "",
+        unfinished_action_filter!(),
+        ""
+    ))
     .bind(message_id)
     .fetch_one(&mut **database_transaction)
     .await
@@ -161,9 +179,15 @@ pub(crate) async fn cancel_unfinished_actions(
     database_transaction: &mut Transaction<'static, Sqlite>,
     message_id: MessageId,
 ) -> InfrastructureResult<()> {
-    let action_rows = sqlx::query(
-        "SELECT action.id, COALESCE((SELECT MAX(sequence_number) FROM action_status_events WHERE llm_action_id = action.id), 1) AS latest_sequence_number, COALESCE((SELECT status_event.status FROM action_status_events AS status_event WHERE status_event.llm_action_id = action.id ORDER BY status_event.sequence_number DESC LIMIT 1), action.initial_status) AS status FROM llm_actions AS action WHERE action.message_id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled')",
-    )
+    let action_rows = sqlx::query(concat!(
+        "SELECT action.id, ",
+        latest_action_sequence!(),
+        " AS latest_sequence_number, ",
+        latest_action_status!(),
+        " AS status FROM llm_actions AS action WHERE action.message_id = ? AND status",
+        unfinished_action_filter!(),
+        ""
+    ))
     .bind(message_id)
     .fetch_all(&mut **database_transaction)
     .await
@@ -178,7 +202,7 @@ pub(crate) async fn cancel_unfinished_actions_in_active_suffix(
     first_sequence_number: u32,
 ) -> InfrastructureResult<()> {
     let action_rows = sqlx::query(
-        "SELECT action.id, COALESCE((SELECT MAX(sequence_number) FROM action_status_events WHERE llm_action_id = action.id), 1) AS latest_sequence_number, COALESCE((SELECT status_event.status FROM action_status_events AS status_event WHERE status_event.llm_action_id = action.id ORDER BY status_event.sequence_number DESC LIMIT 1), action.initial_status) AS status FROM messages AS message JOIN llm_actions AS action ON action.message_id = message.id WHERE message.chat_id = ? AND message.sequence_number >= ? AND message.validity = 'active' AND message.role = 'llm' AND message.llm_message_state = 'in_progress' AND status NOT IN ('succeeded', 'failed', 'cancelled')",
+        concat!("SELECT action.id, ", latest_action_sequence!(), " AS latest_sequence_number, ", latest_action_status!(), " AS status FROM messages AS message JOIN llm_actions AS action ON action.message_id = message.id WHERE message.chat_id = ? AND message.sequence_number >= ? AND message.validity = 'active' AND message.role = 'llm' AND message.llm_message_state = 'in_progress' AND status", unfinished_action_filter!(), ""),
     )
     .bind(chat_id)
     .bind(i64::from(first_sequence_number))

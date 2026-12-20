@@ -1,5 +1,8 @@
 use super::host::RunHost;
-use crate::{LlmError, RunEvent, ToolCall, ToolEvent, ToolFailure, ToolOutput};
+use crate::{
+    ControlledFutureOutcome, LlmError, RequiredCapability, RunEvent, ToolCall, ToolEvent, ToolFailure, ToolOutput,
+    ToolPlan,
+};
 impl RunHost {
     pub(super) async fn validate_tool_round(&self, round: u16, tool_calls: &[ToolCall]) -> Result<(), LlmError> {
         self.ensure_active()?;
@@ -130,7 +133,7 @@ impl RunHost {
             Some(authorization_grant) => authorization_grant,
             None => {
                 return self
-                    .finish_tool_failure(&tool_call, ToolFailure::Denied("not authorized".into()))
+                    .finish_tool_failure(&tool_call, denied_tool_failure(&tool_plan))
                     .await;
             }
         };
@@ -149,31 +152,54 @@ impl RunHost {
 
         let is_command = tool_call.name == crate::CommandBasicTool::ExecuteCommand.as_str();
         let _command_execution_guard = CommandExecutionGuard::new(&self.command_execution_active, is_command);
+        let mutation_path = if matches!(tool_call.name.as_str(), "write_file" | "edit_file") {
+            tool_plan
+                .required_capabilities
+                .iter()
+                .find_map(|capability| match capability {
+                    RequiredCapability::Filesystem {
+                        path,
+                        access: crate::FilesystemAccess::Modify,
+                    } => Some(path.clone()),
+                    _ => None,
+                })
+        } else {
+            None
+        };
         let mut execution_future = tool.execute(tool_plan, authorization_grant);
 
-        let tool_output = tokio::select! {
-            biased;
-            _ = self.stop.cancelled() => {
+        let outcome = self
+            .stop
+            .run_until_cancelled_or_timeout(timeout, &mut execution_future)
+            .await;
+        let mut tool_output = match outcome {
+            ControlledFutureOutcome::Cancelled => {
                 tool_stop.stop();
                 if is_command {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
                 }
 
-                let _ = self.events.emit(RunEvent::Tool(ToolEvent::Cancelled {
-                    call_id: tool_call.id.clone(),
-                    reason: "run cancelled".into(),
-                })).await;
+                let _ = self
+                    .events
+                    .emit(RunEvent::Tool(ToolEvent::Cancelled {
+                        call_id: tool_call.id.clone(),
+                        reason: "run cancelled".into(),
+                    }))
+                    .await;
 
                 return Err(LlmError::Cancelled);
-            },
-            _ = tokio::time::sleep(timeout) => {
+            }
+            ControlledFutureOutcome::TimedOut => {
                 tool_stop.stop();
 
                 if is_command {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
                 }
 
-                if self.overall_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+                if self
+                    .overall_deadline
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+                {
                     return Err(LlmError::Timeout("LLM run exceeded its overall deadline".into()));
                 }
 
@@ -181,16 +207,39 @@ impl RunHost {
                     tool_call.id.clone(),
                     ToolFailure::Timeout(format!("tool exceeded {timeout:?}")),
                 )
-            },
-            execution_result = &mut execution_future => {
-                match execution_result {
-                    Ok(tool_output) => tool_output,
-                    Err(failure) => ToolOutput::failure(tool_call.id.clone(), failure),
-                }
+            }
+            ControlledFutureOutcome::Completed(execution_result) => match execution_result {
+                Ok(tool_output) => tool_output,
+                Err(failure) => ToolOutput::failure(tool_call.id.clone(), failure),
             },
         };
 
-        self.finish_tool_output(&tool_call, tool_output).await
+        let mut loop_limit = None;
+        if let ToolOutput::Success { call_id, content } = &mut tool_output
+            && call_id == &tool_call.id
+        {
+            let mut state = self.state.lock().await;
+            if is_command {
+                state.file_mutations = FileMutationHistory::default();
+            } else if let Some(path) = mutation_path
+                && let Some(hash) = content.as_object_mut().and_then(|object| object.remove("content_hash"))
+                && let Some(hash) = hash.as_u64()
+            {
+                let (warning, exceeded) = state.file_mutations.record(path, hash);
+                if let Some(warning) = warning {
+                    content["warning"] = serde_json::Value::String(warning.clone());
+                    if exceeded {
+                        loop_limit = Some(warning);
+                    }
+                }
+            }
+        }
+
+        let output = self.finish_tool_output(&tool_call, tool_output).await?;
+        if let Some(message) = loop_limit {
+            return Err(LlmError::LoopLimit(message));
+        }
+        Ok(output)
     }
 }
 
@@ -213,5 +262,63 @@ impl Drop for CommandExecutionGuard<'_> {
         if self.is_command {
             self.active.store(false, std::sync::atomic::Ordering::Release);
         }
+    }
+}
+
+fn denied_tool_failure(plan: &ToolPlan) -> ToolFailure {
+    for capability in &plan.required_capabilities {
+        if let RequiredCapability::Command { program, arguments } = capability {
+            let mut message = format!(
+                "not authorized: command {}",
+                crate::policy_matching::normalize_command(program, arguments)
+            );
+            if arguments
+                .iter()
+                .any(|argument| argument == program || argument.contains(char::is_whitespace))
+            {
+                message.push_str(". Pass each argument separately without repeating program; for npm run build, use program: npm, arguments: [run, build]. Keep spaces inside a single argument only when they are part of that argument.");
+            }
+            return ToolFailure::Denied(message);
+        }
+    }
+    ToolFailure::Denied("not authorized".into())
+}
+
+#[derive(Default)]
+pub(super) struct FileMutationHistory {
+    states: std::collections::BTreeMap<std::path::PathBuf, std::collections::BTreeSet<u64>>,
+    repeated_states: std::collections::BTreeMap<std::path::PathBuf, u16>,
+    last_path: Option<std::path::PathBuf>,
+    consecutive_mutations: u16,
+}
+
+impl FileMutationHistory {
+    fn record(&mut self, path: std::path::PathBuf, hash: u64) -> (Option<String>, bool) {
+        if self.last_path.as_ref() == Some(&path) {
+            self.consecutive_mutations = self.consecutive_mutations.saturating_add(1);
+        } else {
+            self.last_path = Some(path.clone());
+            self.consecutive_mutations = 1;
+        }
+        let repeated = !self.states.entry(path.clone()).or_default().insert(hash);
+        let repetitions = self.repeated_states.entry(path.clone()).or_default();
+        if repeated {
+            *repetitions = repetitions.saturating_add(1);
+        }
+        let exceeded = *repetitions >= 3 || self.consecutive_mutations >= 6;
+        let warning = if repeated || self.consecutive_mutations >= 3 {
+            let reason = if repeated {
+                "This exact file content was already written"
+            } else {
+                "This file has been modified repeatedly"
+            };
+            Some(format!(
+                "{reason} at {} without an intervening command. Run a build or check to verify the current state, or change strategy before editing again.",
+                path.display()
+            ))
+        } else {
+            None
+        };
+        (warning, exceeded)
     }
 }

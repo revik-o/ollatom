@@ -10,7 +10,9 @@ Options:
   --optimize-context                Enable context compaction (default)
   --no-optimize-context             Disable context compaction
   --effort EFFORT                   Reasoning effort (default auto)
-  --sampling PROFILE                Sampling style: auto, precise, balanced, creative (default auto)
+  --sampling PROFILE                Sampling style: auto, precise, balanced, creative (default precise)
+  --max-rounds COUNT                Maximum provider rounds (default 32)
+  --overall-timeout-secs SECONDS    Overall model run timeout (default 1200)
   --temperature VALUE               Override sampling temperature
   --top-p VALUE                     Nucleus sampling threshold
   --top-k COUNT                     Maximum sampling candidates
@@ -39,6 +41,7 @@ pub struct StageConfiguration {
     pub log: PathBuf,
     pub model: String,
     pub options: LlmOptions,
+    pub max_rounds: u16,
     pub domains: BasicToolDomains,
     pub read_only_files: bool,
     pub command_patterns: Vec<String>,
@@ -62,6 +65,9 @@ impl StageConfiguration {
         let mut model = None;
         let mut options = LlmOptions::default();
         options.context.optimization = true;
+        options.generation.profile = llm::SamplingProfile::Precise;
+        options.transport.overall_timeout_ms = Some(1_200_000);
+        let mut max_rounds = 32;
         options.local.context_size = Some(16_384);
         let mut command_patterns = Vec::new();
         let mut command_options = SandboxedCommandOptions::new();
@@ -109,6 +115,21 @@ impl StageConfiguration {
                 "--log" => log = Some(PathBuf::from(value)),
                 "--model" => model = Some(utf8_value(value, &flag)?),
                 "--num-ctx" => options.local.context_size = Some(utf8_value(value, &flag)?.parse()?),
+                "--max-rounds" => {
+                    max_rounds = utf8_value(value, &flag)?.parse()?;
+                    if max_rounds == 0 {
+                        return Err("--max-rounds must be positive".into());
+                    }
+                }
+                "--overall-timeout-secs" => {
+                    let seconds: u64 = utf8_value(value, &flag)?.parse()?;
+                    options.transport.overall_timeout_ms = Some(
+                        seconds
+                            .checked_mul(1000)
+                            .filter(|milliseconds| *milliseconds > 0)
+                            .ok_or("--overall-timeout-secs must be positive and fit in milliseconds")?,
+                    );
+                }
                 "--effort" => options.reasoning.effort = utf8_value(value, &flag)?.parse()?,
                 "--sampling" => options.generation.profile = utf8_value(value, &flag)?.parse()?,
                 "--temperature" => options.generation.temperature = Some(utf8_value(value, &flag)?.parse()?),
@@ -159,6 +180,7 @@ impl StageConfiguration {
             log: log.ok_or("--log is required")?,
             model: normalize_model(model.as_deref())?,
             options,
+            max_rounds,
             domains,
             read_only_files,
             command_patterns,

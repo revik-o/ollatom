@@ -118,7 +118,7 @@ async fn execute_model_run(
                 .ok_or_else(|| LlmError::ProviderProtocol("Ollama provider round was not started".into()))?;
             emit_provider_round_finished(host, current_round).await?;
             run_progress.finish_current_round()?;
-            
+
             if round_result.finish_reason == FinishReason::Length
                 && request.options.context.optimization
                 && !length_retry_attempted
@@ -137,6 +137,7 @@ async fn execute_model_run(
                     request,
                     host,
                     &mut model_run_state.conversation_history,
+                    round_number,
                     limit,
                     observed_input_tokens,
                 )
@@ -150,6 +151,7 @@ async fn execute_model_run(
                         request,
                         host,
                         &mut model_run_state.conversation_history,
+                        round_number,
                         limit,
                         limit,
                     )
@@ -166,7 +168,7 @@ async fn execute_model_run(
                 }
 
                 let recovery_instruction = "The previous generation reached its token limit. Retry the current step with shorter reasoning and smaller changes.";
-                
+
                 if let Some(system) = model_run_state
                     .native_messages
                     .first_mut()
@@ -184,7 +186,7 @@ async fn execute_model_run(
                     "Ollama reached its generation length limit; retrying with a shorter step".into(),
                 ))
                 .await?;
-                
+
                 continue;
             }
             return Ok(completed_response(request, run_progress));

@@ -43,6 +43,7 @@ impl ContextOptimizer {
     pub(super) async fn optimize(
         &self,
         context_optimization_request: ContextOptimizationRequest,
+        events: &crate::events::EventDispatcher,
     ) -> Result<ContextOptimizationOutcome, LlmError> {
         if !self.options.context.optimization {
             return Ok(unchanged_outcome(context_optimization_request.history));
@@ -89,6 +90,14 @@ impl ContextOptimizer {
         {
             return Ok(unchanged_outcome(preserved_history));
         }
+
+        events
+            .emit(crate::RunEvent::ContextOptimizationStarted {
+                original_message_count: preserved_history.len(),
+                observed_input_tokens: context_optimization_request.observed_input_tokens,
+                input_token_limit: context_optimization_request.input_token_limit,
+            })
+            .await?;
 
         let (summary_text, summary_usage) = self
             .summarize(
@@ -167,7 +176,7 @@ impl ContextOptimizer {
                     "context optimization goal and summary exceed the input budget".into(),
                 ));
             }
-            
+
             let (segment, rest) = remaining.split_at(end);
             let response = self
                 .summarize_segment(
@@ -179,7 +188,7 @@ impl ContextOptimizer {
                     summary_output_limit,
                 )
                 .await?;
-                
+
             summary = response.assistant_rounds[0].text.trim().to_owned();
             usage.push(response.usage);
             remaining = rest;
@@ -197,7 +206,7 @@ impl ContextOptimizer {
                 ..Usage::default()
             }
         };
-        
+
         Ok((summary, usage))
     }
 
@@ -270,9 +279,12 @@ impl ContextOptimizer {
                     || !assistant_round.tool_calls.is_empty()
                     || !response.tool_executions.is_empty()
                 {
-                    return Err(LlmError::ProviderProtocol(
-                        "context optimization must finish normally without tool calls".into(),
-                    ));
+                    return Err(LlmError::ProviderProtocol(format!(
+                        "context optimization must finish normally without tool calls (finish_reason: {:?}, tool_calls: {}, tool_executions: {})",
+                        assistant_round.finish_reason,
+                        assistant_round.tool_calls.len(),
+                        response.tool_executions.len()
+                    )));
                 }
 
                 Ok(response)

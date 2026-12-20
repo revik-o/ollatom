@@ -126,3 +126,23 @@ async fn started_atomic_commit_has_definitive_completion() {
     assert_eq!(handle.wait().await, AtomicCommitStatus::Succeeded);
     assert_eq!(std::fs::read(temporary_directory.path().join("file")).unwrap(), b"new");
 }
+
+#[tokio::test]
+async fn commit_completion_reports_terminal_status_after_sender_disconnects() {
+    let (sender, completion) = filesystem::CommitCompletion::channel("test commit disconnected");
+    sender.send_replace(AtomicCommitStatus::Succeeded);
+    drop(sender);
+    assert_eq!(completion.status(), AtomicCommitStatus::Succeeded);
+    assert_eq!(completion.wait().await, AtomicCommitStatus::Succeeded);
+
+    let (sender, completion) = filesystem::CommitCompletion::channel("test commit disconnected");
+    drop(sender);
+    assert_eq!(
+        completion.status(),
+        AtomicCommitStatus::Failed("test commit disconnected".into())
+    );
+    assert_eq!(
+        completion.wait().await,
+        AtomicCommitStatus::Failed("test commit disconnected".into())
+    );
+}

@@ -2,6 +2,7 @@ use super::BasicToolConfiguration;
 use crate::ToolFailure;
 use filesystem::{AtomicCommitStatus, AtomicMetadataPolicy};
 use serde_json::{Value, json};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(super) async fn read_file_from_workspace(
     configuration: &BasicToolConfiguration,
@@ -32,9 +33,11 @@ pub(super) async fn write_file_from_workspace(
         return Err(ToolFailure::InvalidArguments("content is too large".into()));
     }
 
-    write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
+    let content_hash = write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
 
-    Ok(json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size}))
+    Ok(
+        json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size, "content_hash": content_hash}),
+    )
 }
 
 pub(super) async fn edit_file_from_workspace(
@@ -56,7 +59,7 @@ pub(super) async fn edit_file_from_workspace(
         .await
         .map_err(filesystem_operation_failure)?;
     let mut matches = content.match_indices(old_text);
-    
+
     let Some((index, _)) = matches.next() else {
         return Err(ToolFailure::InvalidArguments(
             "old_text was not found; read the file for the exact snippet or use write_file to replace the entire file"
@@ -69,32 +72,33 @@ pub(super) async fn edit_file_from_workspace(
     if content[next_boundary..].contains(old_text) {
         return Err(ToolFailure::InvalidArguments("old_text must match exactly once".into()));
     }
-    
+
     let result_size = content
         .len()
         .saturating_sub(old_text.len())
         .saturating_add(new_text.len());
-    
+
     if u64::try_from(result_size).unwrap_or(u64::MAX) > configuration.maximum_file_size {
         return Err(ToolFailure::InvalidArguments("edited content is too large".into()));
     }
-    
+
     let mut content = content;
-    
+
     content.replace_range(index..index.saturating_add(old_text.len()), new_text);
-    write_content(workspace_file, content.into_bytes()).await?;
-    Ok(json!({"tool": "edit_file", "path": tool_arguments["path"], "bytes": result_size}))
+    let content_hash = write_content(workspace_file, content.into_bytes()).await?;
+    Ok(json!({"tool": "edit_file", "path": tool_arguments["path"], "bytes": result_size, "content_hash": content_hash}))
 }
 
-async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<u8>) -> Result<(), ToolFailure> {
-    let commit = workspace_file
-        .prepare_atomic_write(contents, AtomicMetadataPolicy::PreserveSupported)
+async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<u8>) -> Result<u64, ToolFailure> {
+    let mut hasher = DefaultHasher::new();
+    contents.hash(&mut hasher);
+    let content_hash = hasher.finish();
+    let status = workspace_file
+        .write_atomically(contents, AtomicMetadataPolicy::PreserveSupported)
         .await
-        .map_err(filesystem_operation_failure)?
-        .start_commit()
         .map_err(filesystem_operation_failure)?;
 
-    match commit.wait().await {
+    match status {
         AtomicCommitStatus::Succeeded => {}
         AtomicCommitStatus::Failed(error) => return Err(ToolFailure::Execution(error)),
         AtomicCommitStatus::Pending => {
@@ -104,7 +108,7 @@ async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<
         }
     }
 
-    Ok(())
+    Ok(content_hash)
 }
 
 pub(super) async fn create_directory_from_workspace(

@@ -1,6 +1,6 @@
 use crate::{
-    InteractionId, InteractionReply, InteractionRequest, LlmError, RunEvent, StopToken, events::EventDispatcher,
-    ids::allocate_monotonic_identifier,
+    ControlledFutureOutcome, InteractionId, InteractionReply, InteractionRequest, LlmError, RunEvent, StopToken,
+    events::EventDispatcher, ids::allocate_monotonic_identifier,
 };
 use std::{
     collections::BTreeMap,
@@ -61,11 +61,12 @@ impl InteractionHub {
             .emit(RunEvent::InteractionRequested(create_request(interaction_id)))
             .await?;
 
-        tokio::select! {
-            _ = stop_token.cancelled() => Err(LlmError::Cancelled),
-            reply = reply_receiver => reply.map_err(|_| {
-                LlmError::InteractionAlreadyResolved(interaction_id)
-            }),
+        match stop_token.run_until_cancelled(reply_receiver).await {
+            ControlledFutureOutcome::Completed(reply) => {
+                reply.map_err(|_| LlmError::InteractionAlreadyResolved(interaction_id))
+            }
+            ControlledFutureOutcome::Cancelled => Err(LlmError::Cancelled),
+            ControlledFutureOutcome::TimedOut => unreachable!(),
         }
     }
 

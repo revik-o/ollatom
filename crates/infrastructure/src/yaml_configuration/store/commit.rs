@@ -2,6 +2,7 @@ use super::super::YamlConfigurationError;
 use super::{
     ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitRegistry, ConfigurationCommitStatus,
 };
+use filesystem::CommitCompletion;
 use std::path::Path;
 use tokio::sync::watch;
 
@@ -16,17 +17,11 @@ impl ConfigurationCommitHandle {
     }
 
     pub fn status(&self) -> ConfigurationCommitStatus {
-        commit_status(&self.completion_receiver)
+        self.completion.status()
     }
 
-    pub async fn wait(mut self) -> ConfigurationCommitStatus {
-        while *self.completion_receiver.borrow() == ConfigurationCommitStatus::Pending {
-            if self.completion_receiver.changed().await.is_err() {
-                break;
-            }
-        }
-
-        let status = commit_status(&self.completion_receiver);
+    pub async fn wait(self) -> ConfigurationCommitStatus {
+        let status = self.completion.wait().await;
 
         self.coordinator
             .commit_registry
@@ -43,7 +38,7 @@ impl ConfigurationCommitRegistry {
         (
             ConfigurationCommitIdentifier,
             watch::Sender<ConfigurationCommitStatus>,
-            watch::Receiver<ConfigurationCommitStatus>,
+            CommitCompletion,
         ),
         YamlConfigurationError,
     > {
@@ -60,7 +55,8 @@ impl ConfigurationCommitRegistry {
         }
 
         let operation_identifier = next_configuration_commit_identifier(file_path)?;
-        let (completion_sender, completion_receiver) = watch::channel(ConfigurationCommitStatus::Pending);
+        let (completion_sender, completion_receiver) =
+            CommitCompletion::channel("configuration commit task disconnected");
 
         statuses.insert(operation_identifier, completion_receiver.clone());
 
@@ -77,7 +73,7 @@ impl ConfigurationCommitRegistry {
             source: std::io::Error::other("commit result registry is poisoned"),
         })?;
 
-        Ok(statuses.get(&operation_identifier).map(commit_status))
+        Ok(statuses.get(&operation_identifier).map(CommitCompletion::status))
     }
 
     pub(crate) fn acknowledge(
@@ -90,7 +86,7 @@ impl ConfigurationCommitRegistry {
             source: std::io::Error::other("commit result registry is poisoned"),
         })?;
 
-        let Some(status) = statuses.get(&operation_identifier).map(commit_status) else {
+        let Some(status) = statuses.get(&operation_identifier).map(CommitCompletion::status) else {
             return Ok(None);
         };
 
@@ -107,20 +103,10 @@ impl ConfigurationCommitRegistry {
         };
         let is_resolved = statuses
             .get(&operation_identifier)
-            .is_some_and(|receiver| commit_status(receiver) != ConfigurationCommitStatus::Pending);
+            .is_some_and(|receiver| receiver.status() != ConfigurationCommitStatus::Pending);
 
         if is_resolved {
             statuses.remove(&operation_identifier);
         }
     }
-}
-
-fn commit_status(receiver: &watch::Receiver<ConfigurationCommitStatus>) -> ConfigurationCommitStatus {
-    let status = receiver.borrow().clone();
-
-    if status == ConfigurationCommitStatus::Pending && receiver.has_changed().is_err() {
-        return ConfigurationCommitStatus::Failed("configuration commit task disconnected".into());
-    }
-
-    status
 }

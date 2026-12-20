@@ -1,3 +1,16 @@
+macro_rules! execute_operation {
+    ($this:expr, $transaction:ident, $operation:block) => {{
+        let result = match $this.database_transaction_mut() {
+            Ok($transaction) => $operation,
+            Err(error) => Err(error),
+        };
+        if result.is_err() {
+            $this.operation_failed = true;
+        }
+        result
+    }};
+}
+
 mod chat_api;
 mod message_api;
 mod project_api;
@@ -93,27 +106,15 @@ impl InfrastructureTransaction {
         })
     }
 
-    fn record_operation_result<ReturnValue>(
-        &mut self,
-        operation_result: InfrastructureResult<ReturnValue>,
-    ) -> InfrastructureResult<ReturnValue> {
-        if operation_result.is_err() {
-            self.operation_failed = true;
-        }
-
-        operation_result
-    }
-
     async fn set_boolean_setting(
         &mut self,
         setting: BooleanEntitySetting,
         column_value: bool,
         entity_id: Vec<u8>,
     ) -> InfrastructureResult<bool> {
-        let operation_result =
-            set_boolean_entity_value(self.database_transaction_mut()?, setting, column_value, entity_id).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            set_boolean_entity_value(transaction, setting, column_value, entity_id).await
+        })
     }
 
     async fn set_usage_setting(
@@ -122,9 +123,8 @@ impl InfrastructureTransaction {
         column_value: u8,
         entity_id: Vec<u8>,
     ) -> InfrastructureResult<bool> {
-        let operation_result =
-            set_usage_entity_value(self.database_transaction_mut()?, setting, column_value, entity_id).await;
-
-        self.record_operation_result(operation_result)
+        execute_operation!(self, transaction, {
+            set_usage_entity_value(transaction, setting, column_value, entity_id).await
+        })
     }
 }
