@@ -22,8 +22,8 @@ pub enum LlmError {
     ModelNotFound(ModelId),
     #[error("provider is unavailable: {0}")]
     Unavailable(String),
-    #[error("unsupported reasoning effort: {0}")]
-    UnsupportedEffort(String),
+    #[error("unsupported reasoning configuration: {0}")]
+    UnsupportedReasoning(String),
     #[error("unsupported option: {0}")]
     UnsupportedOption(String),
     #[error("invalid request: {0}")]

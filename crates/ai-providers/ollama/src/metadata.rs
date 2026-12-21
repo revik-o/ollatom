@@ -5,12 +5,15 @@ use super::{
     },
     metadata_values::{NativeCapabilities, parse_parameter_value},
 };
-use llm::{CapabilitySupport, ModelCapability, ModelId, ModelInfo, ProviderCapabilities, ProviderId, ReasoningEffort};
+use llm::{CapabilitySupport, ModelCapability, ModelId, ModelInfo, ProviderId, ReasoningControlCapabilities};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 mod capabilities;
+mod reasoning;
+
+pub(crate) use reasoning::extract_reasoning_capabilities;
 
 pub(super) use capabilities::provider_capabilities;
 
@@ -67,15 +70,14 @@ pub(super) fn create_model_info(
     let mut capabilities = provider_capabilities();
 
     native_model_capabilities.apply(&mut capabilities);
-    apply_exact_reasoning_efforts(&mut capabilities, &model_details_value);
-
-    if sources.model_details.get("capabilities").is_some() {
+    capabilities.reasoning = extract_reasoning_capabilities(&model_details_value);
+    if let Some(reasoning_control) = &capabilities.reasoning.value {
         capabilities.features.insert(
-            ModelCapability::ChatCompletion,
-            if native_model_capabilities.contains("completion") {
-                CapabilitySupport::Supported
-            } else {
+            ModelCapability::Reasoning,
+            if matches!(reasoning_control, ReasoningControlCapabilities::Unsupported) {
                 CapabilitySupport::Unsupported
+            } else {
+                CapabilitySupport::Supported
             },
         );
     }
@@ -106,94 +108,6 @@ pub(super) fn create_model_info(
             parameter_count,
             native_model_capabilities.names(),
         ),
-    }
-}
-
-fn model_supports_thinking(model_details: &Value) -> Option<bool> {
-    let capabilities = NativeCapabilities::from_model(model_details);
-    capabilities.valid_array().then(|| capabilities.contains("thinking"))
-}
-
-pub(crate) fn model_default_thinking(model_details: &Value) -> Option<bool> {
-    match model_details.pointer("/thinking/default") {
-        Some(Value::Bool(enabled)) => return Some(*enabled),
-        Some(Value::String(value)) if value.eq_ignore_ascii_case("true") => return Some(true),
-        Some(Value::String(value)) if value.eq_ignore_ascii_case("false") => return Some(false),
-        Some(Value::String(value)) => {
-            if let Ok(effort) = value.parse::<ReasoningEffort>()
-                && effort != ReasoningEffort::Auto
-            {
-                return Some(effort != ReasoningEffort::None);
-            }
-        }
-        _ => {}
-    }
-
-    model_supports_thinking(model_details)
-}
-
-pub(crate) fn uses_boolean_thinking(model_details: &Value) -> bool {
-    model_supports_thinking(model_details).unwrap_or(false)
-        && !model_details
-            .pointer("/model_info/general.architecture")
-            .and_then(Value::as_str)
-            .is_some_and(|name| name.eq_ignore_ascii_case("gptoss"))
-        && !model_details
-            .pointer("/details/family")
-            .and_then(Value::as_str)
-            .is_some_and(|name| name.eq_ignore_ascii_case("gptoss"))
-        && !model_details
-            .pointer("/thinking/values")
-            .and_then(Value::as_array)
-            .is_some_and(|values| values.iter().any(Value::is_string))
-}
-
-fn apply_exact_reasoning_efforts(capabilities: &mut ProviderCapabilities, model_details: &Value) {
-    if uses_boolean_thinking(model_details) {
-        for effort in [
-            ReasoningEffort::Low,
-            ReasoningEffort::Medium,
-            ReasoningEffort::High,
-            ReasoningEffort::Max,
-        ] {
-            capabilities
-                .reasoning_efforts
-                .insert(effort, CapabilitySupport::Supported);
-        }
-    }
-
-    let Some(thinking_metadata) = model_details.get("thinking") else {
-        return;
-    };
-
-    let mut supported_values = thinking_metadata
-        .get("values")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
-
-    if let Some(default_value) = thinking_metadata.get("default") {
-        supported_values.push(default_value);
-    }
-
-    for supported_value in supported_values {
-        let reasoning_effort = match supported_value {
-            Value::Bool(false) => Some(ReasoningEffort::None),
-            Value::Bool(true) => Some(ReasoningEffort::Auto),
-            Value::String(value) => match value.to_ascii_lowercase().as_str() {
-                "false" => Some(ReasoningEffort::None),
-                "xhigh" => Some(ReasoningEffort::ExtraHigh),
-                _ => value.parse().ok(),
-            },
-            _ => None,
-        };
-
-        if let Some(reasoning_effort) = reasoning_effort {
-            capabilities
-                .reasoning_efforts
-                .insert(reasoning_effort, CapabilitySupport::Supported);
-        }
     }
 }
 

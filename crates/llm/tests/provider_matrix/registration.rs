@@ -26,6 +26,16 @@ fn duplicate_provider_registrations_are_rejected() {
     ));
 }
 
+#[test]
+fn registered_provider_identifiers_only_include_configured_providers() {
+    let runtime = local_runtime_without_default();
+
+    assert_eq!(
+        runtime.registered_provider_identifiers().cloned().collect::<Vec<_>>(),
+        vec![ProviderId::from(BuiltInProvider::LmStudio)]
+    );
+}
+
 #[tokio::test]
 async fn requests_for_unregistered_providers_are_rejected() {
     let runtime = local_runtime_without_default();

@@ -41,6 +41,10 @@ impl LlmRuntime {
         RequestBuilder::new(Some(self.clone()), provider)
     }
 
+    pub fn registered_provider_identifiers(&self) -> impl Iterator<Item = &ProviderId> {
+        self.inner.providers.keys()
+    }
+
     pub fn cancel(&self, run_id: impl Into<crate::RunId>) -> bool {
         let run_identifier = run_id.into();
         self.inner.active.lock().ok().is_some_and(|active_runs| {

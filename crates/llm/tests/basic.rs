@@ -2,7 +2,7 @@
 fn fluent_request_builder_accepts_the_complete_developer_surface() {
     let _request = llm::Llm::init("ollama")
         .model("qwen3:4b")
-        .effort("medium")
+        .reasoning("medium")
         .sampling(llm::SamplingProfile::Precise)
         .temperature(0.35)
         .min_p(0.05)
@@ -58,4 +58,27 @@ fn existing_generation_options_without_a_sampling_profile_default_to_auto() {
         llm::SamplingProfile::Balanced
     );
     assert!("unknown".parse::<llm::SamplingProfile>().is_err());
+}
+
+#[test]
+fn boolean_reasoning_modes_cannot_be_granular_levels() {
+    for reasoning_mode in ["enabled", "disabled", " Enabled ", "DISABLED"] {
+        assert!(matches!(
+            llm::ReasoningLevel::new(reasoning_mode),
+            Err(llm::LlmError::UnsupportedReasoning(_))
+        ));
+        assert!(matches!(
+            format!("level:{}", reasoning_mode.trim()).parse::<llm::ReasoningMode>(),
+            Err(llm::LlmError::UnsupportedReasoning(_))
+        ));
+        assert!(serde_json::from_value::<llm::ReasoningLevel>(serde_json::json!(reasoning_mode)).is_err());
+    }
+    assert_eq!(
+        "enabled".parse::<llm::ReasoningMode>().unwrap(),
+        llm::ReasoningMode::Enabled
+    );
+    assert_eq!(
+        "disabled".parse::<llm::ReasoningMode>().unwrap(),
+        llm::ReasoningMode::Disabled
+    );
 }

@@ -28,6 +28,34 @@ export interface StartupSnapshot {
   chrome: WindowChromeMetrics;
 }
 
+export interface LlmModelSummary {
+  provider: string;
+  providerName: string;
+  id: string;
+  displayName: string;
+}
+
+export type ValueProvenance = 'api_reported' | 'static_catalog' | 'inferred' | 'unknown';
+
+export type GranularReasoningDefault = { mode: 'disabled' } | { mode: 'level'; level: string };
+
+export type ModelReasoningCapabilities =
+  | { kind: 'unknown'; provenance: ValueProvenance }
+  | { kind: 'unsupported'; provenance: ValueProvenance }
+  | {
+      kind: 'boolean';
+      canDisable: boolean;
+      defaultEnabled: boolean | null;
+      provenance: ValueProvenance;
+    }
+  | {
+      kind: 'granular';
+      levels: readonly string[];
+      canDisable: boolean;
+      default: GranularReasoningDefault | null;
+      provenance: ValueProvenance;
+    };
+
 @Injectable({ providedIn: 'root' })
 export class IpcService {
   public isIPCRuntime(): boolean {
@@ -44,6 +72,20 @@ export class IpcService {
 
   public setApplicationConfigValue(key: string, value: ApplicationConfigValue): Promise<Status> {
     return invoke<Status>('set_application_config_value', { key, value });
+  }
+
+  public listLocalModels(): Promise<readonly LlmModelSummary[]> {
+    return invoke<readonly LlmModelSummary[]>('list_local_models');
+  }
+
+  public getModelReasoningCapabilities(
+    provider: string,
+    model: string,
+  ): Promise<ModelReasoningCapabilities> {
+    return invoke<ModelReasoningCapabilities>('get_model_reasoning_capabilities', {
+      provider,
+      model,
+    });
   }
 
   public setWindowInteractiveRegions(

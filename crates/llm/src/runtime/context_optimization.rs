@@ -2,7 +2,7 @@ use super::context_optimization_host::ContextOptimizationProviderHost;
 use crate::{
     ContentBlock, ContextOptimizationOutcome, ContextOptimizationRequest, ContextOverflowPolicy, ConversationMessage,
     ConversationRole, LlmError, LlmOptions, LlmProvider, ModelId, ProviderId, ProviderRunOutcome, ProviderRunRequest,
-    ReasoningEffort, RunId, RunLimits, StopToken, Usage, UserMessage,
+    ReasoningMode, RunId, RunLimits, StopToken, Usage, UserMessage,
 };
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ impl ContextOptimizer {
         }
 
         let preserved_history = context_optimization_request.history;
-        
+
         let Some(active_goal_index) = preserved_history
             .iter()
             .rposition(|message| message.role == ConversationRole::User)
@@ -229,7 +229,8 @@ impl ContextOptimizer {
         optimization_options.context.overflow_policy = Some(ContextOverflowPolicy::Error);
         optimization_options.generation.max_output_tokens = Some(summary_output_limit);
         optimization_options.generation.stop_sequences = None;
-        optimization_options.reasoning.effort = ReasoningEffort::None;
+        optimization_options.reasoning.mode = ReasoningMode::Disabled;
+        optimization_options.handling = crate::OptionHandlingMode::BestEffort;
         optimization_options.reasoning.budget_tokens = None;
 
         let context_optimization_host = Arc::new(ContextOptimizationProviderHost::new(self.stop_token.clone()));

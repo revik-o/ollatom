@@ -1,7 +1,7 @@
 use super::RequestData;
 use crate::{
     AllowedPermissions, ApprovalDecision, ApprovalRequest, ConversationMessage, IntoModelId, IntoProviderId, LlmError,
-    LlmOptions, LlmRun, ProviderId, ReasoningEffort, RunLimits, RunPolicy, SamplingProfile, TrustedFolder, UserMessage,
+    LlmOptions, LlmRun, ProviderId, ReasoningMode, RunLimits, RunPolicy, SamplingProfile, TrustedFolder, UserMessage,
 };
 use std::{future::Future, marker::PhantomData, path::PathBuf, sync::Arc};
 
@@ -28,7 +28,7 @@ impl<State> RequestBuilder<State> {
                 provider,
                 model: None,
                 options: LlmOptions::default(),
-                explicit_effort: None,
+                explicit_reasoning_mode: None,
                 system_prompt: None,
                 context: Vec::new(),
                 user_message: None,
@@ -52,14 +52,14 @@ impl<State> RequestBuilder<State> {
         self
     }
 
-    pub fn effort<Effort>(mut self, effort: Effort) -> Self
+    pub fn reasoning<ReasoningModeInput>(mut self, reasoning_mode: ReasoningModeInput) -> Self
     where
-        Effort: TryInto<ReasoningEffort>,
-        Effort::Error: std::fmt::Display,
+        ReasoningModeInput: TryInto<ReasoningMode>,
+        ReasoningModeInput::Error: std::fmt::Display,
     {
-        match effort.try_into() {
-            Ok(effort) => self.data.explicit_effort = Some(effort),
-            Err(error) => self.set_error(LlmError::UnsupportedEffort(error.to_string())),
+        match reasoning_mode.try_into() {
+            Ok(reasoning_mode) => self.data.explicit_reasoning_mode = Some(reasoning_mode),
+            Err(error) => self.set_error(LlmError::UnsupportedReasoning(error.to_string())),
         }
 
         self
@@ -142,7 +142,7 @@ impl<State> RequestBuilder<State> {
         for port in ports {
             self.data.policy.add_trusted_local_port(port);
         }
-        
+
         self
     }
 

@@ -1,6 +1,6 @@
 use llm::{
     CapabilitySupport, GENERATION_OPTION_KEYS, LOCAL_RUNTIME_OPTION_KEYS, LocalOptionPhase, ModelCapability,
-    ProviderCapabilities, ReasoningEffort,
+    NormalizedValue, ProviderCapabilities,
 };
 use std::collections::BTreeMap;
 
@@ -15,16 +15,6 @@ pub(crate) fn provider_capabilities() -> ProviderCapabilities {
         (ModelCapability::Files, CapabilitySupport::Unsupported),
         (ModelCapability::StructuredOutput, CapabilitySupport::Unsupported),
     ]);
-    let reasoning_efforts = BTreeMap::from([
-        (ReasoningEffort::Auto, CapabilitySupport::Supported),
-        (ReasoningEffort::None, CapabilitySupport::Supported),
-        (ReasoningEffort::Minimal, CapabilitySupport::Unsupported),
-        (ReasoningEffort::Low, CapabilitySupport::Unknown),
-        (ReasoningEffort::Medium, CapabilitySupport::Unknown),
-        (ReasoningEffort::High, CapabilitySupport::Unknown),
-        (ReasoningEffort::ExtraHigh, CapabilitySupport::Unsupported),
-        (ReasoningEffort::Max, CapabilitySupport::Unknown),
-    ]);
     let generation_options = supported_options(GENERATION_OPTION_KEYS);
     let local_runtime_options = supported_options(LOCAL_RUNTIME_OPTION_KEYS);
     let local_option_phases = LOCAL_RUNTIME_OPTION_KEYS
@@ -34,7 +24,8 @@ pub(crate) fn provider_capabilities() -> ProviderCapabilities {
 
     ProviderCapabilities {
         features,
-        reasoning_efforts,
+        reasoning: NormalizedValue::unknown(),
+        reasoning_token_budget: CapabilitySupport::Unsupported,
         generation_options,
         local_runtime_options,
         local_option_phases,

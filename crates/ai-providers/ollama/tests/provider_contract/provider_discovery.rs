@@ -135,7 +135,11 @@ async fn missing_model_report_preserves_the_exact_requested_identifier() {
 #[tokio::test]
 async fn public_options_map_to_the_native_ollama_fields() {
     let scripted_server = ScriptedServer::start(vec![
-        ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion", "thinking"]})),
+        ScriptedResponse::json(
+            200,
+            "OK",
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": true}}),
+        ),
         ScriptedResponse::stream(
             json!({
                 "message": {"role": "assistant", "content": "done"},
@@ -170,7 +174,7 @@ async fn public_options_map_to_the_native_ollama_fields() {
     let outcome = runtime
         .request(BuiltInProvider::Ollama)
         .options(options)
-        .effort(llm::ReasoningEffort::High)
+        .reasoning(llm::ReasoningMode::Enabled)
         .user_message("hello")
         .send()
         .unwrap()

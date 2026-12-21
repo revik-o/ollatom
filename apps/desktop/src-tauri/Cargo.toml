@@ -25,6 +25,8 @@ tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
 infrastructure = { version = "0.0.1", path = "../../../crates/infrastructure" }
+llm = { version = "0.0.1", path = "../../../crates/llm" }
+ollama = { version = "0.0.1", path = "../../../crates/ai-providers/ollama" }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"

@@ -1,5 +1,34 @@
 use super::*;
 
+#[test]
+fn reasoning_control_supports_only_advertised_modes() {
+    let capabilities = ReasoningControlCapabilities::Granular {
+        levels: vec![ReasoningLevel::new("xhigh").unwrap()],
+        can_disable: false,
+        default: None,
+    };
+    assert_eq!(
+        capabilities.supports_mode(&ReasoningMode::Auto),
+        CapabilitySupport::Supported
+    );
+    assert_eq!(
+        capabilities.supports_mode(&ReasoningMode::Disabled),
+        CapabilitySupport::Unsupported
+    );
+    assert_eq!(
+        capabilities.supports_mode(&ReasoningMode::Enabled),
+        CapabilitySupport::Unsupported
+    );
+    assert_eq!(
+        capabilities.supports_mode(&"xhigh".parse().unwrap()),
+        CapabilitySupport::Supported
+    );
+    assert_eq!(
+        capabilities.supports_mode(&"high".parse().unwrap()),
+        CapabilitySupport::Unsupported
+    );
+}
+
 #[tokio::test]
 async fn all_six_builtin_ids_share_the_same_facade_contract() {
     let mut builder = LlmRuntime::builder();
@@ -83,7 +112,9 @@ async fn strict_and_best_effort_option_negotiation_are_distinct() {
     best_effort.generation.temperature = Some(0.5);
     runtime
         .request("ollama")
-        .effort(ReasoningEffort::High)
+        .reasoning(ReasoningMode::Level {
+            level: ReasoningLevel::new("high").unwrap(),
+        })
         .options(best_effort)
         .user_message("hello")
         .send()
@@ -93,7 +124,12 @@ async fn strict_and_best_effort_option_negotiation_are_distinct() {
     let recorded_requests = provider.recorded_requests.lock().unwrap();
     let request = recorded_requests.last().unwrap();
     assert_eq!(request.options.generation.temperature, None);
-    assert_eq!(request.options.reasoning.effort, ReasoningEffort::High);
+    assert_eq!(
+        request.options.reasoning.mode,
+        ReasoningMode::Level {
+            level: ReasoningLevel::new("high").unwrap()
+        }
+    );
 }
 
 #[tokio::test]
@@ -130,7 +166,7 @@ async fn keep_alive_uses_its_public_capability_name() {
 }
 
 #[tokio::test]
-async fn auto_preserves_native_reasoning_but_explicit_unsupported_effort_fails() {
+async fn auto_preserves_native_reasoning_but_explicit_unsupported_reasoning_fails() {
     let mut capabilities = ProviderCapabilities::default();
     capabilities
         .features
@@ -149,18 +185,20 @@ async fn auto_preserves_native_reasoning_but_explicit_unsupported_effort_fails()
         .await
         .unwrap();
     assert_eq!(
-        provider.recorded_requests.lock().unwrap()[0].options.reasoning.effort,
-        ReasoningEffort::Auto
+        provider.recorded_requests.lock().unwrap()[0].options.reasoning.mode,
+        ReasoningMode::Auto
     );
     assert!(matches!(
         runtime
             .request("lm-studio")
-            .effort(ReasoningEffort::High)
+            .reasoning(ReasoningMode::Level {
+                level: ReasoningLevel::new("high").unwrap()
+            })
             .user_message("think")
             .send()
             .expect("run should start")
             .await,
-        Err(LlmError::UnsupportedEffort(_))
+        Err(LlmError::UnsupportedReasoning(_))
     ));
 }
 
@@ -217,7 +255,9 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
     let result = runtime
         .request(BuiltInProvider::Claude)
         .sampling(SamplingProfile::Precise)
-        .effort(ReasoningEffort::High)
+        .reasoning(ReasoningMode::Level {
+            level: ReasoningLevel::new("high").unwrap(),
+        })
         .user_message("soft intent")
         .send()
         .unwrap()
@@ -250,7 +290,9 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
         .sampling(SamplingProfile::Creative)
         .temperature(0.35)
         .min_p(0.05)
-        .effort(ReasoningEffort::High)
+        .reasoning(ReasoningMode::Level {
+            level: ReasoningLevel::new("high").unwrap(),
+        })
         .user_message("best effort overrides")
         .send()
         .unwrap();
@@ -266,7 +308,12 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
     assert!(warnings.iter().any(|message| message.contains("min_probability")));
     let recorded_requests = provider.recorded_requests.lock().unwrap();
     let request = recorded_requests.last().unwrap();
-    assert_eq!(request.options.reasoning.effort, ReasoningEffort::High);
+    assert_eq!(
+        request.options.reasoning.mode,
+        ReasoningMode::Level {
+            level: ReasoningLevel::new("high").unwrap()
+        }
+    );
     assert_eq!(
         request.options.generation,
         GenerationOptions {

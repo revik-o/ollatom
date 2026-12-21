@@ -27,6 +27,10 @@ h1 {
   background: var(--color-surface);
 }
 
+.design-system__component + .design-system__component {
+  margin-top: 16px;
+}
+
 h2 {
   margin: 0 0 16px;
   font-size: 16px;

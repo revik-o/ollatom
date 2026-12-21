@@ -1,6 +1,6 @@
 use llm::{
-    ContextOverflowPolicy, LlmError, LocalOptionPhase, ModelProfileCatalog, ModelThinkingMode, OptionHandlingMode,
-    ProviderRunRequest, ReasoningEffort,
+    CapabilitySupport, ContextOverflowPolicy, GranularReasoningDefault, LlmError, LocalOptionPhase, ModelProfileCatalog,
+    ModelThinkingMode, OptionHandlingMode, ProviderRunRequest, ReasoningControlCapabilities, ReasoningMode,
 };
 use serde_json::{Map, Value, json};
 
@@ -9,30 +9,10 @@ pub(crate) fn build_options(
     model_details: &Value,
 ) -> Result<(Map<String, Value>, Option<Value>, Vec<String>), LlmError> {
     let options = &request.options;
-    let native_reasoning = match options.reasoning.effort {
-        ReasoningEffort::Auto => None,
-        ReasoningEffort::None => Some(json!(false)),
-        ReasoningEffort::Minimal | ReasoningEffort::ExtraHigh => {
-            return Err(LlmError::UnsupportedEffort(format!("{:?}", options.reasoning.effort)));
-        }
-        ReasoningEffort::Low | ReasoningEffort::Medium | ReasoningEffort::High | ReasoningEffort::Max
-            if crate::metadata::uses_boolean_thinking(model_details) =>
-        {
-            Some(json!(true))
-        }
-        ReasoningEffort::Low => Some(json!("low")),
-        ReasoningEffort::Medium => Some(json!("medium")),
-        ReasoningEffort::High => Some(json!("high")),
-        ReasoningEffort::Max => Some(json!("max")),
-    };
-
+    let mut warnings = Vec::new();
     let catalog = ModelProfileCatalog::built_in()?;
-    let thinking_enabled = match native_reasoning.as_ref() {
-        Some(Value::Bool(enabled)) => *enabled,
-        Some(Value::String(_)) => true,
-        _ => crate::metadata::model_default_thinking(model_details)
-            .unwrap_or_else(|| catalog.thinking_mode(&request.model) != ModelThinkingMode::Auto),
-    };
+    let (native_reasoning, thinking_enabled) =
+        resolve_native_think_parameter(request, model_details, &catalog, &mut warnings)?;
 
     let sampling = catalog.resolve(&request.model, thinking_enabled, &options.generation);
 
@@ -78,7 +58,6 @@ pub(crate) fn build_options(
         native_options.insert("num_thread".into(), json!(value));
     }
 
-    let mut warnings = Vec::new();
     let mut unsupported = |key: String, warning: &str| -> Result<(), LlmError> {
         if options.handling == OptionHandlingMode::Strict {
             return Err(LlmError::UnsupportedOption(key));
@@ -137,5 +116,74 @@ fn configure_native_context_overflow(request: &ProviderRunRequest, native_option
     if let Some(native_truncation) = native_truncation {
         native_options.insert("truncate".into(), json!(native_truncation));
         native_options.insert("shift".into(), json!(native_truncation));
+    }
+}
+
+fn resolve_native_think_parameter(
+    request: &ProviderRunRequest,
+    model_details: &Value,
+    catalog: &ModelProfileCatalog,
+    warnings: &mut Vec<String>,
+) -> Result<(Option<Value>, bool), LlmError> {
+    let capabilities = crate::metadata::extract_reasoning_capabilities(model_details).value;
+    let reasoning_mode = &request.options.reasoning.mode;
+
+    let reasoning_mode_support = capabilities
+        .as_ref()
+        .map_or(CapabilitySupport::Unknown, |reasoning_control| {
+            reasoning_control.supports_mode(reasoning_mode)
+        });
+
+    let effective_reasoning_mode =
+        if *reasoning_mode == ReasoningMode::Auto || reasoning_mode_support == CapabilitySupport::Supported {
+            reasoning_mode
+        } else {
+            let reason = match reasoning_mode_support {
+                CapabilitySupport::Unknown => "support is unknown",
+                _ => "mode is unsupported",
+            };
+
+            let warning_message = format!("model {} reasoning mode {reasoning_mode:?}: {reason}", request.model);
+            
+            if request.options.handling == OptionHandlingMode::Strict {
+                return Err(LlmError::UnsupportedReasoning(warning_message));
+            }
+
+            warnings.push(format!("{warning_message}, omitted"));
+            
+            &ReasoningMode::Auto
+        };
+
+    Ok(match effective_reasoning_mode {
+        ReasoningMode::Auto => (
+            None,
+            default_thinking_enabled(capabilities.as_ref(), request, model_details, catalog),
+        ),
+        ReasoningMode::Disabled => (Some(json!(false)), false),
+        ReasoningMode::Enabled => (Some(json!(true)), true),
+        ReasoningMode::Level { level } => (Some(json!(level.as_str())), true),
+    })
+}
+
+fn default_thinking_enabled(
+    capabilities: Option<&ReasoningControlCapabilities>,
+    request: &ProviderRunRequest,
+    model_details: &Value,
+    catalog: &ModelProfileCatalog,
+) -> bool {
+    match capabilities {
+        None => {
+            let native_capabilities = crate::metadata_values::NativeCapabilities::from_model(model_details);
+            match native_capabilities.support_for("thinking") {
+                CapabilitySupport::Supported => true,
+                CapabilitySupport::Unsupported => false,
+                CapabilitySupport::Unknown => catalog.thinking_mode(&request.model) != ModelThinkingMode::Auto,
+            }
+        }
+        Some(ReasoningControlCapabilities::Unsupported) => false,
+        Some(ReasoningControlCapabilities::Boolean { default_enabled, .. }) => default_enabled.unwrap_or(true),
+        Some(ReasoningControlCapabilities::Granular { default, .. }) => {
+            !matches!(default, Some(GranularReasoningDefault::Disabled))
+        }
     }
 }

@@ -1,59 +1,112 @@
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::str::FromStr;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReasoningEffort {
-    #[default]
-    Auto,
-    None,
-    Minimal,
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize)]
+#[serde(transparent)]
+pub struct ReasoningLevel(String);
+
+impl ReasoningLevel {
+    pub fn new(reasoning_level: impl AsRef<str>) -> Result<Self, crate::LlmError> {
+        let normalized_reasoning_level = reasoning_level.as_ref().trim().to_ascii_lowercase();
+
+        if normalized_reasoning_level.is_empty()
+            || matches!(
+                normalized_reasoning_level.as_str(),
+                "auto" | "none" | "true" | "false" | "enabled" | "disabled"
+            )
+            || !normalized_reasoning_level
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(crate::LlmError::UnsupportedReasoning(format!(
+                "invalid reasoning level: {}",
+                reasoning_level.as_ref()
+            )));
+        }
+
+        Ok(Self(normalized_reasoning_level))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
-impl FromStr for ReasoningEffort {
+impl fmt::Display for ReasoningLevel {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ReasoningLevel {
     type Err = crate::LlmError;
 
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let effort_value = value.trim().to_ascii_lowercase().replace(['_', '-'], "");
+    fn from_str(reasoning_level: &str) -> Result<Self, Self::Err> {
+        Self::new(reasoning_level)
+    }
+}
 
-        match effort_value.as_str() {
+impl<'de> Deserialize<'de> for ReasoningLevel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let reasoning_level = String::deserialize(deserializer)?;
+        Self::new(reasoning_level).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ReasoningMode {
+    #[default]
+    Auto,
+    Disabled,
+    Enabled,
+    Level {
+        level: ReasoningLevel,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReasoningOptions {
+    #[serde(default)]
+    pub mode: ReasoningMode,
+    pub budget_tokens: Option<u32>,
+}
+
+impl FromStr for ReasoningMode {
+    type Err = crate::LlmError;
+
+    fn from_str(reasoning_mode: &str) -> Result<Self, Self::Err> {
+        let normalized_reasoning_mode = reasoning_mode.trim().to_ascii_lowercase();
+        match normalized_reasoning_mode.as_str() {
             "auto" => Ok(Self::Auto),
-            "none" => Ok(Self::None),
-            "minimal" => Ok(Self::Minimal),
-            "low" => Ok(Self::Low),
-            "medium" => Ok(Self::Medium),
-            "high" => Ok(Self::High),
-            "extrahigh" => Ok(Self::ExtraHigh),
-            "max" => Ok(Self::Max),
-            _ => Err(crate::LlmError::UnsupportedEffort(value.into())),
+            "disabled" => Ok(Self::Disabled),
+            "enabled" => Ok(Self::Enabled),
+            _ => Ok(Self::Level {
+                level: ReasoningLevel::new(
+                    normalized_reasoning_mode
+                        .strip_prefix("level:")
+                        .unwrap_or(&normalized_reasoning_mode),
+                )?,
+            }),
         }
     }
 }
-impl TryFrom<&str> for ReasoningEffort {
+
+impl TryFrom<&str> for ReasoningMode {
     type Error = crate::LlmError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        value.parse()
+    fn try_from(reasoning_mode: &str) -> Result<Self, Self::Error> {
+        reasoning_mode.parse()
     }
 }
 
-impl TryFrom<String> for ReasoningEffort {
+impl TryFrom<String> for ReasoningMode {
     type Error = crate::LlmError;
 
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        value.parse()
+    fn try_from(reasoning_mode: String) -> Result<Self, Self::Error> {
+        reasoning_mode.parse()
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct ReasoningOptions {
-    pub effort: ReasoningEffort,
-    pub budget_tokens: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

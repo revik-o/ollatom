@@ -1,0 +1,31 @@
+<div class="model-selection__field">
+  <div class="model-selection__label"><i18n-txt message="modelSelection.model" /></div>
+  <app-select
+    [label]="languageService.text.modelSelection.model"
+    [placeholder]="modelPlaceholder()"
+    [optionGroups]="modelOptionGroups()"
+    [disabled]="localModels.isLoading()"
+    [(value)]="selectedModelValue"
+  />
+  @if (!localModels.isLoading() && !modelOptionGroups().length) {
+    <button appButton (click)="localModels.reload()">
+      <i18n-txt message="modelSelection.refresh" />
+    </button>
+  }
+</div>
+
+<div class="model-selection__field">
+  <div class="model-selection__label"><i18n-txt message="modelSelection.reasoning" /></div>
+  <app-select
+    [label]="languageService.text.modelSelection.reasoning"
+    [placeholder]="reasoningPlaceholder()"
+    [optionGroups]="reasoningOptionGroups()"
+    [disabled]="modelReasoningCapabilities.isLoading() || !reasoningOptionGroups().length"
+    [(value)]="selectedReasoningMode"
+  />
+  @if (modelReasoningCapabilities.error()) {
+    <button appButton (click)="modelReasoningCapabilities.reload()">
+      <i18n-txt message="modelSelection.refresh" />
+    </button>
+  }
+</div>

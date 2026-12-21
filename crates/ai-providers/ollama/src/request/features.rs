@@ -1,6 +1,6 @@
 use super::super::content_media::{infer_media_type, normalize_media_type};
 use crate::metadata_values::NativeCapabilities;
-use llm::{ContentBlock, LlmError, ProviderRunRequest, ReasoningEffort};
+use llm::{ContentBlock, LlmError, ProviderRunRequest};
 use serde_json::Value;
 
 pub(crate) fn validate_model_features(model_details: &Value, request: &ProviderRunRequest) -> Result<(), LlmError> {
@@ -23,17 +23,6 @@ pub(crate) fn validate_model_features(model_details: &Value, request: &ProviderR
 
     if has_audio && !capabilities.contains("audio") {
         return Err(LlmError::UnsupportedOption("audio".into()));
-    }
-
-    if !matches!(
-        request.options.reasoning.effort,
-        ReasoningEffort::Auto | ReasoningEffort::None
-    ) && !capabilities.contains("thinking")
-    {
-        return Err(LlmError::UnsupportedEffort(format!(
-            "{:?}",
-            request.options.reasoning.effort
-        )));
     }
 
     Ok(())

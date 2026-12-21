@@ -126,7 +126,9 @@ version = "1.0.0"
 dependencies = [
  "gtk",
  "infrastructure",
+ "llm",
  "log",
+ "ollama",
  "serde",
  "serde_json",
  "tauri",

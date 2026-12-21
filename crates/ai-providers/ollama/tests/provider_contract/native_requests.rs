@@ -230,7 +230,11 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
     for (input_tokens, include_old_history, retain_recent_result) in
         [(2500, true, true), (16384, true, false), (13000, false, false)]
     {
-        let details = json!({"capabilities": ["completion", "tools"]});
+        let details = if retain_recent_result {
+            json!({"capabilities": ["completion", "tools", "thinking"], "thinking": {"values": ["low", "medium", "high"], "default": "medium"}})
+        } else {
+            json!({"capabilities": ["completion", "tools"]})
+        };
         let server = ScriptedServer::start(vec![
             ScriptedResponse::json(200, "OK", details.clone()),
             ScriptedResponse::stream(
@@ -299,6 +303,7 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
 
         let requests = server.finish();
         let summary: serde_json::Value = serde_json::from_str(&requests[4].body).unwrap();
+        assert!(summary.get("think").is_none());
         let summary_text = summary["messages"][1]["content"].as_str().unwrap();
         assert_eq!(summary_text.contains("recent exact tool result"), !retain_recent_result);
         let retry: serde_json::Value = serde_json::from_str(&requests[5].body).unwrap();
@@ -420,13 +425,13 @@ async fn discovered_runtime_context_sizes_are_preserved_without_request_override
 }
 
 #[tokio::test]
-async fn sampling_profile_and_reasoning_effort_resolve_to_native_options_independently() {
-    use llm::{ReasoningEffort, SamplingProfile};
-    for (effort, expected_think, override_sampling, expected_temperature, expected_top_k, expected_min_p) in [
-        (ReasoningEffort::High, Some(true), false, 0.3, 64, 0.1),
-        (ReasoningEffort::None, Some(false), false, 0.1, 40, 0.15),
-        (ReasoningEffort::Auto, None, false, 0.1, 40, 0.15),
-        (ReasoningEffort::High, Some(true), true, 0.35, 64, 0.07),
+async fn sampling_profile_and_reasoning_mode_resolve_to_native_options_independently() {
+    use llm::{ReasoningMode, SamplingProfile};
+    for (reasoning_mode, expected_think, override_sampling, expected_temperature, expected_top_k, expected_min_p) in [
+        (ReasoningMode::Enabled, Some(true), false, 0.3, 64, 0.1),
+        (ReasoningMode::Disabled, Some(false), false, 0.1, 40, 0.15),
+        (ReasoningMode::Auto, None, false, 0.1, 40, 0.15),
+        (ReasoningMode::Enabled, Some(true), true, 0.35, 64, 0.07),
     ] {
         let server = ScriptedServer::start(vec![
             ScriptedResponse::json(
@@ -452,7 +457,7 @@ async fn sampling_profile_and_reasoning_effort_resolve_to_native_options_indepen
         let mut request = runtime
             .request(BuiltInProvider::Ollama)
             .sampling(SamplingProfile::Precise)
-            .effort(effort);
+            .reasoning(reasoning_mode);
         if override_sampling {
             request = request.temperature(0.35).min_p(0.07);
         }
@@ -583,5 +588,96 @@ async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
         }
         assert_eq!(optimization_rounds, [1, if early_retry { 2 } else { 4 }]);
         server.finish();
+    }
+}
+
+#[tokio::test]
+async fn reasoning_modes_are_validated_against_the_selected_model() {
+    use llm::{LlmError, OptionHandlingMode, ReasoningMode};
+
+    let boolean_model =
+        json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": false}});
+    let granular_model = json!({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "medium", "high", "xhigh"], "default": "medium"}});
+    let non_thinking_model = json!({"capabilities": ["completion", "tools"]});
+    let legacy_model = json!({"capabilities": ["completion", "thinking"]});
+
+    for (model_details, reasoning_mode, option_handling, expected_thinking, should_fail) in [
+        (&boolean_model, "high", OptionHandlingMode::Strict, None, true),
+        (&granular_model, "disabled", OptionHandlingMode::Strict, None, true),
+        (&granular_model, "enabled", OptionHandlingMode::Strict, None, true),
+        (&granular_model, "max", OptionHandlingMode::Strict, None, true),
+        (
+            &granular_model,
+            "high",
+            OptionHandlingMode::Strict,
+            Some(json!("high")),
+            false,
+        ),
+        (
+            &granular_model,
+            "xhigh",
+            OptionHandlingMode::Strict,
+            Some(json!("xhigh")),
+            false,
+        ),
+        (&non_thinking_model, "disabled", OptionHandlingMode::Strict, None, true),
+        (
+            &non_thinking_model,
+            "disabled",
+            OptionHandlingMode::BestEffort,
+            None,
+            false,
+        ),
+        (&granular_model, "disabled", OptionHandlingMode::BestEffort, None, false),
+        (&legacy_model, "auto", OptionHandlingMode::Strict, None, false),
+        (&legacy_model, "enabled", OptionHandlingMode::Strict, None, true),
+    ] {
+        let mut scripted_responses = vec![ScriptedResponse::json(200, "OK", model_details.clone())];
+        if !should_fail {
+            scripted_responses.push(ScriptedResponse::stream(
+                json!({"message": {"content": "done"}, "done": true, "done_reason": "stop"}).to_string(),
+            ));
+        }
+        let scripted_server = ScriptedServer::start(scripted_responses);
+        let provider = OllamaProvider::builder()
+            .endpoint(scripted_server.endpoint())
+            .build()
+            .unwrap();
+        let runtime = llm::LlmRuntime::builder()
+            .provider_with_default(std::sync::Arc::new(provider), "test-model")
+            .build()
+            .unwrap();
+        let mut run = runtime
+            .request(BuiltInProvider::Ollama)
+            .options(LlmOptions {
+                handling: option_handling,
+                ..Default::default()
+            })
+            .reasoning(reasoning_mode.parse::<ReasoningMode>().unwrap())
+            .user_message("hello")
+            .send()
+            .unwrap();
+        let mut events = run.take_event_stream().unwrap();
+        let outcome = run.await.unwrap();
+        if should_fail {
+            assert!(
+                matches!(outcome, LlmRunOutcome::Failed(failed_run) if matches!(failed_run.error, LlmError::UnsupportedReasoning(_)))
+            );
+            assert_eq!(scripted_server.finish().len(), 1);
+        } else {
+            assert!(matches!(outcome, LlmRunOutcome::Completed(_)));
+            let requests = scripted_server.finish();
+            let request_body: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+            assert_eq!(request_body.get("think"), expected_thinking.as_ref());
+            if option_handling == OptionHandlingMode::BestEffort {
+                let mut warning_received = false;
+                while let Some(event) = events.next().await {
+                    if let Some(llm::RunEvent::Warning(message)) = event.into_event() {
+                        warning_received |= message.contains("reasoning mode");
+                    }
+                }
+                assert!(warning_received);
+            }
+        }
     }
 }

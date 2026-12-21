@@ -9,7 +9,7 @@ Options:
   --num-ctx TOKENS                  Runtime context size (default 16384)
   --optimize-context                Enable context compaction (default)
   --no-optimize-context             Disable context compaction
-  --effort EFFORT                   Reasoning effort (default auto)
+  --reasoning MODE                  auto, enabled, disabled, or a model-supported level (default auto)
   --sampling PROFILE                Sampling style: auto, precise, balanced, creative (default precise)
   --max-rounds COUNT                Maximum provider rounds (default 32)
   --overall-timeout-secs SECONDS    Overall model run timeout (default 1200)
@@ -74,9 +74,9 @@ impl StageConfiguration {
         options.transport.overall_timeout_ms = Some(1_200_000);
 
         let mut max_rounds = 32;
-        
+
         options.local.context_size = Some(16_384);
-        
+
         let mut command_patterns = Vec::new();
         let mut command_options = SandboxedCommandOptions::new();
         let mut excluded_directories = Vec::new();
@@ -148,7 +148,7 @@ impl StageConfiguration {
                             .ok_or("--overall-timeout-secs must be positive and fit in milliseconds")?,
                     );
                 }
-                "--effort" => options.reasoning.effort = utf8_value(value, &flag)?.parse()?,
+                "--reasoning" => options.reasoning.mode = utf8_value(value, &flag)?.parse()?,
                 "--sampling" => options.generation.profile = utf8_value(value, &flag)?.parse()?,
                 "--temperature" => options.generation.temperature = Some(utf8_value(value, &flag)?.parse()?),
                 "--top-p" => options.generation.diversity_threshold = Some(utf8_value(value, &flag)?.parse()?),
@@ -199,11 +199,11 @@ impl StageConfiguration {
         if no_tools && !command_patterns.is_empty() {
             return Err("--no-tools cannot be combined with --allow-command".into());
         }
-        
+
         if command_patterns.is_empty() && command_options.network_policy == SandboxNetworkPolicy::Allowed {
             return Err("--allow-network requires an explicitly authorized command".into());
         }
-        
+
         if verification_program.is_none() && (!verification_arguments.is_empty() || !clear_paths.is_empty()) {
             return Err("verification arguments and clear paths require --verify-program".into());
         }
@@ -255,7 +255,7 @@ fn normalize_model(value: Option<&str>) -> BenchmarkResult<String> {
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .unwrap_or(DEFAULT_MODEL_IDENTIFIER);
-        
+
     let model = if model.rsplit('/').next().is_some_and(|name| name.contains(':')) {
         model.to_owned()
     } else {

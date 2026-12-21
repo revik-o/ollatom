@@ -47,14 +47,14 @@ pub use interaction::{
     QuestionAnswer, QuestionKind,
 };
 pub use metadata::{
-    AvailabilityReport, AvailabilityState, CapabilitySupport, ModelCapability, ModelInfo, ModelScope, ModelState,
-    NormalizedValue, ProviderCapabilities, ValueProvenance,
+    AvailabilityReport, AvailabilityState, CapabilitySupport, GranularReasoningDefault, ModelCapability, ModelInfo,
+    ModelScope, ModelState, NormalizedValue, ProviderCapabilities, ReasoningControlCapabilities, ValueProvenance,
 };
 pub use model_profiles::{ModelProfileCatalog, ModelThinkingMode, SamplingParameters};
 pub use options::{
     ContextOptions, ContextOverflowPolicy, GENERATION_OPTION_KEYS, GenerationOptions, LOCAL_RUNTIME_OPTION_KEYS,
-    LlmOptions, LocalOptionPhase, LocalRuntimeOptions, OptionHandlingMode, ReasoningEffort, ReasoningOptions,
-    SamplingProfile, TransportOptions,
+    LlmOptions, LocalOptionPhase, LocalRuntimeOptions, OptionHandlingMode, ReasoningLevel, ReasoningMode,
+    ReasoningOptions, SamplingProfile, TransportOptions,
 };
 pub use outcome::{
     AssistantRound, FailedRun, FinishReason, LlmResponse, LlmRunOutcome, PartialResponse, ToolExecutionRecord, Usage,

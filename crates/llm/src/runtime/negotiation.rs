@@ -1,7 +1,7 @@
 use super::{ProviderRegistration, option_validation::validate_option_values};
 use crate::{
     CapabilitySupport, GenerationOptions, LlmError, LlmOptions, LocalOptionPhase, LocalRuntimeOptions, ModelCapability,
-    OptionHandlingMode, ProviderCapabilities, ReasoningEffort,
+    OptionHandlingMode, ProviderCapabilities, ReasoningMode,
 };
 
 pub(super) use super::provider_content_validation::{validate_context, validate_user_message};
@@ -27,53 +27,37 @@ fn negotiate_reasoning_options(
     provider_capabilities: &ProviderCapabilities,
     warning_messages: &mut Vec<String>,
 ) -> Result<(), LlmError> {
-    let reasoning_effort = options.reasoning.effort;
-
-    let reasoning_effort_support = provider_capabilities
-        .reasoning_efforts
-        .get(&reasoning_effort)
-        .copied()
-        .unwrap_or(CapabilitySupport::Unknown);
-
     let reasoning_capability_support = provider_capabilities.support_for(ModelCapability::Reasoning);
-
-    let selected_effort_is_unsupported = reasoning_effort_support == CapabilitySupport::Unsupported;
     let reasoning_is_unavailable = reasoning_capability_support == CapabilitySupport::Unsupported;
-    let effort_requires_reasoning = reasoning_effort != ReasoningEffort::None;
 
-    let effort_is_unsupported =
-        selected_effort_is_unsupported || (effort_requires_reasoning && reasoning_is_unavailable);
-
-    if reasoning_effort != ReasoningEffort::Auto && effort_is_unsupported {
-        handle_unsupported_reasoning_effort(options, warning_messages)?;
+    if options.reasoning.mode != ReasoningMode::Auto && reasoning_is_unavailable {
+        handle_unsupported_reasoning_mode(options, warning_messages)?;
     }
 
-    let token_budget_is_unsupported = options.reasoning.budget_tokens.is_some() && reasoning_is_unavailable;
+    let token_budget_is_unsupported = options.reasoning.budget_tokens.is_some()
+        && (reasoning_is_unavailable || provider_capabilities.reasoning_token_budget == CapabilitySupport::Unsupported);
 
     if token_budget_is_unsupported {
-        handle_unsupported_option(options.handling, "reasoning token budget", warning_messages)?;
+        handle_unsupported_option(options.handling, "reasoning.budget_tokens", warning_messages)?;
         options.reasoning.budget_tokens = None;
     }
 
     Ok(())
 }
 
-fn handle_unsupported_reasoning_effort(
+fn handle_unsupported_reasoning_mode(
     options: &mut LlmOptions,
     warning_messages: &mut Vec<String>,
 ) -> Result<(), LlmError> {
-    let reasoning_effort = options.reasoning.effort;
-
     if options.handling == OptionHandlingMode::Strict {
-        return Err(LlmError::UnsupportedEffort(format!("{reasoning_effort:?}")));
+        return Err(LlmError::UnsupportedReasoning(format!("{:?}", options.reasoning.mode)));
     }
 
     warning_messages.push(format!(
-        "provider ignored unsupported reasoning effort {reasoning_effort:?}"
+        "provider ignored unsupported reasoning mode {:?}",
+        options.reasoning.mode
     ));
-
-    options.reasoning.effort = ReasoningEffort::Auto;
-
+    options.reasoning.mode = ReasoningMode::Auto;
     Ok(())
 }
 

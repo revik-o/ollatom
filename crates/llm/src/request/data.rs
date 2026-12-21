@@ -9,7 +9,7 @@ pub(crate) struct RequestData {
     pub provider: Option<ProviderId>,
     pub model: Option<ModelId>,
     pub options: LlmOptions,
-    pub explicit_effort: Option<crate::ReasoningEffort>,
+    pub explicit_reasoning_mode: Option<crate::ReasoningMode>,
     pub system_prompt: Option<String>,
     pub context: Vec<ConversationMessage>,
     pub user_message: Option<UserMessage>,

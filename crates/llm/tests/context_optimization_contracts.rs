@@ -190,7 +190,8 @@ async fn oversized_history_is_summarized_in_bounded_segments() {
     assert!(requests.len() > 2);
     for request in &requests[1..] {
         assert_eq!(request.options.generation.max_output_tokens, Some(250));
-        assert_eq!(request.options.reasoning.effort, ReasoningEffort::None);
+        assert_eq!(request.options.reasoning.mode, ReasoningMode::Disabled);
+        assert_eq!(request.options.handling, OptionHandlingMode::BestEffort);
     }
     assert_eq!(
         response.usage.total_tokens_including_children().unwrap(),

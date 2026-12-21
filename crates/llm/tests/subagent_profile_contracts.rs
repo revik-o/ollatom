@@ -19,7 +19,12 @@ impl SubagentRunner for ProfileInspectingRunner {
             assert_eq!(request.task, "inspect");
             assert_eq!(profile.provider.as_str(), "gemini");
             assert_eq!(profile.policy.permissions(), AllowedPermissions::NONE);
-            assert_eq!(profile.options.reasoning.effort, ReasoningEffort::Low);
+            assert_eq!(
+                profile.options.reasoning.mode,
+                ReasoningMode::Level {
+                    level: ReasoningLevel::new("low").unwrap()
+                }
+            );
             assert_eq!(profile.options.generation.max_output_tokens, Some(100));
             assert!(inherited_context.is_empty());
             assert!(!stop_token.is_stopped());
@@ -47,7 +52,9 @@ fn reviewer_profile() -> SubagentProfile {
         max_depth: 1,
         options: LlmOptions {
             reasoning: ReasoningOptions {
-                effort: ReasoningEffort::Low,
+                mode: ReasoningMode::Level {
+                    level: ReasoningLevel::new("low").unwrap(),
+                },
                 ..ReasoningOptions::default()
             },
             generation: GenerationOptions {

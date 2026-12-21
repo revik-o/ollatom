@@ -132,7 +132,7 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
         "--num-ctx",
         "8192",
         "--no-optimize-context",
-        "--effort",
+        "--reasoning",
         "high",
         "--sampling",
         "precise",
@@ -150,7 +150,12 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
     .unwrap();
     assert!(!custom.options.context.optimization);
     assert_eq!(custom.options.local.context_size, Some(8192));
-    assert_eq!(custom.options.reasoning.effort, llm::ReasoningEffort::High);
+    assert_eq!(
+        custom.options.reasoning.mode,
+        llm::ReasoningMode::Level {
+            level: llm::ReasoningLevel::new("high").unwrap()
+        }
+    );
     assert_eq!(custom.options.generation.profile, llm::SamplingProfile::Precise);
     assert_eq!(custom.options.generation.temperature, Some(0.2));
     assert_eq!(custom.options.generation.diversity_threshold, Some(0.9));

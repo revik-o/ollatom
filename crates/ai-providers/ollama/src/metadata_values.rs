@@ -159,7 +159,9 @@ impl NativeCapabilities {
             .get("capabilities")
             .or_else(|| tag.and_then(|value| value.get("capabilities")))
             .or_else(|| running.and_then(|value| value.get("capabilities")));
-        let array = value.and_then(Value::as_array);
+        let array = value
+            .and_then(Value::as_array)
+            .filter(|capabilities| capabilities.iter().all(Value::is_string));
         let names = array
             .into_iter()
             .flatten()
@@ -168,6 +170,7 @@ impl NativeCapabilities {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
+            
         Self {
             reported: value.is_some(),
             valid_array: array.is_some(),
@@ -179,8 +182,16 @@ impl NativeCapabilities {
         self.reported
     }
 
-    pub(super) fn valid_array(&self) -> bool {
-        self.valid_array
+    pub(super) fn support_for(&self, native_capability_name: &str) -> CapabilitySupport {
+        if !self.valid_array {
+            return CapabilitySupport::Unknown;
+        }
+
+        if self.contains(native_capability_name) {
+            CapabilitySupport::Supported
+        } else {
+            CapabilitySupport::Unsupported
+        }
     }
 
     pub(super) fn contains(&self, name: &str) -> bool {
@@ -192,15 +203,16 @@ impl NativeCapabilities {
     }
 
     pub(super) fn apply(&self, capabilities: &mut ProviderCapabilities) {
-        for (native, feature) in [
+        for (native_capability_name, model_capability) in [
+            ("completion", ModelCapability::ChatCompletion),
             ("tools", ModelCapability::Tools),
             ("vision", ModelCapability::Images),
             ("audio", ModelCapability::Audio),
             ("thinking", ModelCapability::Reasoning),
         ] {
-            if self.contains(native) {
-                capabilities.features.insert(feature, CapabilitySupport::Supported);
-            }
+            capabilities
+                .features
+                .insert(model_capability, self.support_for(native_capability_name));
         }
     }
 }

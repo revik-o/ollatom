@@ -90,6 +90,40 @@ for (const isDebugBuild of [true, false]) {
           return null;
         case 'set_window_appearance':
           return 'opaque';
+        case 'list_local_models':
+          return [
+            {
+              provider: 'ollama',
+              providerName: 'Ollama',
+              id: 'gemma4:e2b',
+              displayName: 'gemma4:e2b',
+            },
+            { provider: 'ollama', providerName: 'Ollama', id: 'gpt-oss', displayName: 'gpt-oss' },
+            { provider: 'ollama', providerName: 'Ollama', id: 'llama3.2', displayName: 'llama3.2' },
+            { provider: 'ollama', providerName: 'Ollama', id: 'legacy', displayName: 'legacy' },
+          ];
+        case 'get_model_reasoning_capabilities':
+          switch ((payload as { model: string }).model) {
+            case 'gemma4:e2b':
+              return {
+                kind: 'boolean',
+                canDisable: true,
+                defaultEnabled: true,
+                provenance: 'api_reported',
+              };
+            case 'gpt-oss':
+              return {
+                kind: 'granular',
+                levels: ['low', 'medium', 'high', 'xhigh', 'very-high', 'very_low'],
+                canDisable: false,
+                default: { mode: 'level', level: 'medium' },
+                provenance: 'api_reported',
+              };
+            case 'llama3.2':
+              return { kind: 'unsupported', provenance: 'api_reported' };
+            default:
+              return { kind: 'unknown', provenance: 'unknown' };
+          }
         default:
           throw new Error(`Unexpected IPC command: ${command}`);
       }
@@ -118,9 +152,52 @@ for (const isDebugBuild of [true, false]) {
     await expect(gallery.getByRole('button', { name: 'Disabled' })).toBeDisabled();
     await expect(button).toHaveCSS('background-color', 'rgb(24, 24, 24)');
 
+    const modelSelect = gallery.getByRole('combobox', { name: 'AI model' });
+    const reasoningSelect = gallery.getByRole('combobox', { name: 'Reasoning' });
+    await expect(modelSelect).toBeEnabled();
+    await expect(reasoningSelect).toBeDisabled();
+    await modelSelect.click();
+    const modelGroup = gallery.getByRole('group', { name: 'Ollama models' });
+    await expect(modelGroup).toBeVisible();
+    await expect(modelGroup.getByRole('option')).toHaveCount(4);
+    await expect(modelGroup.locator('.select__group-label svg')).toBeVisible();
+    await modelSelect.press('Enter');
+    await expect(modelSelect).toHaveText('gemma4:e2b');
+    await expect(reasoningSelect).toHaveText('Auto (On)');
+    await reasoningSelect.click();
+    await expect(gallery.getByRole('option')).toHaveCount(3);
+    await expect(gallery.getByRole('option', { name: 'Off', exact: true })).toBeVisible();
+    await expect(gallery.getByRole('option', { name: 'On', exact: true })).toBeVisible();
+    await gallery.getByRole('option', { name: 'On', exact: true }).click();
+    await expect(reasoningSelect).toHaveText('On');
+
+    await modelSelect.click();
+    await gallery.getByRole('option', { name: 'gpt-oss', exact: true }).click();
+    await expect(modelSelect).toHaveText('gpt-oss');
+    await expect(reasoningSelect).toHaveText('Auto (Medium)');
+    await reasoningSelect.click();
+    await expect(gallery.getByRole('option')).toHaveCount(7);
+    await expect(gallery.getByRole('option', { name: 'Extra high', exact: true })).toBeVisible();
+    await expect(gallery.getByRole('option', { name: 'Very high', exact: true })).toBeVisible();
+    await expect(gallery.getByRole('option', { name: 'Very low', exact: true })).toBeVisible();
+    await expect(gallery.getByRole('option', { name: 'Off', exact: true })).toHaveCount(0);
+    await reasoningSelect.press('Escape');
+    await expect(reasoningSelect).toHaveAttribute('aria-expanded', 'false');
+
+    await modelSelect.click();
+    await gallery.getByRole('option', { name: 'llama3.2', exact: true }).click();
+    await expect(reasoningSelect).toBeDisabled();
+    await expect(reasoningSelect).toHaveText('Reasoning not supported');
+
+    await modelSelect.click();
+    await gallery.getByRole('option', { name: 'legacy', exact: true }).click();
+    await expect(reasoningSelect).toBeDisabled();
+    await expect(reasoningSelect).toHaveText('Reasoning capabilities unknown');
+
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'white');
     await expect(button).toHaveCSS('background-color', 'rgb(237, 237, 237)');
+    await expect(modelSelect).toHaveCSS('background-color', 'rgb(237, 237, 237)');
 
     await gallery.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(gallery).toHaveCount(0);

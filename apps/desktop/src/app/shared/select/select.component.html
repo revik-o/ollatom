@@ -1,0 +1,64 @@
+<button
+  #trigger
+  type="button"
+  class="select__trigger"
+  role="combobox"
+  aria-haspopup="listbox"
+  [attr.aria-label]="label()"
+  [attr.aria-controls]="listboxIdentifier"
+  [attr.aria-expanded]="isOpen()"
+  [attr.aria-activedescendant]="activeOptionIdentifier()"
+  [disabled]="isDisabled()"
+  (click)="toggleOptions()"
+  (keydown)="handleKeyDown($event)"
+  (blur)="closeOptions()"
+>
+  <span [class.select__placeholder]="!selectedOption()">
+    {{ selectedOption()?.label ?? placeholder() }}
+  </span>
+  <svg lucideChevronDown size="16" />
+</button>
+
+<div
+  #listbox
+  [id]="listboxIdentifier"
+  popover="auto"
+  class="select__listbox"
+  role="listbox"
+  [attr.aria-label]="label()"
+  (toggle)="updateOpenState()"
+  (mousedown)="$event.preventDefault()"
+>
+  @for (optionGroup of optionGroups(); track optionGroup.key) {
+    <div
+      [attr.role]="optionGroup.label ? 'group' : 'presentation'"
+      [attr.aria-label]="optionGroup.label ?? null"
+      [class.select__group--labelled]="optionGroup.label"
+    >
+      @if (optionGroup.label; as groupLabel) {
+        <div class="select__group-label" aria-hidden="true">
+          @if (optionGroup.icon; as groupIcon) {
+            <svg [lucideIcon]="groupIcon" size="16" />
+          }
+          <span>{{ groupLabel }}</span>
+        </div>
+      }
+      @for (option of optionGroup.options; track option.value) {
+        <div
+          class="select__option"
+          [class.select__option--active]="activeOptionValue() === option.value"
+          [id]="optionIdentifier(option)"
+          role="option"
+          [attr.aria-selected]="value() === option.value"
+          (mouseenter)="activeOptionValue.set(option.value)"
+          (click)="selectOption(option)"
+        >
+          <span>{{ option.label }}</span>
+          @if (value() === option.value) {
+            <svg lucideCheck size="16" />
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

@@ -39,8 +39,8 @@ pub(super) async fn execute_request(
         negotiation::validate_user_message(&provider_id, user_message)?;
     }
 
-    if let Some(reasoning_effort) = request_data.explicit_effort {
-        request_data.options.reasoning.effort = reasoning_effort;
+    if let Some(reasoning_mode) = &request_data.explicit_reasoning_mode {
+        request_data.options.reasoning.mode = reasoning_mode.clone();
     }
 
     let warnings = negotiation::negotiate_options(registration, &mut request_data.options)?;

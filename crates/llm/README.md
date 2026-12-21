@@ -25,12 +25,12 @@ fn install_runtime(provider: Arc<dyn LlmProvider>) -> Result<(), LlmError> {
 ### 2. Building and Executing Requests
 
 ```rust,no_run
-use llm::{Llm, BuiltInProvider, ReasoningEffort, LlmRunOutcome};
+use llm::{Llm, BuiltInProvider, ReasoningMode, LlmRunOutcome};
 
 # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 let run = Llm::init(BuiltInProvider::Ollama)
     .model("qwen3:4b")
-    .effort(ReasoningEffort::Medium)
+    .reasoning(ReasoningMode::Enabled)
     .system_prompt("You are a helpful assistant.")
     .tools(["read_file", "ask_user"])
     .user_message("Inspect the project")

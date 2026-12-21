@@ -49,6 +49,17 @@ impl BuiltInProvider {
             Self::LmStudio => "lm-studio",
         }
     }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "OpenAI",
+            Self::Claude => "Anthropic",
+            Self::Gemini => "Google",
+            Self::Ollama => "Ollama",
+            Self::LlamaCpp => "llama.cpp",
+            Self::LmStudio => "LM Studio",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize)]
@@ -68,6 +79,13 @@ impl ProviderId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub fn display_name(&self) -> &str {
+        BuiltInProvider::ALL
+            .into_iter()
+            .find(|provider| provider.as_str() == self.as_str())
+            .map_or(self.as_str(), |provider| provider.display_name())
     }
 }
 

@@ -72,3 +72,105 @@ async fn model_information_preserves_alias_and_complete_native_metadata() {
     assert_eq!(native_metadata["running"]["size_vram"], json!(987));
     scripted_server.finish();
 }
+
+#[tokio::test]
+async fn discovery_reports_exact_reasoning_controls_and_provenance() {
+    use llm::{GranularReasoningDefault, NormalizedValue, ReasoningControlCapabilities, ReasoningLevel};
+
+    for (model_details, expected_reasoning, expected_support) in [
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": true}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Boolean {
+                can_disable: true,
+                default_enabled: Some(true),
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "medium", "high", "xhigh", "xhigh"], "default": "medium"}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Granular {
+                levels: ["low", "medium", "high", "xhigh"]
+                    .into_iter()
+                    .map(|level| ReasoningLevel::new(level).unwrap())
+                    .collect(),
+                can_disable: false,
+                default: Some(GranularReasoningDefault::Level {
+                    level: ReasoningLevel::new("medium").unwrap(),
+                }),
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "high"], "default": "medium"}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Granular {
+                levels: ["low", "high", "medium"]
+                    .into_iter()
+                    .map(|level| ReasoningLevel::new(level).unwrap())
+                    .collect(),
+                can_disable: false,
+                default: Some(GranularReasoningDefault::Level {
+                    level: ReasoningLevel::new("medium").unwrap(),
+                }),
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "high"], "default": false}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Granular {
+                levels: ["low", "high"]
+                    .into_iter()
+                    .map(|level| ReasoningLevel::new(level).unwrap())
+                    .collect(),
+                can_disable: true,
+                default: Some(GranularReasoningDefault::Disabled),
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [true], "default": false}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Boolean {
+                can_disable: true,
+                default_enabled: Some(false),
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": "high"}}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Boolean {
+                can_disable: true,
+                default_enabled: None,
+            }),
+            CapabilitySupport::Supported,
+        ),
+        (
+            json!({"capabilities": ["completion", "tools"]}),
+            NormalizedValue::api_reported(ReasoningControlCapabilities::Unsupported),
+            CapabilitySupport::Unsupported,
+        ),
+        (
+            json!({"capabilities": ["completion", "thinking"]}),
+            NormalizedValue::unknown(),
+            CapabilitySupport::Supported,
+        ),
+    ] {
+        let scripted_server = ScriptedServer::start(vec![
+            ScriptedResponse::json(200, "OK", model_details),
+            ScriptedResponse::json(200, "OK", json!({"models": []})),
+            ScriptedResponse::json(200, "OK", json!({"models": []})),
+        ]);
+        let provider = OllamaProvider::builder()
+            .endpoint(scripted_server.endpoint())
+            .build()
+            .unwrap();
+        let model_information = provider
+            .model_info(&llm::ModelId::new("test-model").unwrap(), &TransportOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(model_information.capabilities.reasoning, expected_reasoning);
+        assert_eq!(
+            model_information.capabilities.support_for(ModelCapability::Reasoning),
+            expected_support
+        );
+        scripted_server.finish();
+    }
+}

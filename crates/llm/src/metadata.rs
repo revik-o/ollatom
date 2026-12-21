@@ -1,4 +1,4 @@
-use crate::{LocalOptionPhase, ModelId, ProviderId, ReasoningEffort};
+use crate::{LocalOptionPhase, ModelId, ProviderId, ReasoningLevel, ReasoningMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -69,10 +69,71 @@ pub enum ModelCapability {
     StructuredOutput,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum GranularReasoningDefault {
+    Disabled,
+    Level { level: ReasoningLevel },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReasoningControlCapabilities {
+    Unsupported,
+
+    Boolean {
+        can_disable: bool,
+        default_enabled: Option<bool>,
+    },
+
+    Granular {
+        levels: Vec<ReasoningLevel>,
+        can_disable: bool,
+        default: Option<GranularReasoningDefault>,
+    },
+}
+
+impl ReasoningControlCapabilities {
+    pub fn supports_mode(&self, reasoning_mode: &ReasoningMode) -> CapabilitySupport {
+        match (self, reasoning_mode) {
+            (_, ReasoningMode::Auto) => CapabilitySupport::Supported,
+
+            (Self::Unsupported, _) => CapabilitySupport::Unsupported,
+
+            (Self::Boolean { .. } | Self::Granular { .. }, ReasoningMode::Disabled) => {
+                capability_support_from_boolean(self.can_disable())
+            }
+            (Self::Boolean { .. }, ReasoningMode::Enabled) => CapabilitySupport::Supported,
+            (Self::Boolean { .. }, ReasoningMode::Level { .. }) => CapabilitySupport::Unsupported,
+
+            (Self::Granular { .. }, ReasoningMode::Enabled) => CapabilitySupport::Unsupported,
+            (Self::Granular { levels, .. }, ReasoningMode::Level { level }) => {
+                capability_support_from_boolean(levels.contains(level))
+            }
+        }
+    }
+
+    pub fn can_disable(&self) -> bool {
+        match self {
+            Self::Boolean { can_disable, .. } | Self::Granular { can_disable, .. } => *can_disable,
+            Self::Unsupported => false,
+        }
+    }
+}
+
+const fn capability_support_from_boolean(supported: bool) -> CapabilitySupport {
+    if supported {
+        CapabilitySupport::Supported
+    } else {
+        CapabilitySupport::Unsupported
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub features: BTreeMap<ModelCapability, CapabilitySupport>,
-    pub reasoning_efforts: BTreeMap<ReasoningEffort, CapabilitySupport>,
+    pub reasoning: NormalizedValue<ReasoningControlCapabilities>,
+    pub reasoning_token_budget: CapabilitySupport,
     pub generation_options: BTreeMap<String, CapabilitySupport>,
     pub local_runtime_options: BTreeMap<String, CapabilitySupport>,
     pub local_option_phases: BTreeMap<String, LocalOptionPhase>,
