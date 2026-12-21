@@ -24,6 +24,14 @@ pub(super) async fn terminate_process_tree(
 
 #[cfg(unix)]
 pub(super) fn terminate_remaining_descendants(process_identifier: Option<u32>) -> Result<(), CommandError> {
+    signal_process_group(process_identifier, nix::sys::signal::Signal::SIGKILL)
+}
+
+#[cfg(unix)]
+pub(super) fn signal_process_group(
+    process_identifier: Option<u32>,
+    signal: nix::sys::signal::Signal,
+) -> Result<(), CommandError> {
     let Some(process_identifier) = process_identifier else {
         return Ok(());
     };
@@ -31,10 +39,7 @@ pub(super) fn terminate_remaining_descendants(process_identifier: Option<u32>) -
     let process_group_identifier = i32::try_from(process_identifier)
         .map_err(|_| CommandError::Termination("process identifier is too large".into()))?;
 
-    match nix::sys::signal::killpg(
-        nix::unistd::Pid::from_raw(process_group_identifier),
-        nix::sys::signal::Signal::SIGKILL,
-    ) {
+    match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(process_group_identifier), signal) {
         Ok(()) | Err(nix::errno::Errno::ESRCH) => Ok(()),
         Err(error) => Err(CommandError::Termination(error.to_string())),
     }

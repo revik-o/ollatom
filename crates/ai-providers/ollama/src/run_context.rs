@@ -19,5 +19,6 @@ pub(super) struct ModelRunState {
     pub(super) conversation_history: ConversationHistory,
     pub(super) input_token_limit: Option<u64>,
     pub(super) model_is_gemma_four: bool,
+    pub(super) model_supports_images: bool,
     pub(super) observed_tool_call_identifiers: BTreeSet<String>,
 }

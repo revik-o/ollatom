@@ -92,6 +92,8 @@ pub(super) async fn execute_request(
         execution: Mutex::new(()),
         finalized: AtomicBool::new(false),
         command_execution_active: AtomicBool::new(false),
+        background_processes: Default::default(),
+        model_supports_images: AtomicBool::new(false),
     });
 
     let provider_request = crate::ProviderRunRequest {
@@ -146,7 +148,7 @@ pub(super) async fn execute_request(
         stop_handle.stop();
     }
 
-    run_host.finalize();
+    run_host.finalize().await;
 
     let host_results = HostResults::new(run_host.take_child_usage().await, run_host.take_tool_records().await);
 

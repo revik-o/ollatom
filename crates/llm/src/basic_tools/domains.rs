@@ -42,14 +42,28 @@ impl FilesystemBasicTool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandBasicTool {
     ExecuteCommand,
+    StartBackgroundCommand,
+    StopBackgroundCommand,
+    ReadBackgroundCommandOutput,
+    InspectLocalUrl,
 }
 
 impl CommandBasicTool {
-    pub const ALL: [Self; 1] = [Self::ExecuteCommand];
+    pub const ALL: [Self; 5] = [
+        Self::ExecuteCommand,
+        Self::StartBackgroundCommand,
+        Self::StopBackgroundCommand,
+        Self::ReadBackgroundCommandOutput,
+        Self::InspectLocalUrl,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ExecuteCommand => "execute_command",
+            Self::StartBackgroundCommand => "start_background_command",
+            Self::StopBackgroundCommand => "stop_background_command",
+            Self::ReadBackgroundCommandOutput => "read_background_command_output",
+            Self::InspectLocalUrl => "inspect_local_url",
         }
     }
 }
@@ -77,7 +91,7 @@ pub enum BasicTool {
 }
 
 impl BasicTool {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 14] = [
         Self::Filesystem(FilesystemBasicTool::ListFiles),
         Self::Filesystem(FilesystemBasicTool::ReadFile),
         Self::Filesystem(FilesystemBasicTool::WriteFile),
@@ -87,6 +101,10 @@ impl BasicTool {
         Self::Filesystem(FilesystemBasicTool::RenamePath),
         Self::Filesystem(FilesystemBasicTool::DeletePath),
         Self::Command(CommandBasicTool::ExecuteCommand),
+        Self::Command(CommandBasicTool::StartBackgroundCommand),
+        Self::Command(CommandBasicTool::StopBackgroundCommand),
+        Self::Command(CommandBasicTool::ReadBackgroundCommandOutput),
+        Self::Command(CommandBasicTool::InspectLocalUrl),
         Self::Web(WebBasicTool::WebSearch),
     ];
 
@@ -175,7 +193,7 @@ impl BitOrAssign for BasicToolDomains {
 
 impl IntoIterator for BasicToolDomains {
     type Item = BasicTool;
-    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<BasicTool>, 10>>;
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<BasicTool>, 14>>;
 
     fn into_iter(self) -> Self::IntoIter {
         BasicTool::ALL

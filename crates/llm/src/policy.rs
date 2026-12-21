@@ -112,6 +112,7 @@ pub enum RequiredCapability {
     Filesystem { path: PathBuf, access: FilesystemAccess },
     Command { program: String, arguments: Vec<String> },
     Network { host: String },
+    LocalNetwork { port: u16 },
     UserInteraction,
     InvokeSubagent { profile: String },
 }
@@ -127,6 +128,7 @@ pub trait ToolAuthorizer: Send + Sync {
 pub struct RunPolicy {
     trusted_folders: Vec<TrustedFolder>,
     trusted_commands: Vec<CommandPattern>,
+    trusted_local_ports: std::collections::BTreeSet<u16>,
     permissions: AllowedPermissions,
     deny_untrusted: bool,
     stream_approvals: bool,
@@ -166,6 +168,21 @@ impl RunPolicy {
     pub fn approval_handler(mut self, handler: ApprovalHandler) -> Self {
         self.set_approval_handler(handler);
         self
+    }
+
+    pub fn trust_local_port(mut self, port: u16) -> Self {
+        self.add_trusted_local_port(port);
+        self
+    }
+
+    pub fn trusted_local_ports(&self) -> &std::collections::BTreeSet<u16> {
+        &self.trusted_local_ports
+    }
+
+    pub(crate) fn add_trusted_local_port(&mut self, port: u16) {
+        if port != 0 {
+            self.trusted_local_ports.insert(port);
+        }
     }
 
     pub fn trusted_folders(&self) -> &[TrustedFolder] {

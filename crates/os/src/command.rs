@@ -31,6 +31,8 @@ pub(crate) mod command_windows;
 mod api;
 #[path = "command/authorization.rs"]
 mod authorization;
+#[path = "command/background.rs"]
+mod background;
 #[path = "command/environment.rs"]
 mod environment;
 #[path = "command/execution.rs"]
@@ -61,6 +63,7 @@ use environment::build_sanitized_environment;
 #[cfg(windows)]
 use environment::is_safe_environment_name;
 
+pub use background::{BackgroundProcessHandle, BackgroundProcessSnapshot, start_background_command};
 pub use execution::execute_sandboxed_command;
 
 use identity::filesystem_identity;
@@ -220,6 +223,7 @@ pub struct CommandHandle {
     terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_sender: watch::Sender<bool>,
     completion: Option<oneshot::Receiver<Result<CommandOutcome, CommandError>>>,
+    monitor_abort_handle: tokio::task::AbortHandle,
 }
 
 pub type CommandEntity = CommandHandle;
@@ -233,6 +237,7 @@ pub(crate) enum OutputDestination {
 #[derive(Clone, Default)]
 pub(crate) struct TerminalOutputBuffer {
     blocks: Vec<Arc<OutputBlock>>,
+    bounded_tails: Option<TerminalLogs>,
 }
 
 #[derive(Clone, Default)]
@@ -248,8 +253,38 @@ struct OutputSpan {
 }
 
 impl TerminalOutputBuffer {
+    fn for_background_process() -> Self {
+        Self {
+            bounded_tails: Some(TerminalLogs::default()),
+            ..Self::default()
+        }
+    }
+
+    fn is_background_process(&self) -> bool {
+        self.bounded_tails.is_some()
+    }
+
     pub(crate) fn append(&mut self, destination: OutputDestination, text: &str) -> Result<(), CommandError> {
         if text.is_empty() {
+            return Ok(());
+        }
+
+        if let Some(terminal_logs) = &mut self.bounded_tails {
+            let output_tail = match destination {
+                OutputDestination::StandardOutput => &mut terminal_logs.standard_output,
+                OutputDestination::StandardError => &mut terminal_logs.standard_error,
+            };
+
+            output_tail.push_str(text);
+            
+            let excess_bytes = output_tail
+                .len()
+                .saturating_sub(background::MAXIMUM_BACKGROUND_OUTPUT_BYTES);
+            
+            let drain_boundary = output_tail.ceil_char_boundary(excess_bytes);
+            
+            output_tail.drain(..drain_boundary);
+            
             return Ok(());
         }
 
@@ -260,14 +295,18 @@ impl TerminalOutputBuffer {
         {
             self.blocks.push(Arc::new(OutputBlock::default()));
         }
+        
         let block = Arc::make_mut(
             self.blocks
                 .last_mut()
                 .ok_or_else(|| CommandError::Output("missing terminal output block".into()))?,
         );
+
         let end = u16::try_from(block.text.len().saturating_add(text.len()))
             .map_err(|_| CommandError::Output("terminal output block is too large".into()))?;
+            
         block.text.push_str(text);
+
         if let Some(span) = block.spans.last_mut()
             && span.destination == destination
         {
@@ -275,22 +314,32 @@ impl TerminalOutputBuffer {
         } else {
             block.spans.push(OutputSpan { destination, end });
         }
+        
         Ok(())
     }
 
     pub(crate) fn snapshot(&self) -> TerminalLogs {
+        if let Some(terminal_logs) = &self.bounded_tails {
+            return terminal_logs.clone();
+        }
+
         let mut logs = TerminalLogs::default();
+
         for block in &self.blocks {
             let mut start = 0;
+
             for span in &block.spans {
                 let end = usize::from(span.end);
                 let text = &block.text[start..end];
+
                 match span.destination {
                     OutputDestination::StandardOutput => logs.standard_output.push_str(text),
                     OutputDestination::StandardError => logs.standard_error.push_str(text),
                 }
+
                 start = end;
             }
+
             logs.combined_output.push_str(&block.text);
         }
         logs

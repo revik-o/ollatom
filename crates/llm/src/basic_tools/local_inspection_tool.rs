@@ -1,0 +1,104 @@
+use super::{CommandBasicTool, tool_support};
+use crate::{
+    AuthorizationGrant, BoxFuture, RequiredCapability, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
+};
+use serde_json::json;
+use std::time::Duration;
+
+pub(super) struct LocalInspectionTool {
+    definition: ToolDefinition,
+}
+
+impl LocalInspectionTool {
+    pub(super) fn new() -> Self {
+        Self {
+            definition: tool_support::create_tool_definition(
+                CommandBasicTool::InspectLocalUrl.as_str(),
+                "Inspect an explicitly authorized local HTTP application. Pass the loopback URL with its port. Optionally click the first visible element with the supplied exact text. Returns rendered page details and a screenshot when available, or HTTP status and a bounded response excerpt.",
+                json!({
+                    "url": {"type": "string", "minLength": 1},
+                    "wait_ms": {"type": "integer", "minimum": 0, "maximum": 5000, "default": 1000},
+                    "click_text": {"type": "string", "minLength": 1, "maxLength": 256}
+                }),
+                &["url"],
+            ),
+        }
+    }
+}
+
+impl Tool for LocalInspectionTool {
+    fn definition(&self) -> ToolDefinition {
+        self.definition.clone()
+    }
+
+    fn plan(&self, tool_call: &ToolCall) -> Result<ToolPlan, ToolFailure> {
+        let local_url = tool_call.arguments["url"]
+            .as_str()
+            .ok_or_else(|| ToolFailure::InvalidArguments("url must be a string".into()))?;
+        let local_port =
+            os::local_inspection_port(local_url).map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
+        Ok(tool_support::create_tool_plan(
+            tool_call,
+            tool_call.arguments.clone(),
+            vec![RequiredCapability::LocalNetwork { port: local_port }],
+            Some(Duration::from_secs(26)),
+        ))
+    }
+
+    fn execute(
+        &self,
+        tool_plan: ToolPlan,
+        authorization_grant: AuthorizationGrant,
+    ) -> BoxFuture<'static, Result<ToolOutput, ToolFailure>> {
+        Box::pin(async move {
+            let local_url = tool_plan.normalized_arguments["url"]
+                .as_str()
+                .ok_or_else(|| ToolFailure::InvalidArguments("url must be a string".into()))?;
+            let local_port = os::local_inspection_port(local_url)
+                .map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
+
+            authorization_grant.claim_capabilities(&[RequiredCapability::LocalNetwork { port: local_port }])?;
+
+            if !authorization_grant.authorized_local_ports.contains(&local_port) {
+                return Err(ToolFailure::Denied(
+                    "local port must be explicitly authorized by the run policy".into(),
+                ));
+            }
+
+            let wait_milliseconds = tool_plan.normalized_arguments["wait_ms"].as_u64().unwrap_or(1000);
+            let mut inspection_options = os::LocalInspectionOptions::new()
+                .wait_milliseconds(wait_milliseconds)
+                .capture_screenshot(authorization_grant.model_supports_images());
+
+            if let Some(click_text) = tool_plan.normalized_arguments["click_text"].as_str() {
+                inspection_options = inspection_options.click_text(click_text);
+            }
+
+            let local_inspection = os::inspect_local_url(
+                local_url,
+                &authorization_grant.authorized_local_ports,
+                inspection_options,
+            )
+            .await
+            .map_err(|error| ToolFailure::Execution(error.to_string()))?;
+
+            let content = serde_json::to_value(local_inspection.inspection)
+                .map_err(|error| ToolFailure::Execution(error.to_string()))?;
+            let attachments = local_inspection
+                .screenshot
+                .into_iter()
+                .map(|screenshot| crate::ToolAttachment {
+                    media_type: "image/jpeg".into(),
+                    filename: Some("screenshot.jpg".into()),
+                    data: screenshot,
+                })
+                .collect();
+                
+            Ok(ToolOutput::success_with_attachments(
+                tool_plan.call.id,
+                content,
+                attachments,
+            ))
+        })
+    }
+}

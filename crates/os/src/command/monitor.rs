@@ -11,22 +11,36 @@ pub(super) async fn monitor_command(
     authorization: SandboxedCommandAuthorization,
     terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     mut termination_receiver: watch::Receiver<bool>,
+    background_process: bool,
 ) -> Result<CommandOutcome, CommandError> {
-    let concurrency_permit = tokio::select! {
-        biased;
-        termination_change = termination_receiver.changed() => {
-            let _ = termination_change;
-            return Ok(CommandOutcome {
-                command: command_text,
-                exit_code: None,
-                status: CommandStatus::Terminated,
-                terminal_logs: TerminalLogs::default(),
-            });
-        }
-        concurrency_permit = command_semaphore().clone().acquire_owned() => {
-            concurrency_permit.map_err(|_| CommandError::CompletionDisconnected)?
-        }
+    let concurrency_permit = if background_process {
+        None
+    } else {
+        Some(tokio::select! {
+            biased;
+            termination_change = termination_receiver.changed() => {
+                let _ = termination_change;
+                return Ok(CommandOutcome {
+                    command: command_text,
+                    exit_code: None,
+                    status: CommandStatus::Terminated,
+                    terminal_logs: TerminalLogs::default(),
+                });
+            }
+            concurrency_permit = command_semaphore().clone().acquire_owned() => {
+                concurrency_permit.map_err(|_| CommandError::CompletionDisconnected)?
+            }
+        })
     };
+    
+    if *termination_receiver.borrow() {
+        return Ok(CommandOutcome {
+            command: command_text,
+            exit_code: None,
+            status: CommandStatus::Terminated,
+            terminal_logs: TerminalLogs::default(),
+        });
+    }
 
     #[cfg(windows)]
     let result =
@@ -43,6 +57,14 @@ pub(super) async fn monitor_command(
 struct UnixProcess {
     child: Child,
     identifier: Option<u32>,
+    background_process: bool,
+}
+
+#[cfg(not(windows))]
+impl Drop for UnixProcess {
+    fn drop(&mut self) {
+        let _ = terminate_remaining_descendants(self.identifier);
+    }
 }
 
 #[cfg(not(windows))]
@@ -56,11 +78,23 @@ impl PlatformProcess for UnixProcess {
     }
 
     async fn terminate(&mut self) -> Result<(), CommandError> {
+        #[cfg(unix)]
+        if self.background_process {
+            super::process::signal_process_group(self.identifier, nix::sys::signal::Signal::SIGTERM)?;
+            if tokio::time::timeout(std::time::Duration::from_secs(3), self.child.wait())
+                .await
+                .is_ok()
+            {
+                return self.terminate_descendants();
+            }
+        }
+
         terminate_process_tree(self.identifier, &mut self.child).await
     }
 
     fn terminate_descendants(&mut self) -> Result<(), CommandError> {
-        terminate_remaining_descendants(self.identifier)
+        let process_identifier = self.identifier.take();
+        terminate_remaining_descendants(process_identifier)
     }
 }
 
@@ -71,6 +105,10 @@ async fn monitor_unix(
     terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_receiver: watch::Receiver<bool>,
 ) -> Result<CommandOutcome, CommandError> {
+    let background_process = terminal_logs
+        .lock()
+        .map_err(|_| CommandError::Output("terminal log lock was poisoned".into()))?
+        .is_background_process();
     let pinned_workspace = open_authorized_workspace(&authorization)?;
     let pinned_executable = open_authorized_executable(&authorization)?;
     let mut process_command = build_sandbox_process(&authorization, &pinned_executable)?;
@@ -115,6 +153,7 @@ async fn monitor_unix(
         UnixProcess {
             child: child_process,
             identifier: process_identifier,
+            background_process,
         },
         output_receiver,
         standard_output_reader,
@@ -163,6 +202,10 @@ pub(super) async fn monitor_process(
 ) -> Result<CommandOutcome, CommandError> {
     let mut closed_stream_count = 0_usize;
     let mut accounting = OutputAccounting::default();
+    let background_process = terminal_logs
+        .lock()
+        .map_err(|_| CommandError::Output("terminal log lock was poisoned".into()))?
+        .is_background_process();
     let mut process_status = None;
     let mut terminated = false;
     let mut output_failure = None;
@@ -197,7 +240,7 @@ pub(super) async fn monitor_process(
                             continue;
                         }
 
-                        if let Err(error) = accounting.charge(destination, bytes.len()) {
+                        if !background_process && let Err(error) = accounting.charge(destination, bytes.len()) {
                             output_failure = Some(error);
 
                             if process_status.is_none() && !terminated {

@@ -118,8 +118,12 @@ impl EventDispatcher {
     }
 
     pub(crate) async fn emit_with_durable_acknowledgement(&self, event: RunEvent) -> (bool, Result<(), LlmError>) {
-        let event_delivery_deadline = Instant::now().checked_add(self.event_delivery_timeout);
-        let mut state = match self.lock_for_event_delivery(event_delivery_deadline).await {
+        let event_is_terminal = event.is_terminal();
+        let event_delivery_deadline = self.event_delivery_deadline(event_is_terminal);
+        let mut state = match self
+            .lock_for_event_delivery(event_delivery_deadline, event_is_terminal)
+            .await
+        {
             Ok(state) => state,
             Err(error) => return (false, Err(error)),
         };
@@ -131,7 +135,20 @@ impl EventDispatcher {
             );
         }
 
-        let event_is_terminal = event.is_terminal();
+        if event_is_terminal
+            && self
+                .overall_deadline
+                .is_some_and(|overall_deadline| Instant::now() >= overall_deadline)
+            && let Some(pending_event) = state.pending_delivery.clone()
+            && pending_event.event != event
+        {
+            let (durable_acknowledged, delivery_result) = self
+                .deliver_event(&mut state, pending_event, event_delivery_deadline, true)
+                .await;
+            if !durable_acknowledged {
+                return (false, delivery_result);
+            }
+        }
 
         let sequenced_event = match &state.pending_delivery {
             Some(pending_event) if pending_event.event != event => {
@@ -151,6 +168,18 @@ impl EventDispatcher {
             },
         };
 
+        self.deliver_event(&mut state, sequenced_event, event_delivery_deadline, event_is_terminal)
+            .await
+    }
+
+    async fn deliver_event(
+        &self,
+        state: &mut DispatchState,
+        sequenced_event: SequencedEvent,
+        event_delivery_deadline: Option<Instant>,
+        terminal_delivery_budget: bool,
+    ) -> (bool, Result<(), LlmError>) {
+        let event_is_terminal = sequenced_event.event.is_terminal();
         let next_sequence = match sequenced_event.sequence.checked_add(1) {
             Some(next_sequence) => next_sequence,
             None => {
@@ -158,12 +187,18 @@ impl EventDispatcher {
             }
         };
 
+        state.pending_delivery = Some(sequenced_event.clone());
+        
         if let Some(event_sink) = &self.event_sink
             && let Err(error) = self
-                .persist_before_deadline(event_sink, sequenced_event.clone(), event_delivery_deadline)
+                .persist_before_deadline(
+                    event_sink,
+                    sequenced_event.clone(),
+                    event_delivery_deadline,
+                    terminal_delivery_budget,
+                )
                 .await
         {
-            state.pending_delivery = Some(sequenced_event.clone());
             self.event_queue.delivery_failed(RunEventDeliveryFailure {
                 sequence: sequenced_event.sequence,
                 message: error.to_string(),

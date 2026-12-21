@@ -138,6 +138,14 @@ impl<State> RequestBuilder<State> {
 
         self
     }
+    pub fn trusted_local_ports(mut self, ports: impl IntoIterator<Item = u16>) -> Self {
+        for port in ports {
+            self.data.policy.add_trusted_local_port(port);
+        }
+        
+        self
+    }
+
     pub fn allowed(mut self, permissions: AllowedPermissions) -> Self {
         self.data.policy.allow_permissions(permissions);
         self

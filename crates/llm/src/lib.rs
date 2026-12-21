@@ -71,7 +71,7 @@ pub use subagent::{
     InvokeSubagentRequest, SubagentOutcome, SubagentProfile, SubagentProfileId, SubagentProfileRegistry, SubagentRunner,
 };
 pub use tools::{
-    AuthorizationGrant, Tool, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
-    ToolRegistry,
+    AuthorizationGrant, Tool, ToolAttachment, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure,
+    ToolOutput, ToolPlan, ToolRegistry,
 };
 pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;

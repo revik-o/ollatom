@@ -221,3 +221,31 @@ async fn command_output_preserves_utf8_across_pipe_reads() {
     assert!(result.succeeded());
     assert_eq!(result.terminal_logs.standard_output, "€");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn background_process_retains_bounded_output_and_stops_cleanly() {
+    if !sandbox_backend_can_launch() {
+        return;
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let mut background_process = os::start_background_command(
+        workspace.path(),
+        "sh",
+        [
+            "-c",
+            "head -c 1000000 /dev/zero | tr '\\000' x; printf 'TAIL'; sleep 60",
+        ],
+        os::SandboxedCommandOptions::new(),
+    )
+    .unwrap();
+    let process_snapshot = background_process
+        .wait_until_ready(Duration::from_millis(500), &Default::default())
+        .await
+        .unwrap();
+    assert!(process_snapshot.running);
+    assert!(process_snapshot.stdout_tail.len() <= 64 * 1024);
+    let stopped_snapshot = background_process.stop().await.unwrap();
+    assert!(!stopped_snapshot.running);
+    assert!(stopped_snapshot.stdout_tail.ends_with("TAIL"));
+}

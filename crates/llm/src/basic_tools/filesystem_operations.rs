@@ -33,11 +33,26 @@ pub(super) async fn write_file_from_workspace(
         return Err(ToolFailure::InvalidArguments("content is too large".into()));
     }
 
-    let content_hash = write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
+    let suspicious_escaping = workspace_file
+        .relative_path()
+        .as_path()
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| matches!(extension, "ts" | "tsx" | "js" | "jsx" | "rs"))
+        && file_content.lines().any(|line| {
+            line.chars().count() > 500 && line.matches(r"\n").count() > 1 && line.matches(r#"\""#).count() > 1
+        });
 
-    Ok(
-        json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size, "content_hash": content_hash}),
-    )
+    let content_hash = write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
+    let mut tool_result = json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size, "content_hash": content_hash});
+
+    if suspicious_escaping {
+        tool_result["warning"] = json!(
+            "Likely double-escaped JSON in a long source line. Read the file and replace literal escaped newlines and quotes with the intended source text before building."
+        );
+    }
+    
+    Ok(tool_result)
 }
 
 pub(super) async fn edit_file_from_workspace(
@@ -61,10 +76,15 @@ pub(super) async fn edit_file_from_workspace(
     let mut matches = content.match_indices(old_text);
 
     let Some((index, _)) = matches.next() else {
-        return Err(ToolFailure::InvalidArguments(
+        let diagnostic = if content.contains('\n') && old_text.contains(r"\n") {
+            r"old_text contains literal \n sequences instead of actual newlines; pass real newlines and only a short 3-15 line snippet, or use write_file"
+        } else if content.len() > 1500 && old_text.len() > content.len() / 2 {
+            "old_text is too large (almost the entire file); use a short 3-15 line snippet or replace the file with write_file"
+        } else {
             "old_text was not found; read the file for the exact snippet or use write_file to replace the entire file"
-                .into(),
-        ));
+        };
+
+        return Err(ToolFailure::InvalidArguments(diagnostic.into()));
     };
 
     let next_boundary = index.saturating_add(old_text.chars().next().map_or(1, char::len_utf8));
@@ -85,7 +105,9 @@ pub(super) async fn edit_file_from_workspace(
     let mut content = content;
 
     content.replace_range(index..index.saturating_add(old_text.len()), new_text);
+    
     let content_hash = write_content(workspace_file, content.into_bytes()).await?;
+
     Ok(json!({"tool": "edit_file", "path": tool_arguments["path"], "bytes": result_size, "content_hash": content_hash}))
 }
 

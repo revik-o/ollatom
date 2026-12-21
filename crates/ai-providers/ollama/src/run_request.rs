@@ -103,10 +103,36 @@ impl ConversationHistory {
             content: request.user_message.content.clone(),
         });
 
+        omit_older_tool_attachments(&mut model_visible);
+
         Self {
             model_visible,
             last_failed_optimization_round: None,
         }
+    }
+
+    pub(super) fn estimate_input_tokens(
+        &self,
+        system_prompt: Option<&str>,
+        tool_definitions: &[llm::ToolDefinition],
+    ) -> Result<u64, LlmError> {
+        let mut text_history = self.model_visible.clone();
+        let mut screenshot_count = 0_u64;
+
+        for conversation_message in &mut text_history {
+            for content_block in &mut conversation_message.content {
+                if let llm::ContentBlock::ToolResult { output } = content_block {
+                    screenshot_count =
+                        screenshot_count.saturating_add(u64::try_from(output.attachments().len()).unwrap_or(u64::MAX));
+                    output.omit_attachments();
+                }
+            }
+        }
+
+        Ok(
+            super::request::estimate_serialized_tokens(&(system_prompt, text_history, tool_definitions))?
+                .saturating_add(screenshot_count.saturating_mul(512)),
+        )
     }
 
     pub(super) fn append_round(
@@ -121,7 +147,28 @@ impl ConversationHistory {
             assistant_round.visible_reasoning.clone(),
             tool_calls.to_vec(),
             tool_outputs.to_vec(),
-        )
+        )?;
+        omit_older_tool_attachments(&mut self.model_visible);
+        Ok(())
+    }
+}
+
+fn omit_older_tool_attachments(history: &mut [ConversationMessage]) {
+    let mut retained_latest_attachment = false;
+    
+    for message in history.iter_mut().rev() {
+        for content_block in message.content.iter_mut().rev() {
+            if let llm::ContentBlock::ToolResult { output } = content_block
+                && !output.attachments().is_empty()
+
+            {
+                if retained_latest_attachment {
+                    output.omit_attachments();
+                } else {
+                    retained_latest_attachment = true;
+                }
+            }
+        }
     }
 }
 

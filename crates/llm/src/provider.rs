@@ -75,6 +75,8 @@ pub enum ProviderRunOutcome {
 }
 
 pub trait ProviderRunHost: Send + Sync {
+    fn set_model_supports_images(&self, _model_supports_images: bool) {}
+
     fn emit(&self, event: RunEvent) -> BoxFuture<'_, Result<(), LlmError>>;
 
     fn begin_round(&self, round: u16) -> BoxFuture<'_, Result<(), LlmError>>;

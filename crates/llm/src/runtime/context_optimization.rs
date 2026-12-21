@@ -60,6 +60,7 @@ impl ContextOptimizer {
         }
 
         let preserved_history = context_optimization_request.history;
+        
         let Some(active_goal_index) = preserved_history
             .iter()
             .rposition(|message| message.role == ConversationRole::User)
@@ -111,8 +112,10 @@ impl ContextOptimizer {
             role: ConversationRole::User,
             content: vec![ContentBlock::text(format!("{SUMMARY_PREFIX}{summary_text}"))],
         };
+
         let summary_size = serialize_context_fragment(&summary_message, "summary")?.len();
-        let compacted_size = serialize_context_fragment(&compacted_history, "compacted history")?.len();
+        let compacted_text_history = compacted_history.iter().map(text_only_message).collect::<Vec<_>>();
+        let compacted_size = serialize_context_fragment(&compacted_text_history, "compacted history")?.len();
 
         if summary_text.is_empty() || summary_size >= compacted_size {
             return Ok(ContextOptimizationOutcome {
@@ -145,8 +148,9 @@ impl ContextOptimizer {
         compacted_history: &[ConversationMessage],
         input_token_limit: u64,
     ) -> Result<(String, Usage), LlmError> {
-        let serialized_active_goal = serialize_context_fragment(active_goal, "active goal")?;
-        let serialized_history = serialize_context_fragment(compacted_history, "compacted history")?;
+        let serialized_active_goal = serialize_context_fragment(&text_only_message(active_goal), "active goal")?;
+        let text_only_history = compacted_history.iter().map(text_only_message).collect::<Vec<_>>();
+        let serialized_history = serialize_context_fragment(&text_only_history, "compacted history")?;
         let system_prompt = optimization_system_prompt(self.system_prompt.as_deref());
         let summary_token_limit = u32::try_from((input_token_limit / 8).clamp(1, 1024)).unwrap_or(1024);
         let summary_output_limit = summary_token_limit.saturating_mul(2);
@@ -292,6 +296,22 @@ impl ContextOptimizer {
             ProviderRunOutcome::Cancelled(_partial_response) => Err(LlmError::Cancelled),
         }
     }
+}
+
+fn text_only_message(conversation_message: &ConversationMessage) -> ConversationMessage {
+    let mut conversation_message = conversation_message.clone();
+
+    for content_block in &mut conversation_message.content {
+        match content_block {
+            ContentBlock::ToolResult { output } => output.omit_attachments(),
+            ContentBlock::Binary { .. } => {
+                *content_block = ContentBlock::text("[binary attachment omitted from context summary]");
+            }
+            _ => {}
+        }
+    }
+
+    conversation_message
 }
 
 fn optimization_system_prompt(original_system_prompt: Option<&str>) -> String {

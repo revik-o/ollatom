@@ -32,6 +32,8 @@ pub(crate) struct RunHost {
     pub(super) execution: Mutex<()>,
     pub(super) finalized: AtomicBool,
     pub(super) command_execution_active: AtomicBool,
+    pub(super) background_processes: Arc<Mutex<crate::basic_tools::background_tools::BackgroundProcesses>>,
+    pub(super) model_supports_images: AtomicBool,
 }
 #[derive(Default)]
 pub(super) struct HostState {
@@ -68,8 +70,9 @@ impl RunHost {
         }
     }
 
-    pub(super) fn finalize(&self) {
+    pub(super) async fn finalize(&self) {
         self.finalized.store(true, Ordering::Release);
+        self.background_processes.lock().await.shutdown_all().await;
     }
 
     pub(super) fn ensure_active(&self) -> Result<(), LlmError> {

@@ -24,10 +24,7 @@ impl RunHost {
         let authorization_is_satisfied = missing_capabilities.is_empty() && !requires_explicit_user_approval;
 
         if authorization_is_satisfied {
-            return Ok(Some(AuthorizationGrant::issue(
-                execution_stop_token,
-                tool_plan.required_capabilities.clone(),
-            )));
+            return Ok(Some(self.issue_authorization_grant(execution_stop_token, tool_plan)));
         }
 
         let approval_request = ApprovalRequest {
@@ -54,7 +51,21 @@ impl RunHost {
         let approval_decision = self.request_approval_decision(approval_request).await?;
 
         Ok((approval_decision == ApprovalDecision::AllowOnce)
-            .then(|| AuthorizationGrant::issue(execution_stop_token, tool_plan.required_capabilities.clone())))
+            .then(|| self.issue_authorization_grant(execution_stop_token, tool_plan)))
+    }
+
+    fn issue_authorization_grant(
+        &self,
+        execution_stop_token: crate::StopToken,
+        tool_plan: &ToolPlan,
+    ) -> AuthorizationGrant {
+        AuthorizationGrant::issue(
+            execution_stop_token,
+            tool_plan.required_capabilities.clone(),
+            self.background_processes.clone(),
+            self.policy.trusted_local_ports().clone(),
+            self.model_supports_images.load(std::sync::atomic::Ordering::Acquire),
+        )
     }
 
     pub(super) async fn request_approval_decision(

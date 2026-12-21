@@ -5,7 +5,7 @@ fn tool_output_serializes_its_exclusive_result_variant() {
     let success = ToolOutput::success("success-1", serde_json::json!({"value": 1}));
     assert!(matches!(
         &success,
-        ToolOutput::Success { call_id, content }
+        ToolOutput::Success { call_id, content, .. }
             if call_id == "success-1" && content == &serde_json::json!({"value": 1})
     ));
     assert_eq!(
@@ -183,4 +183,22 @@ async fn a_tool_batch_is_fully_limit_checked_before_side_effects() {
         }))
     ));
     assert_eq!(executions.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn tool_attachments_round_trip_and_legacy_outputs_remain_readable() {
+    let attached_output = ToolOutput::success_with_attachments(
+        "inspection",
+        serde_json::json!({"mode": "visual"}),
+        vec![ToolAttachment {
+            media_type: "image/jpeg".into(),
+            filename: Some("fixture.jpg".into()),
+            data: vec![1, 2, 3],
+        }],
+    );
+    let restored_output = serde_json::from_value::<ToolOutput>(serde_json::to_value(&attached_output).unwrap()).unwrap();
+    assert_eq!(restored_output, attached_output);
+    let legacy_output: ToolOutput =
+        serde_json::from_value(serde_json::json!({"outcome": "success", "call_id": "legacy", "content": {}})).unwrap();
+    assert!(legacy_output.attachments().is_empty());
 }

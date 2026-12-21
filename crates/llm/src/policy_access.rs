@@ -22,6 +22,7 @@ impl RunPolicy {
                 self.has_trusted_command_access(program, arguments)
             }
             RequiredCapability::UserInteraction => true,
+            RequiredCapability::LocalNetwork { port } => self.trusted_local_ports().contains(port),
             RequiredCapability::Network { .. } | RequiredCapability::InvokeSubagent { .. } => false,
         }
     }

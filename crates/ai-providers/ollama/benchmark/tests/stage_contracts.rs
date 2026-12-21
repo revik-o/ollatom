@@ -190,3 +190,20 @@ fn benchmark_bounds_model_runs_by_default_and_accepts_positive_overrides() {
         assert!(ollama_benchmark::StageConfiguration::parse(arguments(&extra)).is_err());
     }
 }
+
+#[test]
+fn benchmark_live_tools_require_explicit_port_and_command_grants() {
+    assert!(ollama_benchmark::StageConfiguration::parse(arguments(&["--enable-live-verification"])).is_err());
+    assert!(ollama_benchmark::StageConfiguration::parse(arguments(&["--allow-local-port", "5173"])).is_err());
+    let configuration = ollama_benchmark::StageConfiguration::parse(arguments(&[
+        "--enable-live-verification",
+        "--allow-network",
+        "--allow-local-port",
+        "5173",
+        "--allow-command",
+        "npm run dev",
+    ]))
+    .unwrap();
+    assert!(configuration.enable_live_verification);
+    assert!(configuration.authorized_local_ports.contains(&5173));
+}

@@ -72,8 +72,11 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
 
     let tool_registry = llm::register_basic_tools_in_domains(Some(tools), configuration.domains)?;
     let selected_tools = configuration.domains.into_iter().filter(|tool| {
-        !configuration.read_only_files
-            || !matches!(tool, llm::BasicTool::Filesystem(tool) if !matches!(tool, llm::FilesystemBasicTool::ReadFile | llm::FilesystemBasicTool::ListFiles | llm::FilesystemBasicTool::SearchFiles))
+        let file_tool_allowed = !configuration.read_only_files
+            || !matches!(tool, llm::BasicTool::Filesystem(tool) if !matches!(tool, llm::FilesystemBasicTool::ReadFile | llm::FilesystemBasicTool::ListFiles | llm::FilesystemBasicTool::SearchFiles));
+        let command_tool_allowed = configuration.enable_live_verification
+            || !matches!(tool, llm::BasicTool::Command(command_tool) if *command_tool != llm::CommandBasicTool::ExecuteCommand);
+        file_tool_allowed && command_tool_allowed
     });
 
     let provider = Arc::new(ollama::OllamaProvider::from_environment()?);
@@ -87,6 +90,8 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path, "options": configuration.options, "max_rounds": configuration.max_rounds}))
         .await?;
 
+    verify_local_ports_available(&configuration.authorized_local_ports)?;
+    
     let started_at = Instant::now();
     let mut run = runtime
         .request(llm::BuiltInProvider::Ollama)
@@ -96,6 +101,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .tools(selected_tools)
         .trusted_folder_grants([TrustedFolder::full_access(workspace_path)])
         .trusted_commands(configuration.command_patterns.clone())
+        .trusted_local_ports(configuration.authorized_local_ports.iter().copied())
         .deny_untrusted()
         .limits(RunLimits {
             provider_rounds: configuration.max_rounds,
@@ -137,6 +143,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     }
 
     let outcome = outcome.ok_or("run ended without an outcome")?;
+
     let total_tokens = match &outcome {
         Ok(LlmRunOutcome::Completed(response) | LlmRunOutcome::Cancelled(response)) => {
             response.usage.total_tokens_including_children().ok()
@@ -151,6 +158,16 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
             "total_tokens_including_children": total_tokens,
         }))
         .await?;
+
+    let port_cleanup_result = verify_local_ports_released(&configuration.authorized_local_ports);
+
+    if configuration.enable_live_verification {
+        logger
+            .write(&json!({"kind": "background_process_cleanup", "ports_released": port_cleanup_result.is_ok()}))
+            .await?;
+    }
+    
+    port_cleanup_result?;
 
     let response = require_completed_outcome(outcome)?;
 
@@ -189,6 +206,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
                 .clone()
                 .network_policy(os::SandboxNetworkPolicy::Denied),
         )?;
+
         let verification_outcome = tokio::select! {
             signal = tokio::signal::ctrl_c() => {
                 signal?;
@@ -201,6 +219,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
             }
             result = &mut command => result?,
         };
+
         logger
             .write(&json!({"kind": "verification_command", "outcome": verification_outcome}))
             .await?;
@@ -220,7 +239,9 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
             return Err(format!("required file {} is empty", path.display()).into());
         }
     }
+
     logger.write(&json!({"kind": "stage_verified"})).await?;
+    
     Ok(())
 }
 
@@ -243,4 +264,25 @@ pub fn require_completed_outcome(run_outcome: Result<LlmRunOutcome, LlmError>) -
         Ok(LlmRunOutcome::Failed(failed)) => Err(failed.error.into()),
         Err(error) => Err(error.into()),
     }
+}
+
+fn verify_local_ports_available(authorized_local_ports: &std::collections::BTreeSet<u16>) -> BenchmarkResult<()> {
+    for local_port in authorized_local_ports {
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, *local_port))
+            .map_err(|error| format!("authorized local port {local_port} is unavailable: {error}"))?;
+    }
+
+    Ok(())
+}
+
+fn verify_local_ports_released(authorized_local_ports: &std::collections::BTreeSet<u16>) -> BenchmarkResult<()> {
+    for local_port in authorized_local_ports {
+        let local_address = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, *local_port));
+
+        if std::net::TcpStream::connect_timeout(&local_address, Duration::from_millis(250)).is_ok() {
+            return Err(format!("background process is still listening on authorized local port {local_port}").into());
+        }
+    }
+
+    Ok(())
 }

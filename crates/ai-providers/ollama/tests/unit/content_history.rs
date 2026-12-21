@@ -9,21 +9,21 @@ async fn native_history_rejects_replayed_and_unmatched_tool_results() {
 
     let replayed_result_history = vec![call.clone(), result.clone(), result.clone()];
     assert!(
-        native_messages_from_history(None, &replayed_result_history, false)
+        native_messages_from_history(None, &replayed_result_history, false, false)
             .await
             .is_err()
     );
 
     let reused_identifier_history = vec![call.clone(), result, assistant_tool_call("call-1")];
     assert!(
-        native_messages_from_history(None, &reused_identifier_history, false)
+        native_messages_from_history(None, &reused_identifier_history, false, false)
             .await
             .is_err()
     );
 
     let unmatched_call_history = vec![call];
     assert!(
-        native_messages_from_history(None, &unmatched_call_history, false)
+        native_messages_from_history(None, &unmatched_call_history, false, false)
             .await
             .is_err()
     );
@@ -45,7 +45,7 @@ async fn native_history_enforces_aggregate_attachment_budget_across_messages() {
     ];
     let mut attachment_budget = AttachmentBudget::new(4, 5);
 
-    let error = native_messages_from_history_with_budget(None, &history, false, &mut attachment_budget)
+    let error = native_messages_from_history_with_budget(None, &history, false, false, &mut attachment_budget)
         .await
         .unwrap_err();
 
@@ -70,7 +70,7 @@ async fn file_attachments_are_read_with_the_remaining_request_budget() {
     ];
     let mut attachment_budget = AttachmentBudget::new(4, 5);
 
-    let error = native_messages_from_history_with_budget(None, &history, false, &mut attachment_budget)
+    let error = native_messages_from_history_with_budget(None, &history, false, false, &mut attachment_budget)
         .await
         .unwrap_err();
 
@@ -109,7 +109,9 @@ fn tool_result(call_identifier: &str) -> ConversationMessage {
 #[tokio::test]
 async fn native_tool_result_uses_tool_name_without_internal_identifier() {
     let history = vec![assistant_tool_call("call-1"), tool_result("call-1")];
-    let native = native_messages_from_history(None, &history, false).await.unwrap();
+    let native = native_messages_from_history(None, &history, false, false)
+        .await
+        .unwrap();
     let serialized = serde_json::to_value(&native[1]).unwrap();
     assert_eq!(serialized["tool_name"], serde_json::json!("echo"));
     assert!(serialized.get("tool_call_identifier").is_none());
@@ -126,4 +128,44 @@ async fn attachment_can_use_a_bare_relative_file_name() {
         .await
         .unwrap();
     assert_eq!(bytes, [1, 2, 3]);
+}
+
+#[tokio::test]
+async fn tool_images_are_sent_only_for_latest_result_and_vision_models() {
+    use llm::{ContentBlock, ConversationMessage, ConversationRole, ToolAttachment, ToolCall, ToolOutput};
+    let mut history = Vec::new();
+    for call_identifier in ["first", "second"] {
+        history.push(ConversationMessage {
+            role: ConversationRole::Assistant,
+            content: vec![ContentBlock::ToolCall {
+                call: ToolCall {
+                    id: call_identifier.into(),
+                    name: "inspect_local_url".into(),
+                    arguments: serde_json::json!({}),
+                },
+            }],
+        });
+        history.push(ConversationMessage {
+            role: ConversationRole::Tool,
+            content: vec![ContentBlock::ToolResult {
+                output: ToolOutput::success_with_attachments(
+                    call_identifier,
+                    serde_json::json!({"status": 200}),
+                    vec![ToolAttachment {
+                        media_type: "image/jpeg".into(),
+                        filename: Some("screenshot.jpg".into()),
+                        data: vec![1, 2, 3],
+                    }],
+                ),
+            }],
+        });
+    }
+    let vision_messages = native_messages_from_history(None, &history, true, true).await.unwrap();
+    assert!(vision_messages[1].media.is_empty());
+    assert!(vision_messages[1].content.contains("earlier screenshot omitted"));
+    assert_eq!(vision_messages[3].media, ["AQID"]);
+    let text_messages = native_messages_from_history(None, &history, false, false)
+        .await
+        .unwrap();
+    assert!(text_messages.iter().all(|message| message.media.is_empty()));
 }

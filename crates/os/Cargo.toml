@@ -10,19 +10,21 @@ workspace = true
 
 [dependencies]
 filesystem = { path = "../filesystem" }
+base64.workspace = true
 encoding_rs.workspace = true
 html-escape.workspace = true
 lol_html.workspace = true
 nix.workspace = true
 reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 shlex = "2"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-tempfile.workspace = true
 rappct.workspace = true
 subc-jobobject.workspace = true
 uuid.workspace = true

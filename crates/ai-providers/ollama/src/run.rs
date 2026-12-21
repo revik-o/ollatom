@@ -1,6 +1,6 @@
 use super::{
     provider::OllamaProvider,
-    request::{context_pressure_reached, estimate_serialized_tokens},
+    request::context_pressure_reached,
     run_context::{continue_after_tool_round, emit_provider_round_finished, prepare_model_run},
     run_request::{create_native_chat_request_body, send_native_chat_request},
     streaming::stream_round,
@@ -130,7 +130,9 @@ async fn execute_model_run(
                 let observed_input_tokens = if round_result.observed_input_tokens > 0 {
                     round_result.observed_input_tokens
                 } else {
-                    estimate_serialized_tokens(&(&model_run_state.native_messages, &model_run_state.native_tools))?
+                    model_run_state
+                        .conversation_history
+                        .estimate_input_tokens(request.system_prompt.as_deref(), &request.tools)?
                 };
 
                 let mut optimized = super::run_request::optimize_context(
@@ -163,6 +165,7 @@ async fn execute_model_run(
                         request.system_prompt.as_deref(),
                         &model_run_state.conversation_history.model_visible,
                         model_run_state.model_is_gemma_four,
+                        model_run_state.model_supports_images,
                     )
                     .await?;
                 }

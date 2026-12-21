@@ -63,12 +63,21 @@ pub struct ToolCall {
     pub arguments: serde_json::Value,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolAttachment {
+    pub media_type: String,
+    pub filename: Option<String>,
+    pub data: Vec<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ToolOutput {
     Success {
         call_id: String,
         content: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<ToolAttachment>,
     },
     Failure {
         call_id: String,
@@ -77,10 +86,46 @@ pub enum ToolOutput {
 }
 
 impl ToolOutput {
+    pub const OMITTED_ATTACHMENT_NOTICE: &'static str = "[earlier screenshot omitted to preserve context]";
+
     pub fn success(call_id: impl Into<String>, content: serde_json::Value) -> Self {
+        Self::success_with_attachments(call_id, content, Vec::new())
+    }
+
+    pub fn success_with_attachments(
+        call_id: impl Into<String>,
+        content: serde_json::Value,
+        attachments: Vec<ToolAttachment>,
+    ) -> Self {
         Self::Success {
             call_id: call_id.into(),
             content,
+            attachments,
+        }
+    }
+
+    pub fn attachments(&self) -> &[ToolAttachment] {
+        match self {
+            Self::Success { attachments, .. } => attachments,
+            Self::Failure { .. } => &[],
+        }
+    }
+
+    pub fn omit_attachments(&mut self) {
+        if let Self::Success {
+            content, attachments, ..
+        } = self
+            && !attachments.is_empty()
+        {
+            attachments.clear();
+            
+            let attachment_notice = serde_json::json!(Self::OMITTED_ATTACHMENT_NOTICE);
+
+            if content.is_object() {
+                content["attachment_notice"] = attachment_notice;
+            } else {
+                *content = serde_json::json!({"result": content, "attachment_notice": attachment_notice});
+            }
         }
     }
 
@@ -147,6 +192,10 @@ pub struct ToolPlan {
 pub struct AuthorizationGrant {
     stop: StopToken,
     authorized_capabilities: Vec<RequiredCapability>,
+    pub(crate) background_processes:
+        std::sync::Arc<tokio::sync::Mutex<crate::basic_tools::background_tools::BackgroundProcesses>>,
+    pub(crate) authorized_local_ports: std::collections::BTreeSet<u16>,
+    model_supports_images: bool,
 }
 
 impl AuthorizationGrant {
@@ -167,10 +216,25 @@ impl AuthorizationGrant {
         }
     }
 
-    pub(crate) fn issue(stop: StopToken, authorized_capabilities: Vec<RequiredCapability>) -> Self {
+    pub fn model_supports_images(&self) -> bool {
+        self.model_supports_images
+    }
+
+    pub(crate) fn issue(
+        stop: StopToken,
+        authorized_capabilities: Vec<RequiredCapability>,
+        background_processes: std::sync::Arc<
+            tokio::sync::Mutex<crate::basic_tools::background_tools::BackgroundProcesses>,
+        >,
+        authorized_local_ports: std::collections::BTreeSet<u16>,
+        model_supports_images: bool,
+    ) -> Self {
         Self {
             stop,
             authorized_capabilities,
+            background_processes,
+            authorized_local_ports,
+            model_supports_images,
         }
     }
 }

@@ -37,7 +37,13 @@ pub fn register_basic_tools_in_domains(
         }
 
         if domains.contains(BasicToolDomains::COMMAND) {
-            registry.register(CommandExecutionTool::new(configuration))?;
+            registry.register(CommandExecutionTool::new(configuration.clone()))?;
+
+            for background_tool in super::background_tools::BackgroundCommandTool::create_all(configuration.clone()) {
+                registry.register(background_tool)?;
+            }
+            
+            registry.register(super::local_inspection_tool::LocalInspectionTool::new())?;
         }
     }
 

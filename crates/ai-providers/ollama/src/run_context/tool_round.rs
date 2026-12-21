@@ -50,13 +50,21 @@ pub(crate) async fn continue_after_tool_round(
     if round_number < request.limits.provider_rounds {
         let observed_input_tokens = round_result.observed_input_tokens;
         let estimated_additional_tokens = if observed_input_tokens == 0 {
-            estimate_serialized_tokens(&(
-                request.system_prompt.as_deref(),
-                &model_run_state.conversation_history.model_visible,
-                &request.tools,
-            ))?
+            model_run_state
+                .conversation_history
+                .estimate_input_tokens(request.system_prompt.as_deref(), &request.tools)?
         } else {
-            estimate_serialized_tokens(&(assistant_round, &tool_outputs))?
+            let mut text_tool_outputs = tool_outputs.clone();
+            let mut screenshot_count = 0_u64;
+            
+            for tool_output in &mut text_tool_outputs {
+                screenshot_count =
+                    screenshot_count.saturating_add(u64::try_from(tool_output.attachments().len()).unwrap_or(u64::MAX));
+                tool_output.omit_attachments();
+            }
+
+            estimate_serialized_tokens(&(assistant_round, text_tool_outputs))?
+                .saturating_add(screenshot_count.saturating_mul(512))
         };
 
         optimize_context_if_needed(
@@ -75,6 +83,7 @@ pub(crate) async fn continue_after_tool_round(
         request.system_prompt.as_deref(),
         &model_run_state.conversation_history.model_visible,
         model_run_state.model_is_gemma_four,
+        model_run_state.model_supports_images,
     )
     .await?;
 

@@ -41,7 +41,7 @@ impl FilesystemTool {
             ),
             FilesystemBasicTool::EditFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Replace one exact, unique snippet in an existing UTF-8 file. Use a short old_text from read_file or search_files. Use write_file to replace an entire file.",
+                "Replace one exact, unique snippet in an existing UTF-8 file. Use the smallest unique old_text snippet (usually 3–15 lines) from read_file or search_files. Never pass the entire file in old_text. Use write_file directly when replacing most or all of a file.",
                 json!({"path": {"type": "string", "minLength": 1}, "old_text": {"type": "string", "minLength": 1}, "new_text": {"type": "string"}}),
                 &["path", "old_text", "new_text"],
             ),

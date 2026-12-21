@@ -6,6 +6,11 @@ use crate::{
 };
 
 impl ProviderRunHost for RunHost {
+    fn set_model_supports_images(&self, model_supports_images: bool) {
+        self.model_supports_images
+            .store(model_supports_images, std::sync::atomic::Ordering::Release);
+    }
+
     fn emit(&self, event: RunEvent) -> crate::BoxFuture<'_, Result<(), LlmError>> {
         Box::pin(async move {
             self.ensure_active()?;

@@ -132,6 +132,10 @@ main() {
 
     command -v ollama >/dev/null || { echo "ollama CLI is required" >&2; return 1; }
     command -v python3 >/dev/null || { echo "python3 is required for scenario verification" >&2; return 1; }
+    export OLLATOM_INSPECTION_NODE="$(command -v node)"
+    if [[ -d "$repository_directory/apps/desktop/node_modules/playwright" ]]; then
+        export OLLATOM_INSPECTION_PLAYWRIGHT="$repository_directory/apps/desktop/node_modules/playwright"
+    fi
     local toolchain_output
     toolchain_output="$(toolchain_directories)" || return
     local toolchain_options=()
@@ -222,7 +226,15 @@ main() {
             stage_options+=(--verify-program npm --verify-arg run --verify-arg build --clear-path dist
                             --require-file package.json --require-file dist/index.html)
 
-            if ((stage >= 3)); then stage_options+=(--require-file src/components/TodoItem.tsx); fi
+            if ((stage >= 3)); then
+                stage_options+=(--require-file src/components/TodoItem.tsx
+                    --enable-live-verification --allow-local-port 5173
+                    --allow-command 'npm run dev -- --host 127\.0\.0\.1 --port 5173 --strictPort')
+            fi
+
+            if ((stage >= 4)); then
+                stage_options+=(--overall-timeout-secs "${OLLAMA_BENCHMARK_TIMEOUT_SECS:-1800}")
+            fi
 
             if ((stage >= 4)); then stage_options+=(--require-file src/components/TodoPage.tsx --require-file src/App.tsx); fi
         fi

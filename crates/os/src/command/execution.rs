@@ -1,18 +1,36 @@
 use super::*;
 
 pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -> Result<CommandEntity, CommandError> {
+    start_sandboxed_command(authorization, false)
+}
+
+pub(super) fn start_sandboxed_command(
+    authorization: SandboxedCommandAuthorization,
+    background_process: bool,
+) -> Result<CommandHandle, CommandError> {
     tokio::runtime::Handle::try_current().map_err(|_| CommandError::MissingRuntime)?;
     validate_authorization_identity(&authorization)?;
 
     let command_text = format_command_display(&authorization.executable_path, &authorization.arguments);
     let entity_command_text = command_text.clone();
-    let terminal_logs = Arc::new(Mutex::new(TerminalOutputBuffer::default()));
+    let terminal_logs = Arc::new(Mutex::new(if background_process {
+        TerminalOutputBuffer::for_background_process()
+    } else {
+        TerminalOutputBuffer::default()
+    }));
     let (termination_sender, termination_receiver) = watch::channel(false);
     let (completion_sender, completion_receiver) = oneshot::channel();
     let monitor_terminal_logs = terminal_logs.clone();
 
-    tokio::spawn(async move {
-        let result = monitor_command(command_text, authorization, monitor_terminal_logs, termination_receiver).await;
+    let monitor_task = tokio::spawn(async move {
+        let result = monitor_command(
+            command_text,
+            authorization,
+            monitor_terminal_logs,
+            termination_receiver,
+            background_process,
+        )
+        .await;
         let _ = completion_sender.send(result);
     });
 
@@ -21,6 +39,7 @@ pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -
         terminal_logs,
         termination_sender,
         completion: Some(completion_receiver),
+        monitor_abort_handle: monitor_task.abort_handle(),
     })
 }
 

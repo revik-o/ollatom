@@ -107,6 +107,7 @@ impl RunHost {
         let Some(tool) = self.tools.get(&tool_call.name) else {
             return Err(LlmError::ToolProtocol(format!("unknown tool {}", tool_call.name)));
         };
+        
         let argument_validation = self.tools.validate_arguments(&tool_call.name, &tool_call.arguments);
 
         if let Err(failure) = argument_validation {
@@ -175,6 +176,7 @@ impl RunHost {
         let mut tool_output = match outcome {
             ControlledFutureOutcome::Cancelled => {
                 tool_stop.stop();
+
                 if is_command {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
                 }
@@ -215,10 +217,12 @@ impl RunHost {
         };
 
         let mut loop_limit = None;
-        if let ToolOutput::Success { call_id, content } = &mut tool_output
+
+        if let ToolOutput::Success { call_id, content, .. } = &mut tool_output
             && call_id == &tool_call.id
         {
             let mut state = self.state.lock().await;
+
             if is_command {
                 state.file_mutations = FileMutationHistory::default();
             } else if let Some(path) = mutation_path
@@ -226,8 +230,16 @@ impl RunHost {
                 && let Some(hash) = hash.as_u64()
             {
                 let (warning, exceeded) = state.file_mutations.record(path, hash);
+
                 if let Some(warning) = warning {
-                    content["warning"] = serde_json::Value::String(warning.clone());
+                    let existing_warning = content["warning"].as_str().unwrap_or_default();
+
+                    content["warning"] = serde_json::Value::String(if existing_warning.is_empty() {
+                        warning.clone()
+                    } else {
+                        format!("{existing_warning} {warning}")
+                    });
+
                     if exceeded {
                         loop_limit = Some(warning);
                     }
@@ -236,9 +248,11 @@ impl RunHost {
         }
 
         let output = self.finish_tool_output(&tool_call, tool_output).await?;
+
         if let Some(message) = loop_limit {
             return Err(LlmError::LoopLimit(message));
         }
+        
         Ok(output)
     }
 }
@@ -253,6 +267,7 @@ impl<'a> CommandExecutionGuard<'a> {
         if is_command {
             active.store(true, std::sync::atomic::Ordering::Release);
         }
+
         Self { active, is_command }
     }
 }
@@ -272,15 +287,18 @@ fn denied_tool_failure(plan: &ToolPlan) -> ToolFailure {
                 "not authorized: command {}",
                 crate::policy_matching::normalize_command(program, arguments)
             );
+
             if arguments
                 .iter()
                 .any(|argument| argument == program || argument.contains(char::is_whitespace))
             {
                 message.push_str(". Pass each argument separately without repeating program; for npm run build, use program: npm, arguments: [run, build]. Keep spaces inside a single argument only when they are part of that argument.");
             }
+            
             return ToolFailure::Denied(message);
         }
     }
+
     ToolFailure::Denied("not authorized".into())
 }
 
@@ -300,11 +318,14 @@ impl FileMutationHistory {
             self.last_path = Some(path.clone());
             self.consecutive_mutations = 1;
         }
+
         let repeated = !self.states.entry(path.clone()).or_default().insert(hash);
         let repetitions = self.repeated_states.entry(path.clone()).or_default();
+        
         if repeated {
             *repetitions = repetitions.saturating_add(1);
         }
+        
         let exceeded = *repetitions >= 3 || self.consecutive_mutations >= 6;
         let warning = if repeated || self.consecutive_mutations >= 3 {
             let reason = if repeated {
@@ -312,6 +333,7 @@ impl FileMutationHistory {
             } else {
                 "This file has been modified repeatedly"
             };
+
             Some(format!(
                 "{reason} at {} without an intervening command. Run a build or check to verify the current state, or change strategy before editing again.",
                 path.display()
@@ -319,6 +341,7 @@ impl FileMutationHistory {
         } else {
             None
         };
+
         (warning, exceeded)
     }
 }

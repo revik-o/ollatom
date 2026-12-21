@@ -50,17 +50,7 @@ impl Tool for CommandExecutionTool {
         Ok(tool_support::create_tool_plan(
             tool_call,
             normalized_arguments,
-            vec![
-                tool_support::filesystem_capability(
-                    self.configuration.root_directory().to_owned(),
-                    FilesystemAccess::Modify,
-                ),
-                tool_support::filesystem_capability(
-                    self.configuration.root_directory().to_owned(),
-                    FilesystemAccess::Delete,
-                ),
-                RequiredCapability::Command { program, arguments },
-            ],
+            command_capabilities(&self.configuration, program, arguments),
             Some(self.configuration.command_timeout),
         ))
     }
@@ -75,20 +65,11 @@ impl Tool for CommandExecutionTool {
         Box::pin(async move {
             let (program, arguments) = parse_command_arguments(&tool_plan.normalized_arguments)?;
 
-            authorization_grant.claim_capabilities(&[
-                RequiredCapability::Filesystem {
-                    path: configuration.root_directory().to_owned(),
-                    access: FilesystemAccess::Modify,
-                },
-                RequiredCapability::Filesystem {
-                    path: configuration.root_directory().to_owned(),
-                    access: FilesystemAccess::Delete,
-                },
-                RequiredCapability::Command {
-                    program: program.clone(),
-                    arguments: arguments.clone(),
-                },
-            ])?;
+            authorization_grant.claim_capabilities(&command_capabilities(
+                &configuration,
+                program.clone(),
+                arguments.clone(),
+            ))?;
 
             let command_entity = execute_command_in_directory_with_arguments_and_options(
                 configuration.root_directory(),
@@ -145,7 +126,7 @@ impl Tool for CommandExecutionTool {
         })
     }
 }
-fn parse_command_arguments(tool_arguments: &Value) -> Result<(String, Vec<String>), ToolFailure> {
+pub(super) fn parse_command_arguments(tool_arguments: &Value) -> Result<(String, Vec<String>), ToolFailure> {
     let program = tool_arguments
         .get("program")
         .and_then(Value::as_str)
@@ -186,4 +167,16 @@ pub(crate) fn bounded_output(output: &str, budget: usize) -> (String, usize) {
         ),
         omitted_bytes,
     )
+}
+
+pub(super) fn command_capabilities(
+    configuration: &BasicToolConfiguration,
+    program: String,
+    arguments: Vec<String>,
+) -> Vec<RequiredCapability> {
+    vec![
+        tool_support::filesystem_capability(configuration.root_directory().to_owned(), FilesystemAccess::Modify),
+        tool_support::filesystem_capability(configuration.root_directory().to_owned(), FilesystemAccess::Delete),
+        RequiredCapability::Command { program, arguments },
+    ]
 }

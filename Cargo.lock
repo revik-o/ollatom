@@ -3345,6 +3345,7 @@ dependencies = [
 name = "os"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "encoding_rs",
  "filesystem",
  "html-escape",
@@ -3353,6 +3354,7 @@ dependencies = [
  "rappct",
  "reqwest",
  "serde",
+ "serde_json",
  "shlex",
  "subc-jobobject",
  "tempfile",
