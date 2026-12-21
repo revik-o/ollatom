@@ -9,12 +9,13 @@ import {
   WindowControlsName,
   WindowInteractiveRegion,
 } from '../ipc/ipc.service';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { UnlistenFn } from '@tauri-apps/api/event';
 
 export type WindowResizeDirection =
   'North' | 'NorthEast' | 'East' | 'SouthEast' | 'South' | 'SouthWest' | 'West' | 'NorthWest';
 
 const FALLBACK_SNAPSHOT: StartupSnapshot = {
+  isDebugBuild: false,
   backdrop: 'opaque',
   chrome: {
     mode: 'native_standard',
@@ -93,9 +94,10 @@ export class OsWindowService {
   private unlistenAppearanceChange: UnlistenFn | undefined;
 
   public readonly hasClientControls = computed(() => this.chrome().mode === 'client_drawn');
+  public readonly isDebugBuild = computed(() => this.snapshot().isDebugBuild === true);
   public readonly controlsOnLeft = computed(() => this.chrome().controlsSide === 'left');
   public readonly titleBarStyle = computed(() => ({
-    '--window-titlebar-height': `${this.chrome().titleBarHeight}px`,
+    '--window-titlebar-height': `${this.isDebugBuild() && this.nativeStandardWindow() ? 40 : this.chrome().titleBarHeight}px`,
     '--window-controls-inset-start': `${this.chrome().controlsInsetStart}px`,
     '--window-controls-inset-end': `${this.chrome().controlsInsetEnd}px`,
   }));

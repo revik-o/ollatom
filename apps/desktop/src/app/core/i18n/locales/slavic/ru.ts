@@ -6,6 +6,11 @@ export const ru = {
     close: 'Закрыть',
     welcome: 'Добро пожаловать',
   },
+  designSystem: {
+    title: 'Дизайн-система',
+    button: 'Кнопка',
+    disabled: 'Неактивная',
+  },
   files: {
     selected: ({ count = 0 }: { count?: number } = {}) =>
       `Выбрано ${count} ${pluralizeSlavic(count, { one: 'файл', few: 'файла', many: 'файлов' })}`,

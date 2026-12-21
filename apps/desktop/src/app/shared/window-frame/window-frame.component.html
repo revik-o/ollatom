@@ -4,20 +4,25 @@
   [class.window-frame--native-standard]="nativeStandardWindow()"
   [ngStyle]="titleBarStyle()"
 >
-  @if (!nativeStandardWindow()) {
+  @if (!nativeStandardWindow() || isDebugBuild()) {
     <header class="window-frame__titlebar" (pointerdown)="dragWindow()">
-      @if (hasClientControls() && controlsOnLeft()) {
-        <app-window-controls />
-      }
-
       <div class="window-frame__titlebar-space"></div>
-      @if (hasClientControls() && !controlsOnLeft()) {
-        <app-window-controls />
+      @if (hasClientControls() || isDebugBuild()) {
+        <app-window-controls
+          [style.order]="hasClientControls() && controlsOnLeft() ? -1 : 1"
+          [designSystemOpen]="designSystemOpen()"
+          (toggleDesignSystem)="toggleDesignSystem()"
+        />
       }
     </header>
   }
 
-  <main class="window-frame__content"><ng-content /></main>
+  <main class="window-frame__content">
+    <div [hidden]="designSystemOpen()"><ng-content /></div>
+    @if (designSystemOpen()) {
+      <app-design-system (close)="closeDesignSystem()" />
+    }
+  </main>
 
   @if (hasClientControls()) {
     <button

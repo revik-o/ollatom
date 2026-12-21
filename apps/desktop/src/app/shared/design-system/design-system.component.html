@@ -1,0 +1,12 @@
+<header class="design-system__header">
+  <h1><i18n-txt message="designSystem.title" /></h1>
+  <button appButton (click)="close.emit()"><i18n-txt message="common.close" /></button>
+</header>
+
+<section class="design-system__component" aria-labelledby="button-heading">
+  <h2 id="button-heading"><i18n-txt message="designSystem.button" /></h2>
+  <div class="design-system__examples">
+    <button appButton><i18n-txt message="designSystem.button" /></button>
+    <button appButton disabled><i18n-txt message="designSystem.disabled" /></button>
+  </div>
+</section>

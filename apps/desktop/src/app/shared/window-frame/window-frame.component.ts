@@ -5,14 +5,17 @@ import {
   ElementRef,
   OnDestroy,
   inject,
+  signal,
+  computed,
 } from '@angular/core';
 import { NgStyle } from '@angular/common';
 import { OsWindowService, WindowResizeDirection } from '../../core/os-window/os-window.service';
 import { WindowControlsComponent } from '../window-controls/window-controls.component';
+import { DesignSystemComponent } from '../design-system/design-system.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgStyle, WindowControlsComponent],
+  imports: [NgStyle, WindowControlsComponent, DesignSystemComponent],
   selector: 'app-window-frame',
   styleUrl: './window-frame.component.css',
   templateUrl: './window-frame.component.html',
@@ -20,6 +23,11 @@ import { WindowControlsComponent } from '../window-controls/window-controls.comp
 export class WindowFrameComponent implements AfterViewInit, OnDestroy {
   private readonly element = inject(ElementRef<HTMLElement>);
   private readonly osWindowService = inject(OsWindowService);
+  private readonly designSystemVisible = signal(false);
+  protected readonly isDebugBuild = this.osWindowService.isDebugBuild;
+  protected readonly designSystemOpen = computed(
+    () => this.isDebugBuild() && this.designSystemVisible(),
+  );
   private resizeObserver: ResizeObserver | undefined;
 
   public ngAfterViewInit(): void {
@@ -57,6 +65,16 @@ export class WindowFrameComponent implements AfterViewInit, OnDestroy {
 
   protected async dragWindow(): Promise<void> {
     await this.osWindowService.dragWindow();
+  }
+
+  protected toggleDesignSystem(): void {
+    if (this.isDebugBuild()) {
+      this.designSystemVisible.update((visible) => !visible);
+    }
+  }
+
+  protected closeDesignSystem(): void {
+    this.designSystemVisible.set(false);
   }
 
   protected hasClientControls(): boolean {

@@ -1,3 +1,7 @@
+:host {
+  display: flex;
+}
+
 .window-frame__controls {
   display: flex;
   align-items: stretch;
@@ -16,6 +20,19 @@
 
 .window-frame__controls button:hover {
   background: var(--color-hover);
+}
+
+.window-frame__controls .window-frame__design-system {
+  width: auto;
+  padding-inline: 12px;
+  font:
+    500 13px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+.window-frame__design-system[aria-pressed='true'] {
+  background: var(--color-surface-raised);
 }
 
 .window-frame__controls .window-frame__close:hover {

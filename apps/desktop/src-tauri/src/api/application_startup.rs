@@ -12,9 +12,11 @@ use tokio::sync::Notify;
 mod gtk;
 mod state;
 mod window_appearance;
+mod window_geometry;
 #[cfg(target_os = "linux")]
 use gtk::install_gtk_layout_listener;
 use window_appearance::{apply_backdrop, initial_chrome_metrics};
+use window_geometry::configure_initial_window_geometry;
 
 const WINDOW_APPEARANCE_CHANGED_EVENT: &str = "window-appearance-changed";
 const APPLICATION_CONFIGURATION_FILE_NAME: &str = "application.yaml";
@@ -60,6 +62,7 @@ pub struct WindowChromeMetrics {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupSnapshot {
+    pub is_debug_build: bool,
     pub backdrop: BackdropKind,
     pub chrome: WindowChromeMetrics,
 }
@@ -91,6 +94,10 @@ pub(crate) fn initialize(application: &mut tauri::App) -> Result<(), Box<dyn Err
         .get_webview_window("main")
         .ok_or("the main window is missing from the Tauri configuration")?;
 
+    if let Err(error) = configure_initial_window_geometry(&window) {
+        log::warn!("Could not configure the initial window geometry: {error}");
+    }
+
     let theme = if matches!(window.theme(), Ok(tauri::Theme::Dark)) {
         "black"
     } else {
@@ -98,6 +105,7 @@ pub(crate) fn initialize(application: &mut tauri::App) -> Result<(), Box<dyn Err
     };
 
     application.manage(StartupState::new(StartupSnapshot {
+        is_debug_build: cfg!(debug_assertions),
         backdrop: apply_backdrop(&window, theme),
         chrome: initial_chrome_metrics(&window),
     }));

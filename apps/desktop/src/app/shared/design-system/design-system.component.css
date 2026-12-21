@@ -1,0 +1,41 @@
+:host {
+  display: block;
+  box-sizing: border-box;
+  max-height: calc(100dvh - var(--window-titlebar-height, 40px));
+  overflow: auto;
+  padding: 24px;
+}
+
+.design-system__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.design-system__component {
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.design-system__examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}

@@ -23,6 +23,7 @@ export interface WindowChromeMetrics {
 }
 
 export interface StartupSnapshot {
+  isDebugBuild: boolean;
   backdrop: BackdropKind;
   chrome: WindowChromeMetrics;
 }

@@ -4,32 +4,46 @@
   data-window-interactive
   [style.order]="controlsOnLeft() ? -1 : 1"
 >
-  <button
-    type="button"
-    aria-label="Minimize"
-    [style.order]="controlOrder('minimize')"
-    (pointerdown)="$event.stopPropagation()"
-    (click)="minimizeWindow()"
-  >
-    −
-  </button>
-  <button
-    type="button"
-    aria-label="Maximize or restore"
-    [style.order]="controlOrder('maximize')"
-    (pointerdown)="$event.stopPropagation()"
-    (click)="toggleMaximizeWindow()"
-  >
-    ▫
-  </button>
-  <button
-    type="button"
-    aria-label="Close"
-    class="window-frame__close"
-    [style.order]="controlOrder('close')"
-    (pointerdown)="$event.stopPropagation()"
-    (click)="closeWindow()"
-  >
-    ×
-  </button>
+  @if (isDebugBuild()) {
+    <button
+      type="button"
+      class="window-frame__design-system"
+      [attr.aria-pressed]="designSystemOpen()"
+      [style.order]="designSystemOrder()"
+      (pointerdown)="$event.stopPropagation()"
+      (click)="toggleDesignSystem.emit()"
+    >
+      {{ language.text.designSystem.title }}
+    </button>
+  }
+  @if (hasClientControls()) {
+    <button
+      type="button"
+      aria-label="Minimize"
+      [style.order]="controlOrder('minimize')"
+      (pointerdown)="$event.stopPropagation()"
+      (click)="minimizeWindow()"
+    >
+      −
+    </button>
+    <button
+      type="button"
+      aria-label="Maximize or restore"
+      [style.order]="controlOrder('maximize')"
+      (pointerdown)="$event.stopPropagation()"
+      (click)="toggleMaximizeWindow()"
+    >
+      ▫
+    </button>
+    <button
+      type="button"
+      aria-label="Close"
+      class="window-frame__close"
+      [style.order]="controlOrder('close')"
+      (pointerdown)="$event.stopPropagation()"
+      (click)="closeWindow()"
+    >
+      ×
+    </button>
+  }
 </div>

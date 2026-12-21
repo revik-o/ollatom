@@ -7,6 +7,11 @@ export const en = {
     close: 'Close',
     welcome: 'Welcome',
   },
+  designSystem: {
+    title: 'Design system',
+    button: 'Button',
+    disabled: 'Disabled',
+  },
   files: {
     selected: pluralizeFiles,
   },

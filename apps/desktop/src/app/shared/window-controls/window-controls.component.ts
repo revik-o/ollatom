@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, input, output } from '@angular/core';
 import { OsWindowService } from '../../core/os-window/os-window.service';
 import { WindowControlsName } from '../../core/ipc/ipc.service';
+import { LanguageService } from '../../core/i18n/language.service';
 
 @Component({
   imports: [],
@@ -10,6 +11,13 @@ import { WindowControlsName } from '../../core/ipc/ipc.service';
 })
 export class WindowControlsComponent {
   private readonly osWindowService = inject(OsWindowService);
+
+  protected readonly language = inject(LanguageService);
+  protected readonly isDebugBuild = this.osWindowService.isDebugBuild;
+  protected readonly hasClientControls = this.osWindowService.hasClientControls;
+
+  public readonly designSystemOpen = input(false);
+  public readonly toggleDesignSystem = output<void>();
 
   protected async minimizeWindow(): Promise<void> {
     await this.osWindowService.minimizeWindow();
@@ -24,7 +32,11 @@ export class WindowControlsComponent {
   }
 
   protected controlOrder(control: WindowControlsName): number {
-    return this.osWindowService.controlOrder(control);
+    return this.osWindowService.controlOrder(control) * 2;
+  }
+
+  protected designSystemOrder(): number {
+    return this.controlOrder('minimize') + (this.controlsOnLeft() ? 1 : -1);
   }
 
   protected controlsOnLeft(): boolean {
