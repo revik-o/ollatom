@@ -49,14 +49,6 @@
         background: var(--splash-base);
       }
 
-      .app-splash__shimmer {
-        position: absolute;
-        inset: 0;
-        width: 100vw;
-        background: linear-gradient(90deg, transparent, var(--splash-highlight), transparent);
-        animation: ollatom-skeleton-shimmer 1.4s linear infinite;
-      }
-
       .app-splash__title {
         position: relative;
         z-index: 1;
@@ -65,10 +57,6 @@
           600 clamp(2rem, 7vw, 4rem)/1 system-ui,
           sans-serif;
         letter-spacing: -0.04em;
-      }
-
-      .app-splash--exiting {
-        animation: ollatom-splash-exit 320ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
       }
 
       .app-splash__error {
@@ -93,35 +81,10 @@
         color: inherit;
         font: inherit;
       }
-
-      @keyframes ollatom-skeleton-shimmer {
-        from {
-          transform: translate3d(-100%, 0, 0);
-        }
-        to {
-          transform: translate3d(100%, 0, 0);
-        }
-      }
-
-      @keyframes ollatom-splash-exit {
-        to {
-          transform: translate3d(0, -100%, 0);
-          filter: blur(100px);
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .app-splash__shimmer {
-          animation: none;
-        }
-      }
     </style>
   </head>
   <body aria-busy="true">
     <div id="app-splash" role="status" aria-labelledby="app-splash-title">
-      <div class="app-splash__skeleton" aria-hidden="true">
-        <span class="app-splash__shimmer"></span>
-      </div>
       <h1 id="app-splash-title" class="app-splash__title">Ollatom</h1>
     </div>
     <app-root inert aria-hidden="true"></app-root>
