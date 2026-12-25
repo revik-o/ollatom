@@ -22,6 +22,13 @@ export const ru = {
     circularIndeterminateProgress: 'Круговой индикатор неопределённого прогресса',
     workspaceDirectory: 'Папка проекта (полный путь для упоминаний через @)',
     chatComposer: 'Поле чата',
+    chatMessageContainer: 'Контейнер сообщения в чате',
+    userMessage: 'Можешь проверить изменения в этой рабочей области?',
+    assistantMessage: 'Проверю, нет ли регрессий и для каких изменений не хватает тестов.',
+  },
+  chatMessage: {
+    user: 'Вы',
+    assistant: 'Ассистент',
   },
   chatComposer: {
     label: 'Сообщение чата',

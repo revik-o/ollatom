@@ -1,0 +1,36 @@
+:host {
+  display: block;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(85%, 72ch);
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  border-start-start-radius: 4px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+:host(.chat-message--user) {
+  margin-inline-start: auto;
+  border-start-start-radius: 14px;
+  border-start-end-radius: 4px;
+  background: var(--color-surface-raised);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chat-message__content {
+  white-space: pre-wrap;
+}

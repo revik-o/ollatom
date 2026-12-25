@@ -47,6 +47,20 @@
   </div>
 </section>
 
+<section class="design-system__component" aria-labelledby="chat-message-container-heading">
+  <h2 id="chat-message-container-heading">
+    <i18n-txt message="designSystem.chatMessageContainer" />
+  </h2>
+  <div class="design-system__messages">
+    <app-chat-message-container sender="user">
+      <i18n-txt message="designSystem.userMessage" />
+    </app-chat-message-container>
+    <app-chat-message-container sender="assistant">
+      <i18n-txt message="designSystem.assistantMessage" />
+    </app-chat-message-container>
+  </div>
+</section>
+
 <section class="design-system__component" aria-labelledby="chat-composer-heading">
   <h2 id="chat-composer-heading"><i18n-txt message="designSystem.chatComposer" /></h2>
   <label class="design-system__workspace">

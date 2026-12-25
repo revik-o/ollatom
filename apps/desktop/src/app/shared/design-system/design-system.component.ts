@@ -12,6 +12,7 @@ import { IpcService } from '../../core/ipc/ipc.service';
 import { ButtonComponent } from '../button/button.component';
 import { ChatComposerComponent } from '../chat-composer/chat-composer.component';
 import { ChatSuggestion } from '../chat-composer/chat-composer-document';
+import { ChatMessageContainerComponent } from '../chat-message-container/chat-message-container.component';
 import { LlmModelSelectionComponent } from '../llm-model-selection/llm-model-selection.component';
 import { ProgressBarComponent } from '../progress-bar/progress-bar.component';
 import { SelectionControlComponent } from '../selection-control/selection-control.component';
@@ -22,6 +23,7 @@ import { SelectionControlComponent } from '../selection-control/selection-contro
   imports: [
     ButtonComponent,
     ChatComposerComponent,
+    ChatMessageContainerComponent,
     I18nTxt,
     LlmModelSelectionComponent,
     ProgressBarComponent,

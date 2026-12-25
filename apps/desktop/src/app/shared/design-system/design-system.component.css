@@ -59,6 +59,7 @@ h2 {
   cursor: default;
 }
 
+.design-system__messages,
 .design-system__progress-examples {
   display: grid;
   gap: 16px;

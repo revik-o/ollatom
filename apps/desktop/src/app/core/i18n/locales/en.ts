@@ -23,6 +23,13 @@ export const en = {
     circularIndeterminateProgress: 'Circular indeterminate progress',
     workspaceDirectory: 'Workspace folder (absolute path for @ mentions)',
     chatComposer: 'Chat composer',
+    chatMessageContainer: 'Chat message container',
+    userMessage: 'Can you review the changes in this workspace?',
+    assistantMessage: 'I’ll check the diff for regressions and look for missing tests.',
+  },
+  chatMessage: {
+    user: 'You',
+    assistant: 'Assistant',
   },
   chatComposer: {
     label: 'Chat message',

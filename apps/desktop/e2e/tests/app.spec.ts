@@ -191,6 +191,14 @@ for (const isDebugBuild of [true, false]) {
     await expect(secondCheckbox).toHaveCSS('background-color', 'rgb(250, 250, 250)');
     await expect(secondRadio).toHaveCSS('background-color', 'rgb(250, 250, 250)');
 
+    const conversation = gallery.getByRole('region', { name: 'Chat message container' });
+    const userMessage = conversation.getByRole('article').filter({ hasText: 'You' });
+    const assistantMessage = conversation.getByRole('article').filter({ hasText: 'Assistant' });
+    await expect(userMessage).toContainText('Can you review the changes');
+    await expect(assistantMessage).toContainText('I’ll check the diff');
+    await expect(userMessage).toHaveCSS('background-color', 'rgb(24, 24, 24)');
+    await expect(assistantMessage).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+
     const chatComposer = gallery.getByRole('textbox', { name: 'Chat message' });
     await expect(chatComposer).toBeVisible();
     await gallery.getByLabel(/Workspace folder/).fill('/workspace');
@@ -330,6 +338,8 @@ for (const isDebugBuild of [true, false]) {
 
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'white');
+    await expect(userMessage).toHaveCSS('background-color', 'rgb(237, 237, 237)');
+    await expect(assistantMessage).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(button).toHaveCSS('background-color', 'rgb(237, 237, 237)');
     await expect(secondCheckbox).toHaveCSS('background-color', 'rgb(10, 10, 10)');
     await expect(secondRadio).toHaveCSS('background-color', 'rgb(10, 10, 10)');
