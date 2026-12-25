@@ -5,7 +5,6 @@ import { I18nTxt } from '../../core/i18n/i18n';
 @Component({
   selector: 'app-chat-message-container',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [I18nTxt, LucideBot, LucideUser],
   template: ` <div class="chat-message__content"><ng-content /></div> `,
   styleUrl: './chat-message-container.component.css',
   host: {
