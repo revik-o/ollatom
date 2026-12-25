@@ -1,0 +1,76 @@
+<div class="chat-composer">
+  <div #editorContainer class="chat-composer__editor"></div>
+
+  @if (invocation(); as activeInvocation) {
+    <div class="chat-composer__suggestions">
+      <div class="chat-composer__suggestion-heading">
+        {{
+          activeInvocation.trigger === '@'
+            ? languageService.text.chatComposer.files
+            : languageService.text.chatComposer.commandsAndSkills
+        }}
+      </div>
+      <div
+        [id]="suggestionListIdentifier"
+        class="chat-composer__suggestion-list"
+        role="listbox"
+        [attr.aria-label]="
+          activeInvocation.trigger === '@'
+            ? languageService.text.chatComposer.files
+            : languageService.text.chatComposer.commandsAndSkills
+        "
+      >
+        @for (
+          suggestion of suggestions();
+          track suggestion.kind + suggestion.value;
+          let suggestionIndex = $index
+        ) {
+          <div
+            [id]="suggestionIdentifier(suggestionIndex)"
+            role="option"
+            class="chat-composer__suggestion"
+            [class.chat-composer__suggestion--active]="activeSuggestionIndex() === suggestionIndex"
+            [attr.aria-selected]="activeSuggestionIndex() === suggestionIndex"
+            (mousedown)="$event.preventDefault()"
+            (mouseenter)="activeSuggestionIndex.set(suggestionIndex)"
+            (click)="selectSuggestion(suggestion)"
+          >
+            <span
+              class="chat-composer__suggestion-icon"
+              [attr.data-reference-kind]="suggestion.kind"
+              aria-hidden="true"
+            ></span>
+            <span class="chat-composer__suggestion-information">
+              <span class="chat-composer__suggestion-label">{{
+                suggestion.kind === 'file' ? suggestion.label : '/' + suggestion.label
+              }}</span>
+              @if (suggestion.description) {
+                <span class="chat-composer__suggestion-description">{{
+                  suggestion.description
+                }}</span>
+              }
+            </span>
+            @if (suggestion.kind !== 'file') {
+              <span class="chat-composer__suggestion-type">{{
+                suggestion.kind === 'skill'
+                  ? languageService.text.chatComposer.skill
+                  : languageService.text.chatComposer.command
+              }}</span>
+            }
+          </div>
+        }
+      </div>
+      @if (isSearching() || searchError() || !suggestions().length) {
+        <div class="chat-composer__suggestion-status" role="status">
+          {{
+            isSearching()
+              ? languageService.text.chatComposer.searching
+              : searchError()
+                ? languageService.text.chatComposer.searchError
+                : languageService.text.chatComposer.noResults
+          }}
+        </div>
+      }
+    </div>
+  }
+</div>

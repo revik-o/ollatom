@@ -2,6 +2,7 @@
 members = [
     "apps/*/src-tauri",
     "apps/tui",
+    "crates/application",
     "crates/filesystem",
     "crates/os",
     "crates/infrastructure",

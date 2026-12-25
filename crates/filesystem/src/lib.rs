@@ -5,7 +5,11 @@ mod identifiers;
 mod identity;
 mod nofollow;
 mod permissions;
+mod search;
 mod workspace;
+pub use search::{
+    FileSearchOptions, FileSearchOutcome, FileSearchResult, default_excluded_directories, normalized_relative_path,
+};
 
 pub use commit::CommitCompletion;
 pub use error::FilesystemError;

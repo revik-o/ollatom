@@ -82,7 +82,9 @@ for (const isDebugBuild of [true, false]) {
             chrome: {
               ...INITIAL_STARTUP_SNAPSHOT.chrome,
               mode: 'client_drawn',
-              controls: ['minimize', 'maximize', 'close'],
+              controls: ['close', 'minimize', 'maximize'],
+              controlsSide: 'left',
+              leftControlCount: 1,
               titleBarHeight: 40,
             },
           };
@@ -102,6 +104,19 @@ for (const isDebugBuild of [true, false]) {
             { provider: 'ollama', providerName: 'Ollama', id: 'llama3.2', displayName: 'llama3.2' },
             { provider: 'ollama', providerName: 'Ollama', id: 'legacy', displayName: 'legacy' },
           ];
+        case 'search_workspace_files': {
+          if ((payload as { rootDirectory: string }).rootDirectory !== '/workspace')
+            throw new Error('Missing workspace root');
+          const query = (payload as { query: string }).query.toLowerCase();
+          return [
+            { name: 'README.md', absolutePath: '/workspace/README.md', relativePath: 'README.md' },
+            {
+              name: 'README.txt',
+              absolutePath: '/workspace/docs/README.txt',
+              relativePath: 'docs/README.txt',
+            },
+          ].filter((file) => file.name.toLowerCase().includes(query));
+        }
         case 'get_model_reasoning_capabilities':
           switch ((payload as { model: string }).model) {
             case 'gemma4:e2b':
@@ -134,6 +149,12 @@ for (const isDebugBuild of [true, false]) {
     const minimize = page.getByRole('button', { name: 'Minimize', exact: true });
     const toggle = page.getByRole('button', { name: 'Design system', exact: true });
     await expect(minimize).toBeVisible();
+    const closeWindow = page.getByRole('button', { name: 'Close', exact: true });
+    await expect(closeWindow).toHaveCount(1);
+    const spacer = page.locator('.window-frame__titlebar-space');
+    const space = await spacer.boundingBox();
+    expect((await closeWindow.boundingBox())!.x).toBeLessThan(space!.x);
+    expect((await minimize.boundingBox())!.x).toBeGreaterThanOrEqual(space!.x + space!.width);
     if (!isDebugBuild) {
       await expect(toggle).toHaveCount(0);
       await expect(page.locator('app-design-system')).toHaveCount(0);
@@ -151,6 +172,119 @@ for (const isDebugBuild of [true, false]) {
     await expect(button).toBeEnabled();
     await expect(gallery.getByRole('button', { name: 'Disabled' })).toBeDisabled();
     await expect(button).toHaveCSS('background-color', 'rgb(24, 24, 24)');
+
+    const firstCheckbox = gallery.getByRole('checkbox', { name: 'Option 1' });
+    const secondCheckbox = gallery.getByRole('checkbox', { name: 'Option 2' });
+    const firstRadio = gallery.getByRole('radio', { name: 'Option 1' });
+    const secondRadio = gallery.getByRole('radio', { name: 'Option 2' });
+    await expect(gallery.getByRole('checkbox', { name: 'Disabled' })).toBeDisabled();
+    await expect(gallery.getByRole('radio', { name: 'Disabled' })).toBeDisabled();
+    await expect(firstCheckbox).toBeChecked();
+    await expect(secondCheckbox).not.toBeChecked();
+    await secondCheckbox.press('Space');
+    await expect(firstCheckbox).toBeChecked();
+    await expect(secondCheckbox).toBeChecked();
+    await expect(firstRadio).toBeChecked();
+    await firstRadio.press('ArrowRight');
+    await expect(firstRadio).not.toBeChecked();
+    await expect(secondRadio).toBeChecked();
+    await expect(secondCheckbox).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+    await expect(secondRadio).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+
+    const chatComposer = gallery.getByRole('textbox', { name: 'Chat message' });
+    await expect(chatComposer).toBeVisible();
+    await gallery.getByLabel(/Workspace folder/).fill('/workspace');
+    await chatComposer.pressSequentially('Read @read');
+    const fileSuggestions = gallery.getByRole('listbox', { name: 'Files' });
+    await expect(fileSuggestions.getByRole('option')).toHaveCount(2);
+    await chatComposer.press('ArrowDown');
+    await chatComposer.press('Enter');
+    const fileReference = chatComposer.locator('[data-reference-kind="file"]');
+    await expect(fileReference).toHaveText('README.txt');
+    await expect(fileReference).toHaveAttribute(
+      'data-reference-value',
+      '/workspace/docs/README.txt',
+    );
+    await expect(fileReference).toHaveCSS('color', 'rgb(128, 185, 251)');
+    await expect(chatComposer).not.toContainText('/workspace/docs/README.txt');
+    await chatComposer.pressSequentially('/rev');
+    await expect(gallery.getByRole('option', { name: /review/ })).toBeVisible();
+    await chatComposer.press('Enter');
+    const skillReference = chatComposer.locator('[data-reference-kind="skill"]');
+    await expect(skillReference).toHaveText('/review');
+    await chatComposer.pressSequentially('/help');
+    await gallery.getByRole('option', { name: /help/ }).click();
+    const commandReference = chatComposer.locator('[data-reference-kind="command"]');
+    await expect(commandReference).toHaveText('/help');
+    await chatComposer.press('Enter');
+    await chatComposer.pressSequentially('Continue here');
+    await expect(chatComposer.locator('p')).toHaveCount(2);
+
+    const determinateProgressBar = gallery.getByRole('progressbar', {
+      name: 'Determinate progress',
+      exact: true,
+    });
+    const indeterminateProgressBar = gallery.getByRole('progressbar', {
+      name: 'Indeterminate progress',
+      exact: true,
+    });
+    const circularDeterminateProgressBar = gallery.getByRole('progressbar', {
+      name: 'Circular determinate progress',
+      exact: true,
+    });
+    const circularIndeterminateProgressBar = gallery.getByRole('progressbar', {
+      name: 'Circular indeterminate progress',
+      exact: true,
+    });
+    const determinateProgressIndicator = determinateProgressBar.locator('.progress-bar__indicator');
+    const indeterminateProgressIndicator = indeterminateProgressBar.locator(
+      '.progress-bar__indicator',
+    );
+    const circularDeterminateProgressIndicator = circularDeterminateProgressBar.locator(
+      '.progress-bar__indicator',
+    );
+    const circularIndeterminateProgressIndicator = circularIndeterminateProgressBar.locator(
+      '.progress-bar__indicator',
+    );
+    const progressInput = gallery.getByRole('slider');
+    await expect(determinateProgressBar).toHaveAttribute('aria-valuenow', '60');
+    await expect(determinateProgressBar).toHaveCSS('background-color', 'rgb(46, 46, 46)');
+    await expect(determinateProgressIndicator).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+    await expect(indeterminateProgressBar).toBeVisible();
+    expect(await indeterminateProgressBar.getAttribute('aria-valuenow')).toBeNull();
+    await expect(indeterminateProgressIndicator).toHaveCSS('animation-iteration-count', 'infinite');
+    await expect(circularDeterminateProgressBar).toHaveAttribute('aria-valuenow', '60');
+    await expect(circularDeterminateProgressBar).toHaveCSS('width', '40px');
+    await expect(circularDeterminateProgressBar).toHaveCSS('height', '40px');
+    await expect(circularDeterminateProgressIndicator).toHaveCSS(
+      'background-image',
+      'conic-gradient(rgb(250, 250, 250) 60%, rgb(46, 46, 46) 60%)',
+    );
+    await expect(circularIndeterminateProgressBar).toBeVisible();
+    expect(await circularIndeterminateProgressBar.getAttribute('aria-valuenow')).toBeNull();
+    await expect(circularIndeterminateProgressIndicator).toHaveCSS(
+      'animation-iteration-count',
+      'infinite',
+    );
+    await progressInput.press('Home');
+    await expect(determinateProgressBar).toHaveAttribute('aria-valuenow', '0');
+    await expect(determinateProgressIndicator).toHaveCSS('width', '0px');
+    await expect(circularDeterminateProgressBar).toHaveAttribute('aria-valuenow', '0');
+    await expect(circularDeterminateProgressIndicator).toHaveCSS(
+      'background-image',
+      'conic-gradient(rgb(250, 250, 250) 0%, rgb(46, 46, 46) 0%)',
+    );
+    await progressInput.press('End');
+    await expect(determinateProgressBar).toHaveAttribute('aria-valuenow', '100');
+    await expect(determinateProgressIndicator).toHaveCSS(
+      'width',
+      await determinateProgressBar.evaluate((progressBar) => getComputedStyle(progressBar).width),
+    );
+    await expect(circularDeterminateProgressBar).toHaveAttribute('aria-valuenow', '100');
+    await expect(circularDeterminateProgressIndicator).toHaveCSS(
+      'background-image',
+      'conic-gradient(rgb(250, 250, 250) 100%, rgb(46, 46, 46) 100%)',
+    );
 
     const modelSelect = gallery.getByRole('combobox', { name: 'AI model' });
     const reasoningSelect = gallery.getByRole('combobox', { name: 'Reasoning' });
@@ -197,7 +331,26 @@ for (const isDebugBuild of [true, false]) {
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'white');
     await expect(button).toHaveCSS('background-color', 'rgb(237, 237, 237)');
+    await expect(secondCheckbox).toHaveCSS('background-color', 'rgb(10, 10, 10)');
+    await expect(secondRadio).toHaveCSS('background-color', 'rgb(10, 10, 10)');
     await expect(modelSelect).toHaveCSS('background-color', 'rgb(237, 237, 237)');
+    await expect(fileReference).toHaveCSS('color', 'rgb(23, 88, 168)');
+    await expect(skillReference).toHaveCSS('color', 'rgb(105, 69, 170)');
+    await expect(commandReference).toHaveCSS('color', 'rgb(153, 92, 13)');
+    await expect(determinateProgressBar).toHaveCSS('background-color', 'rgb(214, 214, 214)');
+    await expect(determinateProgressIndicator).toHaveCSS('background-color', 'rgb(10, 10, 10)');
+    await expect(indeterminateProgressIndicator).toHaveCSS('background-color', 'rgb(10, 10, 10)');
+    await expect(circularDeterminateProgressIndicator).toHaveCSS(
+      'background-image',
+      'conic-gradient(rgb(10, 10, 10) 100%, rgb(214, 214, 214) 100%)',
+    );
+    await expect(circularIndeterminateProgressIndicator).toHaveCSS(
+      'background-image',
+      'conic-gradient(rgb(10, 10, 10) 40%, rgb(214, 214, 214) 40%)',
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(indeterminateProgressIndicator).toHaveCSS('animation-name', 'none');
+    await expect(circularIndeterminateProgressIndicator).toHaveCSS('animation-name', 'none');
 
     await gallery.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(gallery).toHaveCount(0);

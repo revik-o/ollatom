@@ -19,35 +19,41 @@ pub(super) fn configure_initial_window_geometry(window: &WebviewWindow) -> tauri
         outer_size.height.saturating_sub(inner_size.height),
     );
 
-    let (size, position) = initial_geometry(*monitor.size(), *monitor.position(), frame_size);
+    let (size, position) = initial_geometry(monitor.work_area().size, monitor.work_area().position, frame_size);
+
     window.set_size(size)?;
     window.set_position(position)?;
 
     Ok(())
 }
 
-pub(super) fn initial_geometry(
+pub(crate) fn initial_geometry(
     monitor_size: PhysicalSize<u32>,
     monitor_position: PhysicalPosition<i32>,
     frame_size: PhysicalSize<u32>,
 ) -> (PhysicalSize<u32>, PhysicalPosition<i32>) {
-    let outer_size = PhysicalSize::new(
-        f64::from(monitor_size.width) / 1.5,
-        f64::from(monitor_size.height) / 1.5,
-    )
-    .cast::<u32>();
-
+    let scaled = |extent: u32| extent.saturating_sub(extent.saturating_add(1) / 3);
+    let outer_size = PhysicalSize::new(scaled(monitor_size.width), scaled(monitor_size.height));
     let inner_size = PhysicalSize::new(
         outer_size.width.saturating_sub(frame_size.width).max(1),
         outer_size.height.saturating_sub(frame_size.height).max(1),
     );
 
-    // Calculate the position from the requested size because resizing may be asynchronous.
+    let center = |origin: i32, extent: u32, size: u32| {
+        let spare = extent.saturating_sub(size);
+        let lower = origin.saturating_add_unsigned(spare / 2);
+
+        if lower >= 0 && !spare.is_multiple_of(2) {
+            lower.saturating_add(1)
+        } else {
+            lower
+        }
+    };
+
     let position = PhysicalPosition::new(
-        f64::from(monitor_position.x) + f64::from(monitor_size.width.saturating_sub(outer_size.width)) / 2.0,
-        f64::from(monitor_position.y) + f64::from(monitor_size.height.saturating_sub(outer_size.height)) / 2.0,
-    )
-    .cast::<i32>();
+        center(monitor_position.x, monitor_size.width, outer_size.width),
+        center(monitor_position.y, monitor_size.height, outer_size.height),
+    );
 
     (inner_size, position)
 }

@@ -1,9 +1,4 @@
-#![cfg(target_os = "linux")]
-
-#[path = "../src/api/gtk_window_controls.rs"]
-mod gtk_window_controls;
-
-use gtk_window_controls::{GtkWindowControls, GtkWindowControlsSide, parse_gtk_window_controls};
+use crate::api::gtk_window_controls::{GtkWindowControls, parse_gtk_window_controls};
 
 #[test]
 fn gtk_layout_defaults_to_right_with_standard_order() {
@@ -11,7 +6,7 @@ fn gtk_layout_defaults_to_right_with_standard_order() {
         parse_gtk_window_controls(None),
         GtkWindowControls {
             names: vec!["minimize".into(), "maximize".into(), "close".into()],
-            side: GtkWindowControlsSide::Right,
+            left_count: 0,
         }
     );
 }
@@ -22,7 +17,14 @@ fn gtk_layout_preserves_declared_control_order() {
         parse_gtk_window_controls(Some("close,maximize,minimize:menu")),
         GtkWindowControls {
             names: vec!["close".into(), "maximize".into(), "minimize".into()],
-            side: GtkWindowControlsSide::Left,
+            left_count: 3,
         }
     );
+}
+
+#[test]
+fn split_layout_preserves_both_sides_and_deduplicates_buttons() {
+    let layout = parse_gtk_window_controls(Some("menu,close,close:minimize,maximize,close"));
+    assert_eq!(layout.left_count, 1);
+    assert_eq!(layout.names, ["close", "minimize", "maximize"]);
 }

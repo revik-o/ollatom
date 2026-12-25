@@ -40,15 +40,14 @@ async fn rejects_relative_database_file_path() {
 }
 
 #[tokio::test]
-async fn rejects_missing_database_parent_directory() {
-    let temporary_directory = create_private_temporary_directory();
-    let database_file_path = temporary_directory.path().join("missing").join("ollatom.sqlite3");
-    let initialization_error = Infrastructure::init(database_file_path).await.unwrap_err();
-
-    assert_eq!(
-        initialization_error.kind(),
-        InfrastructureErrorKind::DatabaseParentDirectoryDoesNotExist
-    );
+async fn creates_missing_private_database_parent_directory() {
+    let directory = tempdir().unwrap();
+    let parent = directory.path().join("missing/data");
+    let database = Infrastructure::init(parent.join("app.sqlite3")).await.unwrap();
+    assert!(database.database_file_path().is_file());
+    #[cfg(unix)]
+    assert_eq!(fs::metadata(parent).unwrap().permissions().mode() & 0o077, 0);
+    database.close().await;
 }
 
 #[tokio::test]

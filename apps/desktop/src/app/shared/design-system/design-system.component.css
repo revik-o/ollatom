@@ -1,9 +1,10 @@
 :host {
   display: block;
   box-sizing: border-box;
-  max-height: calc(100dvh - var(--window-titlebar-height, 40px));
+  height: 100%;
   overflow: auto;
-  padding: 24px;
+  scroll-padding-top: calc(var(--window-titlebar-height, 0px) + 16px);
+  padding: calc(var(--window-titlebar-height, 0px) + 24px) 24px 24px;
 }
 
 .design-system__header {
@@ -40,6 +41,66 @@ h2 {
 .design-system__examples {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 20px;
   align-items: center;
+}
+
+.design-system__examples label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.design-system__examples label:has(:disabled) {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.design-system__progress-examples {
+  display: grid;
+  gap: 16px;
+}
+
+.design-system__progress-example {
+  display: grid;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.design-system__progress-example input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--color-text);
+}
+
+.design-system__progress-variants {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.design-system__workspace {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.design-system__workspace input {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.design-system__workspace input:focus-visible {
+  outline: 2px solid var(--color-focus);
 }

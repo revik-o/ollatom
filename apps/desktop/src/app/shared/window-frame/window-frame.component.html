@@ -6,10 +6,13 @@
 >
   @if (!nativeStandardWindow() || isDebugBuild()) {
     <header class="window-frame__titlebar" (pointerdown)="dragWindow()">
+      @if (hasClientControls() && hasLeftControls()) {
+        <app-window-controls side="left" />
+      }
       <div class="window-frame__titlebar-space"></div>
-      @if (hasClientControls() || isDebugBuild()) {
+      @if ((hasClientControls() && hasRightControls()) || isDebugBuild()) {
         <app-window-controls
-          [style.order]="hasClientControls() && controlsOnLeft() ? -1 : 1"
+          side="right"
           [designSystemOpen]="designSystemOpen()"
           (toggleDesignSystem)="toggleDesignSystem()"
         />
@@ -18,9 +21,11 @@
   }
 
   <main class="window-frame__content">
-    <div [hidden]="designSystemOpen()"><ng-content /></div>
+    <div class="window-frame__route" [hidden]="designSystemOpen()"><ng-content /></div>
     @if (designSystemOpen()) {
-      <app-design-system (close)="closeDesignSystem()" />
+      @defer (when designSystemOpen()) {
+        <app-design-system (close)="closeDesignSystem()" />
+      }
     }
   </main>
 

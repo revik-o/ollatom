@@ -11,6 +11,7 @@ describe('WindowControls', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(WindowControlsComponent);
+    fixture.componentRef.setInput('side', 'right');
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

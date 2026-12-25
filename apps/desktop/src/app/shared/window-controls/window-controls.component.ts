@@ -1,6 +1,6 @@
-import { Component, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { OsWindowService } from '../../core/os-window/os-window.service';
-import { WindowControlsName } from '../../core/ipc/ipc.service';
+import { WindowControlsName, WindowControlsSide } from '../../core/ipc/ipc.service';
 import { LanguageService } from '../../core/i18n/language.service';
 
 @Component({
@@ -14,32 +14,21 @@ export class WindowControlsComponent {
 
   protected readonly language = inject(LanguageService);
   protected readonly isDebugBuild = this.osWindowService.isDebugBuild;
-  protected readonly hasClientControls = this.osWindowService.hasClientControls;
+
+  protected readonly controls = computed(() => this.osWindowService.controlsFor(this.side()));
 
   public readonly designSystemOpen = input(false);
   public readonly toggleDesignSystem = output<void>();
+  public readonly side = input.required<WindowControlsSide>();
 
-  protected async minimizeWindow(): Promise<void> {
-    await this.osWindowService.minimizeWindow();
-  }
-
-  protected async toggleMaximizeWindow(): Promise<void> {
-    await this.osWindowService.toggleMaximizeWindow();
-  }
-
-  protected async closeWindow(): Promise<void> {
-    await this.osWindowService.closeWindow();
-  }
-
-  protected controlOrder(control: WindowControlsName): number {
-    return this.osWindowService.controlOrder(control) * 2;
-  }
-
-  protected designSystemOrder(): number {
-    return this.controlOrder('minimize') + (this.controlsOnLeft() ? 1 : -1);
-  }
-
-  protected controlsOnLeft(): boolean {
-    return this.osWindowService.controlsOnLeft();
+  protected async activate(control: WindowControlsName): Promise<void> {
+    switch (control) {
+      case 'minimize':
+        return this.osWindowService.minimizeWindow();
+      case 'maximize':
+        return this.osWindowService.toggleMaximizeWindow();
+      case 'close':
+        return this.osWindowService.closeWindow();
+    }
   }
 }

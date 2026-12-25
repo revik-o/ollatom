@@ -23,7 +23,7 @@ impl BasicToolConfiguration {
             command_timeout: Duration::from_mins(15),
             maximum_command_output_bytes: 8192,
             command_options: os::SandboxedCommandOptions::default(),
-            excluded_directory_names: BTreeSet::new(),
+            excluded_directory_names: filesystem::default_excluded_directories(),
         }
     }
 
@@ -54,6 +54,11 @@ impl BasicToolConfiguration {
 
     pub fn exclude_directory(mut self, directory_name: impl Into<String>) -> Self {
         self.excluded_directory_names.insert(directory_name.into());
+        self
+    }
+
+    pub fn clear_excluded_directories(mut self) -> Self {
+        self.excluded_directory_names.clear();
         self
     }
 

@@ -50,9 +50,7 @@ fn collect_relative_file_paths(
                     .contains(name.to_string_lossy().as_ref())
             },
             |relative_path| {
-                let relative_path = relative_path.to_string_lossy();
-                #[cfg(windows)]
-                let relative_path = relative_path.replace('\\', "/");
+                let relative_path = filesystem::normalized_relative_path(relative_path);
                 let encoded_path = serde_json::to_string(&relative_path).map_err(io::Error::other)?;
 
                 serialized_byte_count = serialized_byte_count

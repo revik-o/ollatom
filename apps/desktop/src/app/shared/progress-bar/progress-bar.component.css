@@ -1,0 +1,66 @@
+:host {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-border);
+}
+
+.progress-bar__indicator {
+  width: var(--progress-bar-percentage);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-text);
+}
+
+:host(.progress-bar--indeterminate) .progress-bar__indicator {
+  animation: progress-bar-indeterminate 1.5s linear infinite;
+}
+
+:host(.progress-bar--circle) {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+:host(.progress-bar--circle) .progress-bar__indicator {
+  width: 100%;
+  background: conic-gradient(
+    var(--color-text) var(--progress-bar-percentage),
+    var(--color-border) var(--progress-bar-percentage)
+  );
+  mask-image: radial-gradient(closest-side, transparent 74%, black 76%);
+}
+
+:host(.progress-bar--circle.progress-bar--indeterminate) .progress-bar__indicator {
+  animation: progress-bar-circle-indeterminate 1s linear infinite;
+}
+
+@keyframes progress-bar-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes progress-bar-circle-indeterminate {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host(.progress-bar--indeterminate) .progress-bar__indicator {
+    animation: none;
+    transform: translateX(75%);
+  }
+
+  :host(.progress-bar--circle.progress-bar--indeterminate) .progress-bar__indicator {
+    animation: none;
+    transform: none;
+  }
+}

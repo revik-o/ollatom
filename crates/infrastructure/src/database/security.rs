@@ -2,7 +2,7 @@ use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
 
 use std::path::Path;
 
-pub(super) fn validate_database_file_path(database_file_path: &Path) -> InfrastructureResult<()> {
+pub(super) async fn prepare_database_directory(database_file_path: &Path) -> InfrastructureResult<()> {
     if database_file_path.as_os_str().is_empty() || !database_file_path.is_absolute() {
         return Err(InfrastructureError::new(
             InfrastructureErrorKind::InvalidDatabaseFilePath,
@@ -13,7 +13,10 @@ pub(super) fn validate_database_file_path(database_file_path: &Path) -> Infrastr
         ));
     }
 
-    if database_file_path.is_dir() {
+    if tokio::fs::metadata(database_file_path)
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
         return Err(InfrastructureError::new(
             InfrastructureErrorKind::DatabasePathPointsToDirectory,
             format!(
@@ -33,17 +36,15 @@ pub(super) fn validate_database_file_path(database_file_path: &Path) -> Infrastr
         )
     })?;
 
-    if !parent_directory_path.is_dir() {
-        return Err(InfrastructureError::new(
-            InfrastructureErrorKind::DatabaseParentDirectoryDoesNotExist,
-            format!(
-                "SQLite database parent directory '{}' does not exist",
-                parent_directory_path.display()
-            ),
-        ));
-    }
-
-    Ok(())
+    tokio::fs::create_dir_all(parent_directory_path)
+        .await
+        .map_err(|source| {
+            InfrastructureError::from_database_error(
+                InfrastructureErrorKind::DatabaseConfigurationFailed,
+                "failed to create SQLite database directory",
+                source,
+            )
+        })
 }
 
 pub(super) fn prepare_private_database_location(database_file_path: &Path) -> InfrastructureResult<()> {

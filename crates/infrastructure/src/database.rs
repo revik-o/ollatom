@@ -28,19 +28,17 @@ pub(crate) async fn create_database_connection_pool(
     database_file_path: &Path,
     database_configuration: DatabaseConfiguration,
 ) -> InfrastructureResult<SqlitePool> {
+    security::prepare_database_directory(database_file_path).await?;
     let private_database_path = database_file_path.to_owned();
-    tokio::task::spawn_blocking(move || {
-        security::validate_database_file_path(&private_database_path)?;
-        security::prepare_private_database_location(&private_database_path)
-    })
-    .await
-    .map_err(|source| {
-        InfrastructureError::from_database_error(
-            InfrastructureErrorKind::DatabaseConfigurationFailed,
-            "failed to prepare private SQLite database location",
-            source,
-        )
-    })??;
+    tokio::task::spawn_blocking(move || security::prepare_private_database_location(&private_database_path))
+        .await
+        .map_err(|source| {
+            InfrastructureError::from_database_error(
+                InfrastructureErrorKind::DatabaseConfigurationFailed,
+                "failed to prepare private SQLite database location",
+                source,
+            )
+        })??;
 
     let connection_options =
         pool::create_sqlite_connection_options(database_file_path, database_configuration.durability);

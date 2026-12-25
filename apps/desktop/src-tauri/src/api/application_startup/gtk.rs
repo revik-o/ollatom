@@ -13,10 +13,12 @@ pub(super) fn gtk_window_controls(window: &WebviewWindow) -> GtkWindowControls {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn window_controls_side(side: GtkWindowControlsSide) -> WindowControlsSide {
-    (side == GtkWindowControlsSide::Left)
-        .then_some(WindowControlsSide::Left)
-        .unwrap_or(WindowControlsSide::Right)
+pub(super) fn window_controls_side(left_count: usize) -> WindowControlsSide {
+    if left_count > 0 {
+        WindowControlsSide::Left
+    } else {
+        WindowControlsSide::Right
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -32,9 +34,8 @@ pub(super) fn install_gtk_layout_listener(window: &WebviewWindow, handle: AppHan
     settings.connect_gtk_decoration_layout_notify(move |settings| {
         let layout = settings.gtk_decoration_layout();
         let gtk_window_controls = parse_gtk_window_controls(layout.as_deref());
-        let controls_side = window_controls_side(gtk_window_controls.side);
         let state = handle.state::<StartupState>();
-        let updated_snapshot = state.update_linux_controls(controls_side, gtk_window_controls.names);
+        let updated_snapshot = state.update_linux_controls(gtk_window_controls.left_count, gtk_window_controls.names);
 
         if let Ok(snapshot) = updated_snapshot {
             let _ = handle.emit(WINDOW_APPEARANCE_CHANGED_EVENT, snapshot);

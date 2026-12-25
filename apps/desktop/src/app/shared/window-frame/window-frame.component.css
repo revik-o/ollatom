@@ -4,14 +4,10 @@
 }
 
 .window-frame {
+  position: relative;
+  height: 100dvh;
   min-height: 100dvh;
-  display: grid;
-  grid-template-rows: var(--window-titlebar-height, 40px) minmax(0, 1fr);
   background: var(--color-canvas);
-}
-
-.window-frame:not(.window-frame--native-standard) {
-  padding-inline: var(--window-controls-inset-start) var(--window-controls-inset-end);
 }
 
 html[data-backdrop='acrylic'] .window-frame,
@@ -21,10 +17,28 @@ html[data-backdrop='wayland_blur'] .window-frame {
 }
 
 .window-frame__titlebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  box-sizing: border-box;
   display: flex;
   min-width: 0;
-  min-height: var(--window-titlebar-height, 40px);
+  height: var(--window-titlebar-height, 40px);
   user-select: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-canvas) 72%, transparent),
+    color-mix(in srgb, var(--color-canvas) 36%, transparent) 70%,
+    transparent
+  );
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+}
+
+.window-frame:not(.window-frame--native-standard) .window-frame__titlebar {
+  padding-inline: var(--window-controls-inset-start) var(--window-controls-inset-end);
 }
 
 .window-frame__titlebar-space {
@@ -33,8 +47,15 @@ html[data-backdrop='wayland_blur'] .window-frame {
 }
 
 .window-frame__content {
+  height: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.window-frame__route {
+  box-sizing: border-box;
+  height: 100%;
+  padding-top: var(--window-titlebar-height, 0px);
 }
 
 .window-frame__resize {

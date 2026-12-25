@@ -7,6 +7,7 @@ import {
   WindowChromeMetrics,
   WindowChromeMode,
   WindowControlsName,
+  WindowControlsSide,
   WindowInteractiveRegion,
 } from '../ipc/ipc.service';
 import { UnlistenFn } from '@tauri-apps/api/event';
@@ -30,11 +31,7 @@ const FALLBACK_SNAPSHOT: StartupSnapshot = {
 
 const BACKDROPS = new Set<BackdropKind>(['acrylic', 'vibrancy', 'wayland_blur', 'opaque']);
 const CONTROL_NAMES = new Set(['minimize', 'maximize', 'close']);
-const CHROME_MODES = new Set<WindowChromeMode>([
-  'native_overlay',
-  'client_drawn',
-  'native_standard',
-]);
+const CHROME_MODES = new Set<WindowChromeMode>(['client_drawn', 'native_standard']);
 
 const finiteNonNegative = (metric: unknown): metric is number =>
   typeof metric === 'number' && Number.isFinite(metric) && metric >= 0;
@@ -48,7 +45,11 @@ function isValidChrome(chrome?: Partial<WindowChromeMetrics>): boolean {
 
   const areControlsValid =
     Array.isArray(chrome.controls) &&
-    chrome.controls.every((control) => CONTROL_NAMES.has(control));
+    chrome.controls.every((control) => CONTROL_NAMES.has(control)) &&
+    (chrome.leftControlCount === undefined ||
+      (Number.isInteger(chrome.leftControlCount) &&
+        chrome.leftControlCount >= 0 &&
+        chrome.leftControlCount <= chrome.controls.length));
 
   const isSideValid = chrome.controlsSide === 'left' || chrome.controlsSide === 'right';
 
@@ -95,7 +96,11 @@ export class OsWindowService {
 
   public readonly hasClientControls = computed(() => this.chrome().mode === 'client_drawn');
   public readonly isDebugBuild = computed(() => this.snapshot().isDebugBuild === true);
-  public readonly controlsOnLeft = computed(() => this.chrome().controlsSide === 'left');
+  public controlsFor(side: WindowControlsSide): readonly WindowControlsName[] {
+    const { controls, controlsSide, leftControlCount } = this.chrome();
+    const split = leftControlCount ?? (controlsSide === 'left' ? controls.length : 0);
+    return side === 'left' ? controls.slice(0, split) : controls.slice(split);
+  }
   public readonly titleBarStyle = computed(() => ({
     '--window-titlebar-height': `${this.isDebugBuild() && this.nativeStandardWindow() ? 40 : this.chrome().titleBarHeight}px`,
     '--window-controls-inset-start': `${this.chrome().controlsInsetStart}px`,
@@ -154,11 +159,6 @@ export class OsWindowService {
 
   public nativeStandardWindow(): boolean {
     return this.chrome().mode === 'native_standard';
-  }
-
-  public controlOrder(control: WindowControlsName): number {
-    const index = this.chrome().controls.indexOf(control);
-    return index < 0 ? 99 : index;
   }
 
   private applySnapshot(value: StartupSnapshot): void {

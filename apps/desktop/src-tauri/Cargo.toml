@@ -1,10 +1,10 @@
 [package]
 name = "app"
 version = "1.0.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Ollatom desktop application"
+authors = ["Ollatom contributors"]
 license.workspace = true
-repository = ""
+repository = "https://github.com/revik-o/ollatom"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -24,15 +24,13 @@ wayland-blur = ["dep:window-vibrancy-wayland"]
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
-infrastructure = { version = "0.0.1", path = "../../../crates/infrastructure" }
-llm = { version = "0.0.1", path = "../../../crates/llm" }
-ollama = { version = "0.0.1", path = "../../../crates/ai-providers/ollama" }
-serde_json = "1.0"
-serde = { version = "1.0", features = ["derive"] }
+application = { version = "0.0.1", path = "../../../crates/application" }
+serde_json.workspace = true
+serde.workspace = true
 log = "0.4"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-log = "2"
-tokio = { version = "1", features = ["sync"] }
+tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
@@ -40,3 +38,7 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 window-vibrancy-wayland = { package = "window-vibrancy", version = "0.7.1", git = "https://github.com/tauri-apps/window-vibrancy", rev = "0d2bf22b77318690b54a27fa0505437718fd69f6", optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tempfile.workspace = true

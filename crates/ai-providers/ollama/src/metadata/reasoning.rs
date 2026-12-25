@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 pub(crate) fn extract_reasoning_capabilities(model_details: &Value) -> NormalizedValue<ReasoningControlCapabilities> {
     if let Some(thinking_metadata) = model_details.get("thinking").and_then(Value::as_object) {
         let reasoning_capabilities = parse_native_thinking_object(thinking_metadata);
-        
+
         if reasoning_capabilities.value.is_some() {
             return reasoning_capabilities;
         }
@@ -55,6 +55,7 @@ fn parse_native_thinking_object(thinking: &Map<String, Value>) -> NormalizedValu
             }
             _ => None,
         };
+
         return NormalizedValue::api_reported(ReasoningControlCapabilities::Granular {
             levels,
             can_disable: can_disable_with_default,
@@ -68,6 +69,7 @@ fn parse_native_thinking_object(thinking: &Map<String, Value>) -> NormalizedValu
             Some(ReasoningMode::Disabled) => Some(false),
             _ => None,
         };
+
         return NormalizedValue::api_reported(ReasoningControlCapabilities::Boolean {
             can_disable: can_disable_with_default,
             default_enabled,

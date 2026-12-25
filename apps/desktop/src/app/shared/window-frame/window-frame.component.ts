@@ -81,8 +81,12 @@ export class WindowFrameComponent implements AfterViewInit, OnDestroy {
     return this.osWindowService.hasClientControls();
   }
 
-  protected controlsOnLeft(): boolean {
-    return this.osWindowService.controlsOnLeft();
+  protected hasLeftControls(): boolean {
+    return this.osWindowService.controlsFor('left').length > 0;
+  }
+
+  protected hasRightControls(): boolean {
+    return this.osWindowService.controlsFor('right').length > 0;
   }
 
   protected nativeStandardWindow(): boolean {

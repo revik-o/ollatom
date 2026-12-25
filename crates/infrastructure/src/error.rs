@@ -5,7 +5,6 @@ use std::fmt::{Display, Formatter};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InfrastructureErrorKind {
     InvalidDatabaseFilePath,
-    DatabaseParentDirectoryDoesNotExist,
     DatabasePathPointsToDirectory,
     DatabaseConnectionFailed,
     DatabaseConfigurationFailed,

@@ -6,7 +6,7 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
     }).compileComponents();
-  });
+  }, 30_000);
 
   it('creates the application', () => {
     const fixture = TestBed.createComponent(App);

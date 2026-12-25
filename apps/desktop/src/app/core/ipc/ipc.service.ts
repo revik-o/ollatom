@@ -7,7 +7,7 @@ import { WINDOW_APPEARANCE_CHANGED_EVENT_NAME } from './ipc-events';
 export type BackdropKind = 'acrylic' | 'vibrancy' | 'wayland_blur' | 'opaque';
 export type ApplicationConfigValue = string | number;
 export type Status = 'success';
-export type WindowChromeMode = 'native_overlay' | 'client_drawn' | 'native_standard';
+export type WindowChromeMode = 'client_drawn' | 'native_standard';
 export type WindowControlsName = 'minimize' | 'maximize' | 'close';
 export type WindowControlsSide = 'left' | 'right';
 export type WindowInteractiveRegion = { x: number; y: number; width: number; height: number };
@@ -17,6 +17,7 @@ export interface WindowChromeMetrics {
   controls: Array<WindowControlsName>;
   titleBarHeight: number;
   controlsSide: WindowControlsSide;
+  leftControlCount?: number;
   controlsInsetStart: number;
   controlsInsetEnd: number;
   scaleFactor: number;
@@ -33,6 +34,12 @@ export interface LlmModelSummary {
   providerName: string;
   id: string;
   displayName: string;
+}
+
+export interface FileSearchResult {
+  name: string;
+  absolutePath: string;
+  relativePath: string;
 }
 
 export type ValueProvenance = 'api_reported' | 'static_catalog' | 'inferred' | 'unknown';
@@ -76,6 +83,13 @@ export class IpcService {
 
   public listLocalModels(): Promise<readonly LlmModelSummary[]> {
     return invoke<readonly LlmModelSummary[]>('list_local_models');
+  }
+
+  public searchWorkspaceFiles(
+    query: string,
+    rootDirectory: string,
+  ): Promise<readonly FileSearchResult[]> {
+    return invoke<readonly FileSearchResult[]>('search_workspace_files', { query, rootDirectory });
   }
 
   public getModelReasoningCapabilities(

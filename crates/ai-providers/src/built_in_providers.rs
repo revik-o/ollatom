@@ -39,6 +39,11 @@ pub struct BuiltInProvidersBuilder {
 }
 
 impl BuiltInProviders {
+    pub fn defaults() -> Result<BuiltInProvidersBuilder, LlmError> {
+        let ollama = crate::ollama::OllamaProvider::builder().build()?;
+        Ok(Self::builder().provider(Arc::new(ollama)))
+    }
+
     pub fn builder() -> BuiltInProvidersBuilder {
         BuiltInProvidersBuilder {
             configuration: BuiltInProviderConfiguration::default(),
@@ -90,7 +95,6 @@ impl BuiltInProvidersBuilder {
         }
 
         let mut runtime_builder = self.runtime_builder;
-
         let mut default_models = self.configuration.default_models;
 
         for provider in self.providers {

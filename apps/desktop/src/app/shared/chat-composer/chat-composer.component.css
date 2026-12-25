@@ -1,0 +1,174 @@
+app-chat-composer {
+  display: block;
+  min-width: 0;
+}
+
+.chat-composer {
+  --chat-file-color: #1758a8;
+  --chat-skill-color: #6945aa;
+  --chat-command-color: #995c0d;
+  position: relative;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  font:
+    400 14px/1.6 system-ui,
+    sans-serif;
+}
+
+:root[data-theme='black'] .chat-composer {
+  --chat-file-color: #80b9fb;
+  --chat-skill-color: #bd9cfa;
+  --chat-command-color: #f0ba6a;
+}
+
+.chat-composer:focus-within {
+  border-color: var(--color-text-muted);
+}
+
+.chat-composer__editor .ProseMirror {
+  box-sizing: border-box;
+  min-height: 112px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 14px 16px 8px;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+
+.chat-composer__editor .ProseMirror p {
+  margin: 0;
+}
+
+.chat-composer__editor
+  .ProseMirror:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+  position: absolute;
+  pointer-events: none;
+}
+
+.chat-composer [data-reference-kind='file'] {
+  --chat-reference-color: var(--chat-file-color);
+  --chat-reference-icon: '@';
+}
+
+.chat-composer [data-reference-kind='skill'] {
+  --chat-reference-color: var(--chat-skill-color);
+  --chat-reference-icon: '✦';
+}
+
+.chat-composer [data-reference-kind='command'] {
+  --chat-reference-color: var(--chat-command-color);
+  --chat-reference-icon: '⌘';
+}
+
+.chat-composer__reference {
+  display: inline;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--chat-reference-color) 25%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chat-reference-color) 10%, var(--color-canvas));
+  color: var(--chat-reference-color);
+  font-size: 13px;
+  font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: default;
+}
+
+.chat-composer__reference::before,
+.chat-composer__suggestion-icon::before {
+  content: var(--chat-reference-icon);
+  font-weight: 700;
+}
+
+.chat-composer__reference::before {
+  margin-inline-end: 4px;
+}
+
+.chat-composer__reference.ProseMirror-selectednode {
+  outline: 2px solid var(--chat-reference-color);
+  outline-offset: 1px;
+}
+
+.chat-composer__hint {
+  padding: 6px 16px 12px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.chat-composer__suggestions {
+  margin: 0 8px 8px;
+  padding: 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.chat-composer__suggestion-heading {
+  padding: 5px 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-composer__suggestion-list {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-composer__suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.chat-composer__suggestion--active {
+  background: var(--color-hover);
+}
+
+.chat-composer__suggestion-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--chat-reference-color);
+  background: color-mix(in srgb, var(--chat-reference-color) 12%, var(--color-surface));
+}
+
+.chat-composer__suggestion-information {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-composer__suggestion-label,
+.chat-composer__suggestion-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-composer__suggestion-label {
+  font-weight: 500;
+}
+
+.chat-composer__suggestion-description,
+.chat-composer__suggestion-type,
+.chat-composer__suggestion-status {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.chat-composer__suggestion-status {
+  padding: 8px;
+}

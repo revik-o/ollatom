@@ -8,55 +8,46 @@ pub(super) fn initial_chrome_metrics(window: &WebviewWindow) -> WindowChromeMetr
     #[cfg(target_os = "linux")]
     {
         let gtk_window_controls = gtk_window_controls(window);
-        return WindowChromeMetrics {
+        WindowChromeMetrics {
             mode: WindowChromeMode::ClientDrawn,
             controls: gtk_window_controls.names,
             title_bar_height: 40.0,
-            controls_side: window_controls_side(gtk_window_controls.side),
+            controls_side: window_controls_side(gtk_window_controls.left_count),
+            left_control_count: gtk_window_controls.left_count,
             controls_inset_start: 0.0,
             controls_inset_end: 0.0,
             scale_factor,
-        };
+        }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
-    {
-        return WindowChromeMetrics {
-            mode: WindowChromeMode::NativeStandard,
-            controls: Vec::new(),
-            title_bar_height: 0.0,
-            #[cfg(target_os = "macos")]
-            controls_side: WindowControlsSide::Left,
-            #[cfg(windows)]
-            controls_side: WindowControlsSide::Right,
-            controls_inset_start: 0.0,
-            controls_inset_end: 0.0,
-            scale_factor,
-        };
-    }
-
-    #[allow(unreachable_code)]
+    #[cfg(not(target_os = "linux"))]
     WindowChromeMetrics {
         mode: WindowChromeMode::NativeStandard,
         controls: Vec::new(),
         title_bar_height: 0.0,
+        #[cfg(target_os = "macos")]
+        controls_side: WindowControlsSide::Left,
+        #[cfg(not(target_os = "macos"))]
         controls_side: WindowControlsSide::Right,
+        left_control_count: 0,
         controls_inset_start: 0.0,
         controls_inset_end: 0.0,
         scale_factor,
     }
 }
 
-pub(super) fn apply_backdrop(window: &WebviewWindow, theme: &str) -> BackdropKind {
+pub(super) fn apply_backdrop(window: &WebviewWindow, theme: WindowTheme) -> BackdropKind {
+    #[cfg(any(windows, all(target_os = "macos", feature = "macos-direct")))]
+    let tint = {
+        use tauri::window::Color;
+        match theme {
+            WindowTheme::Black => Color(0, 0, 0, 218),
+            WindowTheme::White => Color(255, 255, 255, 202),
+        }
+    };
     #[cfg(windows)]
     {
-        use tauri::window::{Color, Effect, EffectsBuilder};
-
-        let tint = if theme == "black" {
-            Color(0, 0, 0, 218)
-        } else {
-            Color(255, 255, 255, 202)
-        };
+        use tauri::window::{Effect, EffectsBuilder};
 
         return window
             .set_effects(EffectsBuilder::new().effect(Effect::Acrylic).color(tint).build())
@@ -65,13 +56,7 @@ pub(super) fn apply_backdrop(window: &WebviewWindow, theme: &str) -> BackdropKin
     }
     #[cfg(all(target_os = "macos", feature = "macos-direct"))]
     {
-        use tauri::window::{Color, Effect, EffectsBuilder};
-
-        let tint = if theme == "black" {
-            Color(0, 0, 0, 218)
-        } else {
-            Color(255, 255, 255, 202)
-        };
+        use tauri::window::{Effect, EffectsBuilder};
 
         return window
             .set_effects(

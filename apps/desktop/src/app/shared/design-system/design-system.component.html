@@ -11,7 +11,103 @@
   </div>
 </section>
 
+<section class="design-system__component" aria-labelledby="checkbox-heading">
+  <h2 id="checkbox-heading"><i18n-txt message="designSystem.checkbox" /></h2>
+  <div class="design-system__examples">
+    <label>
+      <input type="checkbox" appCheckbox checked />
+      <i18n-txt message="designSystem.optionOne" />
+    </label>
+    <label>
+      <input type="checkbox" appCheckbox />
+      <i18n-txt message="designSystem.optionTwo" />
+    </label>
+    <label>
+      <input type="checkbox" appCheckbox disabled />
+      <i18n-txt message="designSystem.disabled" />
+    </label>
+  </div>
+</section>
+
+<section class="design-system__component" aria-labelledby="radio-heading">
+  <h2 id="radio-heading"><i18n-txt message="designSystem.radioButton" /></h2>
+  <div class="design-system__examples" role="radiogroup" aria-labelledby="radio-heading">
+    <label>
+      <input type="radio" appRadioButton name="design-system-radio" value="one" checked />
+      <i18n-txt message="designSystem.optionOne" />
+    </label>
+    <label>
+      <input type="radio" appRadioButton name="design-system-radio" value="two" />
+      <i18n-txt message="designSystem.optionTwo" />
+    </label>
+    <label>
+      <input type="radio" appRadioButton name="design-system-radio" value="disabled" disabled />
+      <i18n-txt message="designSystem.disabled" />
+    </label>
+  </div>
+</section>
+
+<section class="design-system__component" aria-labelledby="chat-composer-heading">
+  <h2 id="chat-composer-heading"><i18n-txt message="designSystem.chatComposer" /></h2>
+  <label class="design-system__workspace">
+    <i18n-txt message="designSystem.workspaceDirectory" />
+    <input
+      #workspace
+      type="text"
+      [value]="workspaceDirectory()"
+      (input)="workspaceDirectory.set(workspace.value)"
+    />
+  </label>
+  <app-chat-composer
+    [label]="languageService.text.chatComposer.label"
+    [placeholder]="languageService.text.chatComposer.placeholder"
+    [searchFiles]="searchFiles()"
+    [slashSuggestions]="slashSuggestions()"
+  />
+</section>
+
 <section class="design-system__component" aria-labelledby="select-heading">
   <h2 id="select-heading"><i18n-txt message="designSystem.select" /></h2>
   <app-llm-model-selection />
+</section>
+
+<section class="design-system__component" aria-labelledby="progress-bar-heading">
+  <h2 id="progress-bar-heading"><i18n-txt message="designSystem.progressBar" /></h2>
+  <div class="design-system__progress-examples">
+    <div class="design-system__progress-example">
+      <label for="design-system-progress-input">
+        <i18n-txt message="designSystem.determinateProgress" /> ({{ progress() }}%)
+      </label>
+      <div class="design-system__progress-variants">
+        <app-progress-bar
+          [label]="languageService.text.designSystem.determinateProgress"
+          [progress]="progress()"
+        />
+        <app-progress-bar
+          shape="circle"
+          [label]="languageService.text.designSystem.circularDeterminateProgress"
+          [progress]="progress()"
+        />
+      </div>
+      <input
+        #progressInput
+        id="design-system-progress-input"
+        type="range"
+        min="0"
+        max="100"
+        [value]="progress()"
+        (input)="progress.set(progressInput.valueAsNumber)"
+      />
+    </div>
+    <div class="design-system__progress-example">
+      <span><i18n-txt message="designSystem.indeterminateProgress" /></span>
+      <div class="design-system__progress-variants">
+        <app-progress-bar [label]="languageService.text.designSystem.indeterminateProgress" />
+        <app-progress-bar
+          shape="circle"
+          [label]="languageService.text.designSystem.circularIndeterminateProgress"
+        />
+      </div>
+    </div>
+  </div>
 </section>

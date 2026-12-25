@@ -3,11 +3,13 @@ use crate::FilesystemError;
 use cap_fs_ext::DirExt;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::canonicalize;
 use std::io::Error;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::io::ErrorKind;
 
 mod file;
 
@@ -126,37 +128,113 @@ impl WorkspaceDirectory {
         &self,
         should_stop: impl Fn() -> bool,
         skip_directory: impl Fn(&std::ffi::OsStr) -> bool,
-        mut visit_file: impl FnMut(&Path) -> std::io::Result<()>,
+        visit_file: impl FnMut(&Path) -> std::io::Result<()>,
     ) -> std::io::Result<()> {
-        let root = self.directory.try_clone()?;
-        let root_entries = root.entries()?;
-        let mut directories = vec![(root, root_entries, PathBuf::new())];
+        self.walk_regular_files(usize::MAX, false, should_stop, skip_directory, visit_file)?;
+        Ok(())
+    }
 
-        while let Some((directory, entries, relative_directory)) = directories.last_mut() {
-            if should_stop() {
-                return Err(Error::new(std::io::ErrorKind::Interrupted, "file listing cancelled"));
+    pub(crate) fn walk_regular_files(
+        &self,
+        mut remaining: usize,
+        skip_unreadable: bool,
+        should_stop: impl Fn() -> bool,
+        skip_directory: impl Fn(&std::ffi::OsStr) -> bool,
+        mut visit_file: impl FnMut(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<bool> {
+        let is_skippable = |error: &Error| {
+            if !skip_unreadable {
+                return false;
             }
 
-            let Some(entry) = entries.next() else {
-                directories.pop();
-                continue;
+            if matches!(
+                error.kind(),
+                ErrorKind::PermissionDenied | ErrorKind::NotFound | ErrorKind::NotADirectory
+            ) {
+                return true;
+            }
+            
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(nix::libc::ELOOP) {
+                return true;
+            }
+            
+            false
+        };
+
+        let mut pending = VecDeque::from([PathBuf::new()]);
+
+        while let Some(relative_directory) = pending.pop_front() {
+            if should_stop() {
+                return Err(Error::from(ErrorKind::Interrupted));
+            }
+
+            let directory = if relative_directory.as_os_str().is_empty() {
+                self.directory.try_clone()?
+            } else {
+                match self.open_subdirectory_nofollow(&relative_directory) {
+                    Ok(child) => child,
+                    Err(error) if is_skippable(&error) => continue,
+                    Err(error) => return Err(error),
+                }
             };
 
-            let entry = entry?;
-            let entry_name = entry.file_name();
-            let file_type = entry.file_type()?;
-            let relative_path = relative_directory.join(&entry_name);
+            let entries = match directory.entries() {
+                Ok(entries) => entries,
+                Err(error) if !relative_directory.as_os_str().is_empty() && is_skippable(&error) => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
 
-            if file_type.is_dir() && !skip_directory(&entry_name) {
-                let child = directory.open_dir_nofollow(&entry_name)?;
-                let child_entries = child.entries()?;
+            let mut children = Vec::new();
+            
+            for entry in entries {
+                if should_stop() {
+                    return Err(Error::from(ErrorKind::Interrupted));
+                }
+                
+                let Some(next_remaining) = remaining.checked_sub(1) else {
+                    return Ok(true);
+                };
+                
+                remaining = next_remaining;
+                
+                let (name, kind) = match entry.and_then(|entry| Ok((entry.file_name(), entry.file_type()?))) {
+                    Ok(entry) => entry,
+                    Err(error) if is_skippable(&error) => continue,
+                    Err(error) => return Err(error),
+                };
 
-                directories.push((child, child_entries, relative_path));
-            } else if file_type.is_file() {
-                visit_file(&relative_path)?;
+                if kind.is_dir() && !skip_directory(&name) {
+                    children.push(relative_directory.join(name));
+                } else if kind.is_file() {
+                    visit_file(&relative_directory.join(name))?;
+                }
             }
+
+            children.sort_unstable();
+            pending.extend(children);
         }
-        Ok(())
+
+        Ok(false)
+    }
+
+    fn open_subdirectory_nofollow(&self, relative_directory: &Path) -> std::io::Result<Dir> {
+        let mut current = self.directory.try_clone()?;
+
+        for component in relative_directory.components() {
+            let Component::Normal(segment) = component else {
+                return Err(Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "subdirectory path must contain only normal components",
+                ));
+            };
+        
+            current = current.open_dir_nofollow(segment)?;
+        }
+        
+        Ok(current)
     }
 
     pub fn file(&self, path: impl AsRef<Path>) -> Result<WorkspaceFile, FilesystemError> {

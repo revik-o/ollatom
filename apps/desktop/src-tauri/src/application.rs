@@ -17,7 +17,6 @@ pub fn run() {
 
     application_builder
         .setup(|app| {
-            app.manage(crate::api::application_llm::initialize()?);
             crate::api::application_startup::initialize(app)?;
 
             if cfg!(debug_assertions) {
@@ -33,6 +32,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             crate::api::application_configuration::get_application_config_value_by_key,
             crate::api::application_configuration::set_application_config_value,
+            crate::api::application_file_search::search_workspace_files,
             crate::api::application_llm::list_local_models,
             crate::api::application_llm::get_model_reasoning_capabilities,
             crate::api::application_startup::wait_for_background_ready,

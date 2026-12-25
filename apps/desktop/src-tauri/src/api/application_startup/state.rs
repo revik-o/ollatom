@@ -1,43 +1,32 @@
 use super::*;
 
 impl StartupState {
-    pub(super) fn new(snapshot: StartupSnapshot) -> Self {
+    pub(crate) fn new(snapshot: StartupSnapshot) -> Self {
         Self {
-            resources: Mutex::new(None),
-            resources_ready: Notify::new(),
+            resources: watch::Sender::new(None),
             snapshot: Mutex::new(snapshot),
-            interactive_regions: Mutex::new(Vec::new()),
         }
     }
 
-    pub async fn resources(&self) -> Result<StartupResources, String> {
-        loop {
-            let notified = self.resources_ready.notified();
-            let resources = self
-                .resources
-                .lock()
-                .map_err(|_| "startup state is unavailable")?
-                .clone();
+    pub async fn resources(&self) -> StartupResources {
+        let mut receiver = self.resources.subscribe();
+        let ready = receiver
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|error| error.to_string())?;
+        ready
+            .clone()
+            .ok_or_else(|| "startup resources unavailable".to_owned())?
+    }
 
-            if let Some(value) = resources {
-                return value;
+    pub(crate) fn complete_resources(&self, value: Result<AppContext, String>) {
+        self.resources.send_if_modified(|resources| {
+            if resources.is_some() {
+                return false;
             }
-
-            notified.await;
-        }
-    }
-
-    pub(super) fn complete_resources(&self, value: Result<StartupResources, String>) {
-        let Ok(mut resources) = self.resources.lock() else {
-            return;
-        };
-
-        if resources.is_some() {
-            return;
-        }
-
-        *resources = Some(value);
-        self.resources_ready.notify_waiters();
+            *resources = Some(value.map(Arc::new));
+            true
+        });
     }
 
     pub(super) fn snapshot(&self) -> Result<StartupSnapshot, String> {
@@ -61,7 +50,7 @@ impl StartupState {
     #[cfg(target_os = "linux")]
     pub(super) fn update_linux_controls(
         &self,
-        controls_side: WindowControlsSide,
+        left_control_count: usize,
         controls: Vec<String>,
     ) -> Result<StartupSnapshot, String> {
         let mut snapshot = self
@@ -69,7 +58,8 @@ impl StartupState {
             .lock()
             .map_err(|_| "window startup state is unavailable".to_owned())?;
 
-        snapshot.chrome.controls_side = controls_side;
+        snapshot.chrome.left_control_count = left_control_count;
+        snapshot.chrome.controls_side = gtk::window_controls_side(left_control_count);
         snapshot.chrome.controls = controls;
 
         Ok(snapshot.clone())

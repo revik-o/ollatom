@@ -1,9 +1,5 @@
-#[path = "../src/api/application_startup/window_geometry.rs"]
-#[allow(dead_code)]
-mod window_geometry;
-
+use crate::api::application_startup::window_geometry::initial_geometry;
 use tauri::{PhysicalPosition, PhysicalSize};
-use window_geometry::initial_geometry;
 
 #[test]
 fn sizes_and_centers_on_a_full_hd_monitor() {
@@ -27,4 +23,15 @@ fn accounts_for_native_decorations_and_the_monitor_origin() {
 
     assert_eq!(size, PhysicalSize::new(1904, 1160));
     assert_eq!(position, PhysicalPosition::new(-2400, 420));
+}
+
+#[test]
+fn rounds_odd_work_area_offsets_on_negative_monitors() {
+    let (size, position) = initial_geometry(
+        PhysicalSize::new(1923, 1083),
+        PhysicalPosition::new(-1923, -1083),
+        PhysicalSize::new(0, 0),
+    );
+    assert_eq!(size, PhysicalSize::new(1282, 722));
+    assert_eq!(position, PhysicalPosition::new(-1603, -903));
 }
