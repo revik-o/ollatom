@@ -1,0 +1,151 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.project-chat-tree__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(28px + var(--depth) * 24px) 17px minmax(0, 1fr) 56px;
+  column-gap: 8px;
+  align-items: center;
+  font:
+    400 14px/1.4 system-ui,
+    sans-serif;
+}
+
+button:not([appButton]) {
+  align-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+[role='treeitem'] {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-height: 34px;
+  padding: 0;
+  font: inherit;
+  text-align: start;
+}
+
+.project-chat-tree__row:has([aria-level='1']) {
+  font-weight: 600;
+}
+
+.project-chat-tree__row:has([aria-level='3']) {
+  font-size: 13px;
+}
+
+button[aria-level='3'] {
+  color: var(--color-text-muted);
+}
+
+button:not([appButton]):enabled:hover,
+.project-chat-tree__toggle:hover {
+  background: var(--color-hover);
+}
+
+.project-chat-tree__row:has([aria-selected='true']) {
+  font-weight: 500;
+}
+
+button[aria-selected='true'] {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+[role='treeitem'] > svg {
+  grid-column: 2;
+  justify-self: center;
+}
+
+.project-chat-tree__toggle {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--color-text-muted);
+}
+
+[aria-expanded='true'] .project-chat-tree__toggle svg {
+  transform: rotate(90deg);
+}
+
+.project-chat-tree__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-chat-tree__actions {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 3px;
+  display: flex;
+}
+
+.project-chat-tree__actions button {
+  display: flex;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.project-chat-tree__actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .project-chat-tree__row:not(:hover, :focus-within, .project-chat-tree__row--renaming)
+    .project-chat-tree__actions {
+    visibility: hidden;
+  }
+}
+
+.project-chat-tree__row--renaming [role='treeitem'] {
+  grid-column-end: 3;
+}
+
+.project-chat-tree__editor {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.project-chat-tree__editor span {
+  width: 100%;
+}
+
+.project-chat-tree__row input {
+  grid-column: 3;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  font: inherit;
+  outline: 1px solid var(--color-focus);
+  outline-offset: 2px;
+}

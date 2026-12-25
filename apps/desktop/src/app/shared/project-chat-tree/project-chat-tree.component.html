@@ -1,0 +1,112 @@
+<div role="tree" [attr.aria-label]="label()">
+  @for (row of visibleRows(); track row.id) {
+    @let activeAction = action()?.id === row.id ? action()?.type : null;
+    <div
+      class="project-chat-tree__row"
+      role="presentation"
+      [style.--depth]="row.level - 1"
+      [class.project-chat-tree__row--renaming]="activeAction === 'rename'"
+      (keydown.escape)="cancelAction($index)"
+    >
+      <button
+        #treeItem
+        type="button"
+        role="treeitem"
+        [attr.aria-label]="row.title"
+        [attr.aria-level]="row.level"
+        [attr.aria-posinset]="row.position"
+        [attr.aria-setsize]="row.siblingCount"
+        [attr.aria-expanded]="row.expanded"
+        [attr.aria-selected]="row.kind === 'project' ? null : selectedChatId() === row.id"
+        [attr.tabindex]="tabStop() === row ? 0 : -1"
+        [title]="row.title"
+        (focus)="focusRow(row)"
+        (click)="activateRow(row)"
+        (keydown)="handleKeyDown($event, row, $index)"
+      >
+        @if (row.expanded !== null) {
+          <span
+            class="project-chat-tree__toggle"
+            (click)="$event.stopPropagation(); toggleRow(row)"
+          >
+            <svg lucideChevronRight size="14" aria-hidden="true" />
+          </span>
+        }
+        @switch (row.kind) {
+          @case ('project') {
+            <svg lucideFolder size="17" aria-hidden="true" />
+          }
+          @case ('chat') {
+            <svg lucideMessageSquare size="15" aria-hidden="true" />
+          }
+          @case ('subAgent') {
+            <svg lucideBot size="16" aria-hidden="true" />
+          }
+        }
+        @if (activeAction !== 'rename') {
+          <span class="project-chat-tree__title">{{ row.title }}</span>
+        }
+      </button>
+      @if (activeAction === 'rename') {
+        <input
+          #editor
+          [attr.aria-label]="messages().rename"
+          [value]="draftTitle()"
+          (input)="draftTitle.set(editor.value)"
+          (keydown.enter)="confirmAction(row, $index)"
+        />
+        <div class="project-chat-tree__actions">
+          <button
+            type="button"
+            [title]="messages().save"
+            [attr.aria-label]="messages().save"
+            [disabled]="!draftTitle().trim()"
+            (click)="confirmAction(row, $index)"
+          >
+            <svg lucideCheck size="16" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            [title]="messages().cancel"
+            [attr.aria-label]="messages().cancel"
+            (click)="cancelAction($index)"
+          >
+            <svg lucideX size="16" aria-hidden="true" />
+          </button>
+        </div>
+      } @else if (activeAction === 'delete') {
+        <div class="project-chat-tree__editor">
+          <span>{{ messages().delete }} “{{ row.title }}”?</span>
+          @if (row.children?.length) {
+            <span>{{ messages().deleteChildren }}</span>
+          }
+          <button appButton (click)="confirmAction(row, $index)">{{ messages().delete }}</button>
+          <button #cancelButton appButton (click)="cancelAction($index)">
+            {{ messages().cancel }}
+          </button>
+        </div>
+      } @else {
+        <div class="project-chat-tree__actions">
+          <button
+            type="button"
+            [title]="messages().rename"
+            [attr.aria-label]="messages().rename + ' ' + row.title"
+            (click)="startAction(row, 'rename')"
+          >
+            <svg lucidePencil size="14" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            [title]="messages().delete"
+            [attr.aria-label]="messages().delete + ' ' + row.title"
+            (click)="startAction(row, 'delete')"
+          >
+            <svg lucideTrash2 size="14" aria-hidden="true" />
+          </button>
+        </div>
+      }
+    </div>
+  } @empty {
+    <span>{{ messages().empty }}</span>
+  }
+</div>

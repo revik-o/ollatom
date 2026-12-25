@@ -47,6 +47,15 @@
   </div>
 </section>
 
+<section class="design-system__component" aria-labelledby="project-chat-tree-heading">
+  <h2 id="project-chat-tree-heading"><i18n-txt message="designSystem.projectChatTree.title" /></h2>
+  <app-project-chat-tree
+    [label]="languageService.text.designSystem.projectChatTree.title"
+    [(projects)]="projects"
+    selectedChatId="navigation"
+  />
+</section>
+
 <section class="design-system__component" aria-labelledby="chat-message-container-heading">
   <h2 id="chat-message-container-heading">
     <i18n-txt message="designSystem.chatMessageContainer" />

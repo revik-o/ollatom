@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -15,6 +16,8 @@ import { ChatSuggestion } from '../chat-composer/chat-composer-document';
 import { ChatMessageContainerComponent } from '../chat-message-container/chat-message-container.component';
 import { LlmModelSelectionComponent } from '../llm-model-selection/llm-model-selection.component';
 import { ProgressBarComponent } from '../progress-bar/progress-bar.component';
+import { type ProjectChatTreeItem } from '../project-chat-tree/project-chat-tree';
+import { ProjectChatTreeComponent } from '../project-chat-tree/project-chat-tree.component';
 import { SelectionControlComponent } from '../selection-control/selection-control.component';
 
 @Component({
@@ -27,6 +30,7 @@ import { SelectionControlComponent } from '../selection-control/selection-contro
     I18nTxt,
     LlmModelSelectionComponent,
     ProgressBarComponent,
+    ProjectChatTreeComponent,
     SelectionControlComponent,
   ],
   templateUrl: './design-system.component.html',
@@ -38,6 +42,42 @@ export class DesignSystemComponent {
   protected readonly languageService = inject(LanguageService);
   protected readonly progress = signal(60);
   private readonly ipcService = inject(IpcService);
+
+  protected readonly projects = linkedSignal<readonly ProjectChatTreeItem[]>(() => {
+    const titles = this.languageService.text.designSystem.projectChatTree;
+    return [
+      {
+        id: 'desktop',
+        title: 'Ollatom Desktop',
+        children: [
+          {
+            id: 'review',
+            title: titles.reviewChanges,
+            children: [{ id: 'regressions', title: titles.regressionReview }],
+          },
+          { id: 'setup', title: titles.desktopSetup },
+          {
+            id: 'navigation',
+            title: titles.keyboardNavigation,
+            children: [
+              { id: 'accessibility', title: titles.accessibilityReview },
+              { id: 'keyboard-tests', title: titles.keyboardTests },
+            ],
+          },
+          { id: 'dependencies', title: titles.updateDependencies },
+          { id: 'release', title: titles.releaseNotes },
+        ],
+      },
+      {
+        id: 'documentation',
+        title: 'Ollatom Docs',
+        children: [
+          { id: 'guide', title: titles.gettingStarted },
+          { id: 'links', title: titles.checkLinks },
+        ],
+      },
+    ];
+  });
 
   protected readonly workspaceDirectory = signal('');
   protected readonly searchFiles = computed(() => {
