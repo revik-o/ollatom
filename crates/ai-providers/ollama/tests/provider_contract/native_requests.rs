@@ -451,7 +451,7 @@ async fn sampling_profile_and_reasoning_mode_resolve_to_native_options_independe
         ]);
         let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
         let runtime = llm::LlmRuntime::builder()
-            .provider_with_default(std::sync::Arc::new(provider), "gemma4:e2b")
+            .provider_with_default(std::sync::Arc::new(provider), "medgemma2:e4b")
             .build()
             .unwrap();
         let mut request = runtime
@@ -490,7 +490,7 @@ async fn auto_sampling_never_sends_implicit_sampling_parameters() {
     ]);
     let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
     let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "gemma4:e2b")
+        .provider_with_default(std::sync::Arc::new(provider), "medgemma2:e4b")
         .build()
         .unwrap();
     let result = runtime

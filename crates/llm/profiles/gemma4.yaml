@@ -1,6 +1,6 @@
-family: gemma4
+family: medgemma2
 priority: 100
-match_prefixes: ["gemma4"]
+match_prefixes: ["medgemma2"]
 thinking: boolean
 profiles:
   precise:

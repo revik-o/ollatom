@@ -58,7 +58,7 @@ async fn unavailable_daemon_returns_structured_report_without_credentials() {
         .bearer_token("secret-token")
         .build()
         .unwrap();
-    let model = llm::ModelId::new("gemma4:e2b").unwrap();
+    let model = llm::ModelId::new("medgemma2:e4b").unwrap();
     let transport = TransportOptions::default();
     let report = provider.availability(Some(&model), &transport).await.unwrap();
     assert_eq!(report.selected_model, Some(model));

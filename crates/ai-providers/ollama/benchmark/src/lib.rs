@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const DEFAULT_MODEL_IDENTIFIER: &str = "gemma4:e2b";
+pub const DEFAULT_MODEL_IDENTIFIER: &str = "medgemma2:e4b";
 pub type BenchmarkResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 const COMMAND_TIMEOUT: Duration = Duration::from_mins(15);
 const MAXIMUM_INPUT_BYTES: u64 = 4 * 1024 * 1024;
@@ -91,7 +91,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .await?;
 
     verify_local_ports_available(&configuration.authorized_local_ports)?;
-    
+
     let started_at = Instant::now();
     let mut run = runtime
         .request(llm::BuiltInProvider::Ollama)
@@ -166,7 +166,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
             .write(&json!({"kind": "background_process_cleanup", "ports_released": port_cleanup_result.is_ok()}))
             .await?;
     }
-    
+
     port_cleanup_result?;
 
     let response = require_completed_outcome(outcome)?;
@@ -241,7 +241,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     }
 
     logger.write(&json!({"kind": "stage_verified"})).await?;
-    
+
     Ok(())
 }
 

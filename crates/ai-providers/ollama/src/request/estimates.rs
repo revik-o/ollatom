@@ -92,5 +92,5 @@ pub(crate) fn context_pressure_reached(observed_input_tokens: u64, estimated_too
 }
 
 pub(crate) fn model_is_gemma_four(model: &ModelId) -> bool {
-    model.as_str().to_ascii_lowercase().starts_with("gemma4")
+    model.as_str().to_ascii_lowercase().starts_with("medgemma2:e4b")
 }

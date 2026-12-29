@@ -16,7 +16,7 @@ fn built_in_catalog_resolves_auto_gemma4_and_default_recipes() {
     let catalog = ModelProfileCatalog::built_in().unwrap();
     assert!(std::ptr::eq(catalog, ModelProfileCatalog::built_in().unwrap()));
 
-    let gemma4 = model("gemma4:e2b");
+    let gemma4 = model("medgemma2:e4b");
     for thinking in [false, true] {
         assert_eq!(
             catalog.resolve(&gemma4, thinking, &generation(SamplingProfile::Auto)),
@@ -79,7 +79,7 @@ fn built_in_catalog_resolves_auto_gemma4_and_default_recipes() {
 #[test]
 fn catalog_recognizes_namespaced_model_families_and_falls_back_for_unknown_models() {
     let catalog = ModelProfileCatalog::built_in().unwrap();
-    let gemma4 = model("google/Gemma4:e2b");
+    let gemma4 = model("google/Medgemma2:e4b");
     assert_eq!(catalog.thinking_mode(&gemma4), ModelThinkingMode::Boolean);
     assert_eq!(
         catalog.resolve(&gemma4, true, &generation(SamplingProfile::Precise)),
@@ -105,7 +105,7 @@ fn catalog_recognizes_namespaced_model_families_and_falls_back_for_unknown_model
 #[test]
 fn explicit_sampling_overrides_are_field_specific_and_auto_preserves_them() {
     let catalog = ModelProfileCatalog::built_in().unwrap();
-    let model = model("gemma4:e2b");
+    let model = model("medgemma2:e4b");
     let mut options = generation(SamplingProfile::Precise);
     options.temperature = Some(0.35);
     options.min_probability = Some(0.07);

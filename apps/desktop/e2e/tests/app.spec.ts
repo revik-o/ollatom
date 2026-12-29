@@ -97,8 +97,8 @@ for (const isDebugBuild of [true, false]) {
             {
               provider: 'ollama',
               providerName: 'Ollama',
-              id: 'gemma4:e2b',
-              displayName: 'gemma4:e2b',
+              id: 'medgemma2:e4b',
+              displayName: 'medgemma2:e4b',
             },
             { provider: 'ollama', providerName: 'Ollama', id: 'gpt-oss', displayName: 'gpt-oss' },
             { provider: 'ollama', providerName: 'Ollama', id: 'llama3.2', displayName: 'llama3.2' },
@@ -119,7 +119,7 @@ for (const isDebugBuild of [true, false]) {
         }
         case 'get_model_reasoning_capabilities':
           switch ((payload as { model: string }).model) {
-            case 'gemma4:e2b':
+            case 'medgemma2:e4b':
               return {
                 kind: 'boolean',
                 canDisable: true,
@@ -406,7 +406,7 @@ for (const isDebugBuild of [true, false]) {
     await expect(modelGroup.getByRole('option')).toHaveCount(4);
     await expect(modelGroup.locator('.select__group-label svg')).toBeVisible();
     await modelSelect.press('Enter');
-    await expect(modelSelect).toHaveText('gemma4:e2b');
+    await expect(modelSelect).toHaveText('medgemma2:e4b');
     await expect(reasoningSelect).toHaveText('Auto (On)');
     await reasoningSelect.click();
     await expect(gallery.getByRole('option')).toHaveCount(3);
