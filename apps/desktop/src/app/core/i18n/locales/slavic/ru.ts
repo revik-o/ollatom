@@ -14,9 +14,18 @@ export const ru = {
     deleteChildren: 'Все вложенные чаты также будут удалены.',
     empty: 'Нет проектов',
   },
+  cmdBlock: {
+    running: 'Выполняется',
+    exitCode: 'Код завершения',
+  },
   designSystem: {
     title: 'Дизайн-система',
     button: 'Кнопка',
+    iconButton: 'Кнопка с иконкой',
+    newChat: 'Новый чат',
+    codeBlocks: 'Блоки кода',
+    diffBlock: 'Блок изменений',
+    cmdBlock: 'Блок команды',
     checkbox: 'Флажок',
     radioButton: 'Переключатель',
     optionOne: 'Вариант 1',

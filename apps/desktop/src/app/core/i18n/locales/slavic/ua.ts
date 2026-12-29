@@ -14,9 +14,18 @@ export const ua = {
     deleteChildren: 'Усі вкладені чати також буде видалено.',
     empty: 'Немає проєктів',
   },
+  cmdBlock: {
+    running: 'Виконується',
+    exitCode: 'Код завершення',
+  },
   designSystem: {
     title: 'Система дизайну',
     button: 'Кнопка',
+    iconButton: 'Кнопка з іконкою',
+    newChat: 'Новий чат',
+    codeBlocks: 'Блоки коду',
+    diffBlock: 'Блок змін',
+    cmdBlock: 'Блок команди',
     checkbox: 'Прапорець',
     radioButton: 'Перемикач',
     optionOne: 'Варіант 1',

@@ -1,0 +1,27 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+div {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding-inline: 14px;
+  width: max-content;
+}
+
+.command {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+div span {
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.failed,
+.failed span {
+  color: var(--removed);
+}

@@ -1,0 +1,40 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font: inherit;
+}
+
+code span {
+  display: block;
+  box-sizing: border-box;
+  min-height: 1lh;
+  padding-inline: 14px;
+}
+
+.added {
+  color: var(--added);
+}
+
+.removed {
+  color: var(--removed);
+}
+
+code .added,
+code .removed {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.header,
+.hunk {
+  color: var(--color-text-muted);
+}
+
+.hunk {
+  background: var(--color-surface);
+}

@@ -1,0 +1,16 @@
+<app-output-block [label]="command()" [icon]="terminal">
+  <span metadata [class.failed]="exitCode() !== null && exitCode() !== 0">
+    @if (exitCode() === null) {
+      <i18n-txt message="cmdBlock.running" />
+    } @else {
+      <i18n-txt message="cmdBlock.exitCode" /> {{ exitCode() }}
+    }
+  </span>
+  <div class="command"><span aria-hidden="true">$</span>{{ command() }}</div>
+  @for (log of logs(); track $index) {
+    <div [class.failed]="log.stream === 'stderr'">
+      <span>{{ log.stream }}</span
+      >{{ log.text }}
+    </div>
+  }
+</app-output-block>

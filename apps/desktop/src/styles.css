@@ -63,3 +63,23 @@ button:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
+
+app-code-block :is(.hljs-keyword, .hljs-tag, .hljs-literal) {
+  color: light-dark(#8434a6, #d4a6ff);
+}
+
+app-code-block :is(.hljs-title, .hljs-section, .hljs-attr, .hljs-name) {
+  color: light-dark(#165cb5, #8ebeff);
+}
+
+app-code-block :is(.hljs-string, .hljs-bullet, .hljs-link) {
+  color: light-dark(#116641, #8fd9ab);
+}
+
+app-code-block :is(.hljs-number, .hljs-built_in, .hljs-type) {
+  color: light-dark(#984307, #ffbc80);
+}
+
+app-code-block .hljs-comment {
+  color: var(--color-text-muted);
+}

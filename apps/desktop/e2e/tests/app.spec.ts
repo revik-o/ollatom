@@ -173,6 +173,38 @@ for (const isDebugBuild of [true, false]) {
     await expect(gallery.getByRole('button', { name: 'Disabled' })).toBeDisabled();
     await expect(button).toHaveCSS('background-color', 'rgb(24, 24, 24)');
 
+    const newChat = gallery.getByRole('button', { name: 'New chat', exact: true });
+    await expect(newChat.first()).toBeEnabled();
+    await expect(newChat.first().locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(newChat.nth(1)).toBeDisabled();
+
+    const code = gallery.locator('app-code-block');
+    await expect(code.first().locator('.hljs-keyword').first()).toHaveText('export');
+    await expect(code.nth(1).locator('code')).toContainText('def greet');
+    await expect(code.nth(2).locator('code')).toContainText('# Greetings');
+    await expect(code.nth(3).locator('code')).toHaveText('Expected output:\n  Hello, world!', {
+      useInnerText: true,
+    });
+    const sql = code.filter({ hasText: 'queries/greetings.sql' });
+    await expect(sql.locator('.hljs-keyword').first()).toHaveText('SELECT');
+    const diff = gallery.locator('app-diff-block');
+    await expect(diff.locator('summary')).toContainText('+2');
+    await expect(diff.locator('summary')).toContainText('−1');
+    await expect(diff.locator('code .added')).toHaveCount(2);
+    await expect(diff.locator('code .removed')).toHaveCount(1);
+    const cmd = gallery.locator('app-cmd-block');
+    await expect(cmd.locator('summary')).toContainText('Exit code 0');
+    await expect(cmd.getByRole('region')).toContainText(/npm test.*stdout.*stderr.*stdout/s);
+
+    for (const block of [code.first(), diff, cmd]) {
+      const summary = block.locator('summary');
+      await summary.click();
+      await expect(block.getByRole('region', { includeHidden: true })).toBeHidden();
+      await expect(code.nth(1).getByRole('region')).toBeVisible();
+      await summary.press('Enter');
+      await expect(block.getByRole('region')).toBeVisible();
+    }
+
     const firstCheckbox = gallery.getByRole('checkbox', { name: 'Option 1' });
     const secondCheckbox = gallery.getByRole('checkbox', { name: 'Option 2' });
     const firstRadio = gallery.getByRole('radio', { name: 'Option 1' });

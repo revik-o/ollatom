@@ -7,6 +7,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { LucidePlus } from '@lucide/angular';
 import { I18nTxt } from '../../core/i18n/i18n';
 import { LanguageService } from '../../core/i18n/language.service';
 import { IpcService } from '../../core/ipc/ipc.service';
@@ -14,6 +15,9 @@ import { ButtonComponent } from '../button/button.component';
 import { ChatComposerComponent } from '../chat-composer/chat-composer.component';
 import { ChatSuggestion } from '../chat-composer/chat-composer-document';
 import { ChatMessageContainerComponent } from '../chat-message-container/chat-message-container.component';
+import { CmdBlockComponent, type CommandLog } from '../cmd-block/cmd-block.component';
+import { CodeBlockComponent } from '../code-block/code-block.component';
+import { DiffBlockComponent } from '../diff-block/diff-block.component';
 import { LlmModelSelectionComponent } from '../llm-model-selection/llm-model-selection.component';
 import { ProgressBarComponent } from '../progress-bar/progress-bar.component';
 import { type ProjectChatTreeItem } from '../project-chat-tree/project-chat-tree';
@@ -27,6 +31,9 @@ import { SelectionControlComponent } from '../selection-control/selection-contro
     ButtonComponent,
     ChatComposerComponent,
     ChatMessageContainerComponent,
+    CmdBlockComponent,
+    CodeBlockComponent,
+    DiffBlockComponent,
     I18nTxt,
     LlmModelSelectionComponent,
     ProgressBarComponent,
@@ -40,6 +47,49 @@ export class DesignSystemComponent {
   public readonly close = output<void>();
 
   protected readonly languageService = inject(LanguageService);
+  protected readonly plusIcon = LucidePlus;
+  protected readonly files = [
+    {
+      name: 'src/greet.ts',
+      language: 'TypeScript',
+      code: [
+        'export function greet(name: string): string {',
+        "  return 'Hello, ' + name + '!';",
+        '}',
+      ].join('\n'),
+    },
+    {
+      name: 'scripts/greet.py',
+      language: 'Python',
+      code: ['def greet(name: str) -> str:', '    return f"Hello, {name}!"'].join('\n'),
+    },
+    {
+      name: 'README.md',
+      language: 'Markdown',
+      code: ['# Greetings', '', 'Run `npm test` to check the examples.'].join('\n'),
+    },
+    {
+      name: 'notes.txt',
+      language: 'txt',
+      code: ['Expected output:', '  Hello, world!'].join('\n'),
+    },
+    { name: 'queries/greetings.sql', code: 'SELECT name FROM greetings ORDER BY name;' },
+  ];
+
+  protected readonly diff = [
+    '@@ -1,3 +1,4 @@',
+    ' export function greet(name: string): string {',
+    "-  return 'Hello, ' + name + '!';",
+    "+  const displayName = name.trim() || 'world';",
+    "+  return 'Hello, ' + displayName + '!';",
+    ' }',
+  ].join('\n');
+
+  protected readonly logs: readonly CommandLog[] = [
+    { stream: 'stdout', text: 'Running tests for src/greet.ts' },
+    { stream: 'stderr', text: 'Warning: no local configuration found. Using defaults.' },
+    { stream: 'stdout', text: '2 tests passed' },
+  ];
   protected readonly progress = signal(60);
   private readonly ipcService = inject(IpcService);
 

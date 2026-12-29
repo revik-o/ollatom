@@ -11,6 +11,16 @@
   </div>
 </section>
 
+<section class="design-system__component" aria-labelledby="icon-button-heading">
+  <h2 id="icon-button-heading"><i18n-txt message="designSystem.iconButton" /></h2>
+  <div class="design-system__examples">
+    <button appButton [icon]="plusIcon"><i18n-txt message="designSystem.newChat" /></button>
+    <button appButton [icon]="plusIcon" disabled>
+      <i18n-txt message="designSystem.newChat" />
+    </button>
+  </div>
+</section>
+
 <section class="design-system__component" aria-labelledby="checkbox-heading">
   <h2 id="checkbox-heading"><i18n-txt message="designSystem.checkbox" /></h2>
   <div class="design-system__examples">
@@ -68,6 +78,25 @@
       <i18n-txt message="designSystem.assistantMessage" />
     </app-chat-message-container>
   </div>
+</section>
+
+<section class="design-system__component" aria-labelledby="code-block-heading">
+  <h2 id="code-block-heading"><i18n-txt message="designSystem.codeBlocks" /></h2>
+  <div class="design-system__blocks">
+    @for (file of files; track file.name) {
+      <app-code-block [fileName]="file.name" [language]="file.language" [code]="file.code" />
+    }
+  </div>
+</section>
+
+<section class="design-system__component" aria-labelledby="diff-block-heading">
+  <h2 id="diff-block-heading"><i18n-txt message="designSystem.diffBlock" /></h2>
+  <app-diff-block fileName="src/greet.ts" [diff]="diff" />
+</section>
+
+<section class="design-system__component" aria-labelledby="cmd-block-heading">
+  <h2 id="cmd-block-heading"><i18n-txt message="designSystem.cmdBlock" /></h2>
+  <app-cmd-block command="npm test" [logs]="logs" [exitCode]="0" />
 </section>
 
 <section class="design-system__component" aria-labelledby="chat-composer-heading">

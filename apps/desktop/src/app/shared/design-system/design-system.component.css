@@ -67,6 +67,7 @@ app-project-chat-tree {
   background: var(--color-canvas);
 }
 
+.design-system__blocks,
 .design-system__messages,
 .design-system__progress-examples {
   display: grid;

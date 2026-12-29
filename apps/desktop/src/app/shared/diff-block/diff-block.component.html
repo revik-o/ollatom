@@ -1,0 +1,9 @@
+<app-output-block [label]="fileName()" [icon]="fileDiff">
+  <span metadata class="added">+{{ changes().added }}</span>
+  <span metadata class="removed">−{{ changes().removed }}</span>
+  <code>
+    @for (line of changes().lines; track $index) {
+      <span [class]="line.kind">{{ line.text }}</span>
+    }
+  </code>
+</app-output-block>

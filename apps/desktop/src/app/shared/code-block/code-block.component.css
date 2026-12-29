@@ -1,0 +1,10 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+code {
+  display: block;
+  padding-inline: 14px;
+  font: inherit;
+}

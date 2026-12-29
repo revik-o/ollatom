@@ -1,0 +1,11 @@
+<details open>
+  <summary>
+    <svg lucideChevronRight size="15" aria-hidden="true" />
+    <svg [lucideIcon]="icon()" size="16" aria-hidden="true" />
+    <span class="label" [title]="label()">{{ label() }}</span>
+    <ng-content select="[metadata]" />
+  </summary>
+  <div class="content" tabindex="0" role="region" [attr.aria-label]="label()">
+    <ng-content />
+  </div>
+</details>

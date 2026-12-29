@@ -15,9 +15,18 @@ export const en = {
     deleteChildren: 'This also deletes all nested chats.',
     empty: 'No projects',
   },
+  cmdBlock: {
+    running: 'Running',
+    exitCode: 'Exit code',
+  },
   designSystem: {
     title: 'Design system',
     button: 'Button',
+    iconButton: 'Icon button',
+    newChat: 'New chat',
+    codeBlocks: 'Code blocks',
+    diffBlock: 'Diff block',
+    cmdBlock: 'Command block',
     checkbox: 'Checkbox',
     radioButton: 'Radio button',
     optionOne: 'Option 1',

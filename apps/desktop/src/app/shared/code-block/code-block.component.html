@@ -1,0 +1,10 @@
+<app-output-block [label]="fileName() || format()" [icon]="fileIcon()">
+  @if (fileName()) {
+    <span metadata>{{ format() }}</span>
+  }
+  @if (highlighted() !== null) {
+    <code [innerHTML]="highlighted()"></code>
+  } @else {
+    <code>{{ code() }}</code>
+  }
+</app-output-block>
