@@ -21,14 +21,69 @@
   background: var(--color-surface-raised);
 }
 
-header {
+.reactions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 8px;
+  min-height: 28px;
+  font:
+    16px/1.4 system-ui,
+    sans-serif;
+  background: transparent;
   color: var(--color-text-muted);
-  font-size: 13px;
+  cursor: pointer;
+}
+
+.reaction {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.reaction[aria-pressed='true'] {
+  border-color: var(--color-text);
+  color: var(--color-text);
+}
+
+.reaction span {
+  font-size: 12px;
   font-weight: 600;
+}
+
+.add {
+  padding: 0;
+  width: 28px;
+}
+
+button:hover,
+.reactions:has(+ :popover-open) .add {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(312px, 100vw - 12px);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }
 
 .chat-message__content {

@@ -53,12 +53,17 @@ export const ru = {
       checkLinks: 'Проверить ссылки',
     },
     chatMessageContainer: 'Контейнер сообщения в чате',
+    reactAs: 'Реагировать как',
     userMessage: 'Можешь проверить изменения в этой рабочей области?',
     assistantMessage: 'Проверю, нет ли регрессий и для каких изменений не хватает тестов.',
   },
   chatMessage: {
     user: 'Вы',
     assistant: 'Ассистент',
+    addReaction: 'Добавить реакцию',
+    searchEmoji: 'Найдите или вставьте эмодзи',
+    moreEmoji: 'Больше эмодзи',
+    noEmoji: 'Эмодзи не найдены',
   },
   chatComposer: {
     label: 'Сообщение чата',

@@ -263,6 +263,44 @@ for (const isDebugBuild of [true, false]) {
     await expect(userMessage).toHaveCSS('background-color', 'rgb(24, 24, 24)');
     await expect(assistantMessage).toHaveCSS('background-color', 'rgb(0, 0, 0)');
 
+    const thumbs = userMessage.getByRole('button', { name: /👍/ });
+    await expect(thumbs).toHaveAccessibleName('👍 · Assistant');
+    await thumbs.click();
+    await expect(thumbs).toHaveAttribute('aria-pressed', 'true');
+    await expect(thumbs).toContainText('2');
+    await thumbs.click();
+    await expect(thumbs).toHaveAccessibleName('👍 · Assistant');
+
+    const addReaction = assistantMessage.getByRole('button', { name: 'Add reaction' });
+    const picker = assistantMessage.getByRole('dialog', { name: 'Add reaction' });
+    const search = picker.getByRole('searchbox');
+    await addReaction.click();
+    await expect(search).toBeFocused();
+    await search.fill('otter');
+    await picker.getByRole('button', { name: 'otter', exact: true }).click();
+    await expect(picker).toBeHidden();
+    await expect(assistantMessage.getByRole('button', { name: '🦦 · You' })).toBeVisible();
+    await conversation.getByRole('radio', { name: 'Assistant' }).check();
+    await addReaction.click();
+    await search.fill('🦦');
+    await search.press('Enter');
+    await expect(assistantMessage.getByRole('button', { name: /🦦/ })).toContainText('2');
+    await conversation.getByRole('radio', { name: 'You' }).check();
+    await assistantMessage.getByRole('button', { name: /🦦/ }).click();
+    await expect(assistantMessage.getByRole('button', { name: '🦦 · Assistant' })).toBeVisible();
+    for (const emoji of ['👩🏿‍🚀', '🇺🇦', '1️⃣', '👨‍👨‍👧‍👦']) {
+      await addReaction.click();
+      await search.fill(emoji);
+      await search.press('Enter');
+      const reaction = assistantMessage.getByRole('button', { name: emoji + ' · You' });
+      await expect(reaction).toHaveAttribute('aria-pressed', 'true');
+      await reaction.click();
+      await expect(reaction).toHaveCount(0);
+    }
+    await addReaction.click();
+    await search.press('Escape');
+    await expect(picker).toBeHidden();
+
     const chatComposer = gallery.getByRole('textbox', { name: 'Chat message' });
     await expect(chatComposer).toBeVisible();
     await gallery.getByLabel(/Workspace folder/).fill('/workspace');

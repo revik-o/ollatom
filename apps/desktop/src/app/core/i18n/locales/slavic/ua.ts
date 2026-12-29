@@ -53,12 +53,17 @@ export const ua = {
       checkLinks: 'Перевірити посилання',
     },
     chatMessageContainer: 'Контейнер повідомлення в чаті',
+    reactAs: 'Реагувати як',
     userMessage: 'Можеш перевірити зміни в цьому робочому просторі?',
     assistantMessage: 'Перевірю, чи є регресії та для яких змін бракує тестів.',
   },
   chatMessage: {
     user: 'Ви',
     assistant: 'Асистент',
+    addReaction: 'Додати реакцію',
+    searchEmoji: 'Знайдіть або вставте емодзі',
+    moreEmoji: 'Більше емодзі',
+    noEmoji: 'Емодзі не знайдено',
   },
   chatComposer: {
     label: 'Повідомлення чату',

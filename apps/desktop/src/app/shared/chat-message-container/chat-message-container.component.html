@@ -1,0 +1,44 @@
+<div class="chat-message__content"><ng-content /></div>
+<div class="reactions">
+  @for (group of groups(); track group.emoji) {
+    <button
+      type="button"
+      class="reaction"
+      [attr.aria-pressed]="group.selected"
+      [attr.aria-label]="group.emoji + ' · ' + group.label"
+      [title]="group.label"
+      (click)="toggleReaction(group.emoji)"
+    >
+      {{ group.emoji }}
+      @if (group.count > 1) {
+        <span>{{ group.count }}</span>
+      } @else if (group.user) {
+        <svg lucideUser size="12" aria-hidden="true" />
+      } @else {
+        <svg lucideBot size="13" aria-hidden="true" />
+      }
+    </button>
+  }
+  <button
+    #trigger
+    type="button"
+    class="add"
+    [popoverTargetElement]="panel"
+    [attr.aria-label]="language.text.chatMessage.addReaction"
+    [title]="language.text.chatMessage.addReaction"
+  >
+    <svg lucideSmilePlus size="16" aria-hidden="true" />
+  </button>
+</div>
+<div
+  #panel
+  popover="auto"
+  class="picker"
+  role="dialog"
+  [attr.aria-label]="language.text.chatMessage.addReaction"
+  (beforetoggle)="$event.newState === 'open' ? positionPicker(trigger, panel) : open.set(false)"
+>
+  @if (open()) {
+    <app-emoji-picker (selected)="toggleReaction($event); panel.hidePopover(); trigger.focus()" />
+  }
+</div>

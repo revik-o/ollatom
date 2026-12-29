@@ -71,10 +71,33 @@
     <i18n-txt message="designSystem.chatMessageContainer" />
   </h2>
   <div class="design-system__messages">
-    <app-chat-message-container sender="user">
+    <div
+      class="design-system__examples"
+      role="radiogroup"
+      [attr.aria-label]="languageService.text.designSystem.reactAs"
+    >
+      <span><i18n-txt message="designSystem.reactAs" /></span>
+      @for (role of reactionRoles; track role) {
+        <label>
+          <input
+            type="radio"
+            appRadioButton
+            name="react-as"
+            [checked]="reactAs() === role"
+            (change)="reactAs.set(role)"
+          />
+          {{ languageService.text.chatMessage[role] }}
+        </label>
+      }
+    </div>
+    <app-chat-message-container
+      sender="user"
+      [reactAs]="reactAs()"
+      [reactions]="[{ sender: 'assistant', emoji: '👍' }]"
+    >
       <i18n-txt message="designSystem.userMessage" />
     </app-chat-message-container>
-    <app-chat-message-container sender="assistant">
+    <app-chat-message-container sender="assistant" [reactAs]="reactAs()">
       <i18n-txt message="designSystem.assistantMessage" />
     </app-chat-message-container>
   </div>

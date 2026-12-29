@@ -14,7 +14,10 @@ import { IpcService } from '../../core/ipc/ipc.service';
 import { ButtonComponent } from '../button/button.component';
 import { ChatComposerComponent } from '../chat-composer/chat-composer.component';
 import { ChatSuggestion } from '../chat-composer/chat-composer-document';
-import { ChatMessageContainerComponent } from '../chat-message-container/chat-message-container.component';
+import {
+  ChatMessageContainerComponent,
+  type ChatRole,
+} from '../chat-message-container/chat-message-container.component';
 import { CmdBlockComponent, type CommandLog } from '../cmd-block/cmd-block.component';
 import { CodeBlockComponent } from '../code-block/code-block.component';
 import { DiffBlockComponent } from '../diff-block/diff-block.component';
@@ -47,6 +50,8 @@ export class DesignSystemComponent {
   public readonly close = output<void>();
 
   protected readonly languageService = inject(LanguageService);
+  protected readonly reactAs = signal<ChatRole>('user');
+  protected readonly reactionRoles: readonly ChatRole[] = ['user', 'assistant'];
   protected readonly plusIcon = LucidePlus;
   protected readonly files = [
     {

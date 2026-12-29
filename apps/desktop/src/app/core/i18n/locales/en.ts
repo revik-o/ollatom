@@ -54,12 +54,17 @@ export const en = {
       checkLinks: 'Check links',
     },
     chatMessageContainer: 'Chat message container',
+    reactAs: 'React as',
     userMessage: 'Can you review the changes in this workspace?',
     assistantMessage: 'I’ll check the diff for regressions and look for missing tests.',
   },
   chatMessage: {
     user: 'You',
     assistant: 'Assistant',
+    addReaction: 'Add reaction',
+    searchEmoji: 'Search or paste an emoji',
+    moreEmoji: 'More emoji',
+    noEmoji: 'No matching emoji',
   },
   chatComposer: {
     label: 'Chat message',

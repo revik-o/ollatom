@@ -1,0 +1,34 @@
+<input
+  #searchBox
+  type="search"
+  [attr.aria-label]="language.text.chatMessage.searchEmoji"
+  [placeholder]="language.text.chatMessage.searchEmoji"
+  (input)="search(searchBox.value, grid)"
+  (keydown)="submit($event)"
+/>
+<div class="quick">
+  @for (emoji of quick; track emoji) {
+    <button type="button" (click)="selected.emit(emoji)">{{ emoji }}</button>
+  }
+</div>
+<div #grid class="grid" (scroll)="onScroll(grid)">
+  @for (item of matches().slice(0, limit()); track item.unicode) {
+    <button
+      type="button"
+      [title]="item.label"
+      [attr.aria-label]="item.label"
+      (click)="selected.emit(item.unicode)"
+    >
+      {{ item.unicode }}
+    </button>
+  } @empty {
+    @if (query()) {
+      <span>{{ language.text.chatMessage.noEmoji }}</span>
+    }
+  }
+  @if (matches().length > limit()) {
+    <button class="more" type="button" (click)="showMore()">
+      {{ language.text.chatMessage.moreEmoji }}
+    </button>
+  }
+</div>

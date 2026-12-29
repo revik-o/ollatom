@@ -30,6 +30,10 @@ export class LanguageService {
     return CATALOGS[this.locale()];
   }
 
+  public get currentLocale(): Locale {
+    return this.locale();
+  }
+
   public constructor() {
     this.applyLocale(this.locale());
     this.initialized = this.initializeLocale();
