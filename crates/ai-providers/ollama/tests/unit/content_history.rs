@@ -169,3 +169,25 @@ async fn tool_images_are_sent_only_for_latest_result_and_vision_models() {
         .unwrap();
     assert!(text_messages.iter().all(|message| message.media.is_empty()));
 }
+
+#[tokio::test]
+async fn thinking_history_policy_preserves_assistant_text_and_tool_exchange() {
+    let mut assistant = assistant_tool_call("call-1");
+    assistant
+        .content
+        .push(ContentBlock::ReasoningSummary { text: "plan".into() });
+    assistant.content.push(ContentBlock::Text { text: "answer".into() });
+    let history = [assistant, tool_result("call-1")];
+
+    for omit in [false, true] {
+        let messages = native_messages_from_history(None, &history, omit, false).await.unwrap();
+        let serialized = serde_json::to_value(&messages).unwrap();
+        assert_eq!(
+            serialized[0].get("thinking").and_then(|value| value.as_str()),
+            (!omit).then_some("plan")
+        );
+        assert_eq!(serialized[0]["content"], "answer");
+        assert_eq!(serialized[0]["tool_calls"][0]["function"]["name"], "echo");
+        assert_eq!(serialized[1]["tool_name"], "echo");
+    }
+}

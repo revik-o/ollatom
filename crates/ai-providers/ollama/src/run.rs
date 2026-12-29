@@ -164,7 +164,7 @@ async fn execute_model_run(
                     model_run_state.native_messages = super::content_history::native_messages_from_history(
                         request.system_prompt.as_deref(),
                         &model_run_state.conversation_history.model_visible,
-                        model_run_state.model_is_gemma_four,
+                        model_run_state.omit_thinking_history,
                         model_run_state.model_supports_images,
                     )
                     .await?;

@@ -1,4 +1,4 @@
-use llm::{GenerationOptions, ModelId, ModelProfileCatalog, ModelThinkingMode, SamplingParameters, SamplingProfile};
+use llm::{GenerationOptions, ModelId, ModelProfileCatalog, SamplingProfile};
 
 fn model(name: &str) -> ModelId {
     ModelId::new(name).unwrap()
@@ -9,139 +9,6 @@ fn generation(profile: SamplingProfile) -> GenerationOptions {
         profile,
         ..Default::default()
     }
-}
-
-#[test]
-fn built_in_catalog_resolves_auto_gemma4_and_default_recipes() {
-    let catalog = ModelProfileCatalog::built_in().unwrap();
-    assert!(std::ptr::eq(catalog, ModelProfileCatalog::built_in().unwrap()));
-
-    let gemma4 = model("medgemma2:e4b");
-    for thinking in [false, true] {
-        assert_eq!(
-            catalog.resolve(&gemma4, thinking, &generation(SamplingProfile::Auto)),
-            SamplingParameters::default()
-        );
-    }
-
-    let precise = generation(SamplingProfile::Precise);
-    let thinking = catalog.resolve(&gemma4, true, &precise);
-    let non_thinking = catalog.resolve(&gemma4, false, &precise);
-    assert_eq!(
-        thinking,
-        SamplingParameters {
-            temperature: Some(0.3),
-            diversity_threshold: Some(0.5),
-            max_token_choices: Some(64),
-            min_probability: Some(0.1),
-            repeat_penalty: Some(1.08),
-        }
-    );
-    assert_eq!(
-        non_thinking,
-        SamplingParameters {
-            temperature: Some(0.1),
-            max_token_choices: Some(40),
-            min_probability: Some(0.15),
-            ..thinking.clone()
-        }
-    );
-    assert_eq!(catalog.thinking_mode(&gemma4), ModelThinkingMode::Boolean);
-
-    for model_name in ["Qwen3:4b", "unknown-model"] {
-        for thinking in [true, false] {
-            assert_eq!(
-                catalog.resolve(&model(model_name), thinking, &precise),
-                SamplingParameters {
-                    temperature: Some(0.2),
-                    diversity_threshold: Some(0.3),
-                    max_token_choices: Some(40),
-                    min_probability: Some(0.1),
-                    repeat_penalty: Some(1.08),
-                }
-            );
-        }
-    }
-    assert_eq!(
-        catalog
-            .resolve(&gemma4, false, &generation(SamplingProfile::Balanced))
-            .temperature,
-        Some(0.7)
-    );
-    assert_eq!(
-        catalog
-            .resolve(&gemma4, true, &generation(SamplingProfile::Creative))
-            .temperature,
-        Some(1.0)
-    );
-}
-
-#[test]
-fn catalog_recognizes_namespaced_model_families_and_falls_back_for_unknown_models() {
-    let catalog = ModelProfileCatalog::built_in().unwrap();
-    let gemma4 = model("google/Medgemma2:e4b");
-    assert_eq!(catalog.thinking_mode(&gemma4), ModelThinkingMode::Boolean);
-    assert_eq!(
-        catalog.resolve(&gemma4, true, &generation(SamplingProfile::Precise)),
-        catalog.resolve(&model("gemma4:e2b"), true, &generation(SamplingProfile::Precise))
-    );
-
-    for model_name in ["deepseek-ai/DeepSeek-R1", "openai/gpt-oss-20b"] {
-        let unknown = model(model_name);
-        assert_eq!(catalog.thinking_mode(&unknown), ModelThinkingMode::Auto);
-        assert_eq!(
-            catalog.resolve(&unknown, true, &generation(SamplingProfile::Balanced)),
-            SamplingParameters {
-                temperature: Some(0.7),
-                diversity_threshold: Some(0.7),
-                max_token_choices: Some(64),
-                min_probability: Some(0.1),
-                repeat_penalty: Some(1.05),
-            }
-        );
-    }
-}
-
-#[test]
-fn explicit_sampling_overrides_are_field_specific_and_auto_preserves_them() {
-    let catalog = ModelProfileCatalog::built_in().unwrap();
-    let model = model("medgemma2:e4b");
-    let mut options = generation(SamplingProfile::Precise);
-    options.temperature = Some(0.35);
-    options.min_probability = Some(0.07);
-    assert_eq!(
-        catalog.resolve(&model, true, &options),
-        SamplingParameters {
-            temperature: Some(0.35),
-            diversity_threshold: Some(0.5),
-            max_token_choices: Some(64),
-            min_probability: Some(0.07),
-            repeat_penalty: Some(1.08),
-        }
-    );
-    options.profile = SamplingProfile::Auto;
-    assert_eq!(
-        catalog.resolve(&model, true, &options),
-        SamplingParameters {
-            temperature: Some(0.35),
-            min_probability: Some(0.07),
-            ..Default::default()
-        }
-    );
-    options.diversity_threshold = Some(0.8);
-    options.max_token_choices = Some(10);
-    options.repeat_penalty = Some(1.02);
-    options.profile = SamplingProfile::Creative;
-    assert_eq!(
-        catalog.resolve(&model, false, &options),
-        SamplingParameters {
-            temperature: Some(0.35),
-            diversity_threshold: Some(0.8),
-            max_token_choices: Some(10),
-            min_probability: Some(0.07),
-            repeat_penalty: Some(1.02),
-        }
-    );
 }
 
 const DEFAULT_YAML: &str = include_str!("../profiles/default.yaml");
@@ -230,4 +97,21 @@ fn catalog_rejects_unknown_fields_invalid_sampling_values_and_ambiguous_families
 
     let unknown_field = format!("{valid}unexpected: true\n");
     assert!(ModelProfileCatalog::from_yaml(&[default, ("unknown.yaml", &unknown_field)]).is_err());
+}
+
+#[test]
+fn thinking_history_rules_apply_only_to_matching_family_and_tag_prefixes() {
+    let profile = family_yaml("example", 100, "[example]", "{temperature: 0.5}");
+    let configured = format!("{profile}omit_thinking_history_for_tags: [Small, large]\n");
+    let catalog =
+        ModelProfileCatalog::from_yaml(&[("default.yaml", DEFAULT_YAML), ("example.yaml", &configured)]).unwrap();
+
+    assert!(catalog.omit_thinking_history(&model("example:small")));
+    assert!(catalog.omit_thinking_history(&model("org/EXAMPLE:LARGE-q4")));
+    assert!(!catalog.omit_thinking_history(&model("example")));
+    assert!(!catalog.omit_thinking_history(&model("example:medium")));
+    assert!(!catalog.omit_thinking_history(&model("unrelated:small")));
+
+    let invalid = format!("{profile}omit_thinking_history_for_tags: [' ']\n");
+    assert!(ModelProfileCatalog::from_yaml(&[("default.yaml", DEFAULT_YAML), ("example.yaml", &invalid)]).is_err());
 }

@@ -2,6 +2,7 @@ family: medgemma2
 priority: 100
 match_prefixes: ["medgemma2"]
 thinking: boolean
+omit_thinking_history_for_tags: ["e4b"]
 profiles:
   precise:
     thinking_on: { temperature: 0.3, top_p: 0.5, top_k: 64, min_p: 0.1, repeat_penalty: 1.08 }

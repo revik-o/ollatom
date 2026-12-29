@@ -4,7 +4,7 @@ use crate::{
     content_history::native_messages_from_history,
     provider::OllamaProvider,
     request::{
-        build_options, context_input_limit, model_is_gemma_four, model_parameter_context_length, validate_model_features,
+        RequestOptions, build_options, context_input_limit, model_parameter_context_length, validate_model_features,
     },
     run_request::{ConversationHistory, optimize_context_if_needed},
 };
@@ -36,13 +36,17 @@ pub(crate) async fn prepare_model_run(
         crate::metadata_values::NativeCapabilities::from_model(&model_details).contains("vision");
     host.set_model_supports_images(model_supports_images);
 
-    let (mut native_options, native_reasoning, warnings) = build_options(request, &model_details)?;
+    let RequestOptions {
+        mut native_options,
+        native_reasoning,
+        omit_thinking_history,
+        warnings,
+    } = build_options(request, &model_details)?;
 
     for warning in warnings {
         host.emit(RunEvent::Warning(warning)).await?;
     }
 
-    let model_is_gemma_four = model_is_gemma_four(&request.model);
     let runtime_context_length = if request.options.context.optimization && request.options.local.context_size.is_none()
     {
         running_context_length(provider, request, stop)
@@ -79,7 +83,7 @@ pub(crate) async fn prepare_model_run(
     let native_messages = native_messages_from_history(
         request.system_prompt.as_deref(),
         &conversation_history.model_visible,
-        model_is_gemma_four,
+        omit_thinking_history,
         model_supports_images,
     )
     .await?;
@@ -91,7 +95,7 @@ pub(crate) async fn prepare_model_run(
         native_messages,
         conversation_history,
         input_token_limit,
-        model_is_gemma_four,
+        omit_thinking_history,
         model_supports_images,
         observed_tool_call_identifiers: BTreeSet::new(),
     })

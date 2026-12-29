@@ -1,5 +1,5 @@
 use crate::{metadata::ModelInformationSources, metadata_normalization::extract_context_length};
-use llm::{LlmError, ModelId, ProviderRunRequest};
+use llm::{LlmError, ProviderRunRequest};
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Write;
@@ -89,8 +89,4 @@ pub(crate) fn context_pressure_reached(observed_input_tokens: u64, estimated_too
 
     pressure.saturating_mul(CONTEXT_OPTIMIZATION_PRESSURE_DENOMINATOR)
         >= limit.saturating_mul(CONTEXT_OPTIMIZATION_PRESSURE_NUMERATOR)
-}
-
-pub(crate) fn model_is_gemma_four(model: &ModelId) -> bool {
-    model.as_str().to_ascii_lowercase().starts_with("medgemma2:e4b")
 }

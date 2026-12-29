@@ -49,7 +49,7 @@ fn strict_summarization_is_supported_with_context_optimization() {
     let mut request = request();
     request.options.context.overflow_policy = Some(ContextOverflowPolicy::Summarize);
     request.options.context.optimization = true;
-    let (options, _, warnings) = build_options(&request, &json!({})).unwrap();
-    assert!(warnings.is_empty());
-    assert_eq!(options["truncate"], json!(false));
+    let options = build_options(&request, &json!({})).unwrap();
+    assert!(options.warnings.is_empty());
+    assert_eq!(options.native_options["truncate"], json!(false));
 }

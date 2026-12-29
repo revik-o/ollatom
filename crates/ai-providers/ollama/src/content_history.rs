@@ -2,20 +2,20 @@ use super::{
     content::{NativeMessage, message_from_content_async},
     content_media::AttachmentBudget,
 };
-use llm::{ContentBlock, ConversationMessage, ConversationRole, LlmError, ToolFailure, ToolOutput};
+use llm::{ContentBlock, ConversationMessage, LlmError, ToolFailure, ToolOutput};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) async fn native_messages_from_history(
     system_prompt: Option<&str>,
     history: &[ConversationMessage],
-    model_is_gemma_four: bool,
+    omit_thinking_history: bool,
     model_supports_images: bool,
 ) -> Result<Vec<NativeMessage>, LlmError> {
     native_messages_from_history_with_budget(
         system_prompt,
         history,
-        model_is_gemma_four,
+        omit_thinking_history,
         model_supports_images,
         &mut AttachmentBudget::default(),
     )
@@ -25,7 +25,7 @@ pub(super) async fn native_messages_from_history(
 pub(crate) async fn native_messages_from_history_with_budget(
     system_prompt: Option<&str>,
     history: &[ConversationMessage],
-    model_is_gemma_four: bool,
+    omit_thinking_history: bool,
     model_supports_images: bool,
     attachment_budget: &mut AttachmentBudget,
 ) -> Result<Vec<NativeMessage>, LlmError> {
@@ -55,7 +55,7 @@ pub(crate) async fn native_messages_from_history_with_budget(
         let mut message = message_from_content_async(
             conversation_message.role,
             &conversation_message.content,
-            model_is_gemma_four && conversation_message.role == ConversationRole::Assistant,
+            omit_thinking_history,
             attachment_budget,
             &mut historical_tool_names,
             &mut seen_tool_call_identifiers,

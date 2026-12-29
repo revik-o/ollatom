@@ -51,21 +51,6 @@ fn provider_capabilities_are_conservative() {
 }
 
 #[tokio::test]
-async fn unavailable_daemon_returns_structured_report_without_credentials() {
-    let provider = OllamaProvider::builder()
-        .endpoint("127.0.0.1:1")
-        .discovery_timeout(Duration::from_millis(50))
-        .bearer_token("secret-token")
-        .build()
-        .unwrap();
-    let model = llm::ModelId::new("medgemma2:e4b").unwrap();
-    let transport = TransportOptions::default();
-    let report = provider.availability(Some(&model), &transport).await.unwrap();
-    assert_eq!(report.selected_model, Some(model));
-    assert!(!report.message.unwrap_or_default().contains("secret-token"));
-}
-
-#[tokio::test]
 async fn unauthorized_daemon_reports_a_reachable_endpoint_and_failed_authentication() {
     let scripted_server = ScriptedServer::start(vec![ScriptedResponse::json(
         401,

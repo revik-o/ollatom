@@ -99,7 +99,9 @@ impl BackgroundProcessHandle {
         readiness_timeout: Duration,
         authorized_local_ports: &BTreeSet<u16>,
     ) -> Result<BackgroundProcessSnapshot, CommandError> {
-        let readiness_deadline = Instant::now() + readiness_timeout;
+        let readiness_deadline = Instant::now()
+            .checked_add(readiness_timeout)
+            .ok_or_else(|| CommandError::Output("readiness deadline overflowed".into()))?;
 
         loop {
             let process_snapshot = self.snapshot()?;
@@ -142,7 +144,12 @@ impl BackgroundProcessHandle {
                     }
                 }
             }
-            tokio::time::sleep_until((Instant::now() + READINESS_POLL_INTERVAL).min(readiness_deadline)).await;
+
+            let next_poll = Instant::now()
+                .checked_add(READINESS_POLL_INTERVAL)
+                .unwrap_or(readiness_deadline);
+            
+            tokio::time::sleep_until(next_poll.min(readiness_deadline)).await;
         }
     }
 
@@ -184,7 +191,9 @@ fn detected_urls(terminal_logs: &TerminalLogs) -> Vec<String> {
                 continue;
             }
 
-            if matches!(parsed_url.host_str(), Some("0.0.0.0" | "[::]")) && parsed_url.set_host(Some("127.0.0.1")).is_err() {
+            if matches!(parsed_url.host_str(), Some("0.0.0.0" | "[::]"))
+                && parsed_url.set_host(Some("127.0.0.1")).is_err()
+            {
                 continue;
             }
 
@@ -199,7 +208,7 @@ fn detected_urls(terminal_logs: &TerminalLogs) -> Vec<String> {
 fn strip_ansi_escape_sequences(output: &str) -> String {
     let mut plain_output = String::with_capacity(output.len());
     let mut characters = output.chars();
-    
+
     while let Some(character) = characters.next() {
         if character != '\u{1b}' {
             plain_output.push(character);

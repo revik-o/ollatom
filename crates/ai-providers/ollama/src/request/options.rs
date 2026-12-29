@@ -4,15 +4,19 @@ use llm::{
 };
 use serde_json::{Map, Value, json};
 
-pub(crate) fn build_options(
-    request: &ProviderRunRequest,
-    model_details: &Value,
-) -> Result<(Map<String, Value>, Option<Value>, Vec<String>), LlmError> {
+pub(crate) struct RequestOptions {
+    pub(crate) native_options: Map<String, Value>,
+    pub(crate) native_reasoning: Option<Value>,
+    pub(crate) omit_thinking_history: bool,
+    pub(crate) warnings: Vec<String>,
+}
+
+pub(crate) fn build_options(request: &ProviderRunRequest, model_details: &Value) -> Result<RequestOptions, LlmError> {
+    let catalog = ModelProfileCatalog::built_in()?;
     let options = &request.options;
     let mut warnings = Vec::new();
-    let catalog = ModelProfileCatalog::built_in()?;
     let (native_reasoning, thinking_enabled) =
-        resolve_native_think_parameter(request, model_details, &catalog, &mut warnings)?;
+        resolve_native_think_parameter(request, model_details, catalog, &mut warnings)?;
 
     let sampling = catalog.resolve(&request.model, thinking_enabled, &options.generation);
 
@@ -99,7 +103,12 @@ pub(crate) fn build_options(
 
     configure_native_context_overflow(request, &mut native_options);
 
-    Ok((native_options, native_reasoning, warnings))
+    Ok(RequestOptions {
+        native_options,
+        native_reasoning,
+        omit_thinking_history: catalog.omit_thinking_history(&request.model),
+        warnings,
+    })
 }
 
 fn configure_native_context_overflow(request: &ProviderRunRequest, native_options: &mut Map<String, Value>) {
@@ -144,13 +153,13 @@ fn resolve_native_think_parameter(
             };
 
             let warning_message = format!("model {} reasoning mode {reasoning_mode:?}: {reason}", request.model);
-            
+
             if request.options.handling == OptionHandlingMode::Strict {
                 return Err(LlmError::UnsupportedReasoning(warning_message));
             }
 
             warnings.push(format!("{warning_message}, omitted"));
-            
+
             &ReasoningMode::Auto
         };
 

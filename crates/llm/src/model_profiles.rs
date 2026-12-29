@@ -118,6 +118,8 @@ struct FamilyProfile {
     priority: i32,
     match_prefixes: Vec<String>,
     thinking: ModelThinkingMode,
+    #[serde(default)]
+    omit_thinking_history_for_tags: Vec<String>,
     profiles: SamplingRecipes,
 }
 
@@ -157,6 +159,16 @@ impl ModelProfileCatalog {
                 .profiles
                 .validate()
                 .map_err(|error| LlmError::InvalidRequest(format!("invalid sampling values in {name}: {error}")))?;
+
+            for tag in &mut profile.omit_thinking_history_for_tags {
+                *tag = tag.trim().to_ascii_lowercase();
+
+                if tag.is_empty() {
+                    return Err(LlmError::InvalidRequest(format!(
+                        "empty thinking history tag in {name}"
+                    )));
+                }
+            }
 
             if profile.family == "default" {
                 if !profile.match_prefixes.is_empty() {
@@ -221,6 +233,21 @@ impl ModelProfileCatalog {
 
     pub fn thinking_mode(&self, model_id: &ModelId) -> ModelThinkingMode {
         self.family_for(model_id).thinking
+    }
+
+    pub fn omit_thinking_history(&self, model_id: &ModelId) -> bool {
+        let name = model_id.as_str().rsplit(['/', '\\']).next().unwrap_or_default();
+        
+        let Some((_, tag)) = name.split_once(':') else {
+            return false;
+        };
+
+        let tag = tag.to_ascii_lowercase();
+        
+        self.family_for(model_id)
+            .omit_thinking_history_for_tags
+            .iter()
+            .any(|prefix| tag.starts_with(prefix.as_str()))
     }
 
     fn family_for(&self, model_id: &ModelId) -> &FamilyProfile {

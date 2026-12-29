@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const DEFAULT_MODEL_IDENTIFIER: &str = "medgemma2:e4b";
+pub const DEFAULT_MODEL_IDENTIFIER: &str = "bonsai-2:4b";
 pub type BenchmarkResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 const COMMAND_TIMEOUT: Duration = Duration::from_mins(15);
 const MAXIMUM_INPUT_BYTES: u64 = 4 * 1024 * 1024;
