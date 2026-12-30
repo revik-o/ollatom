@@ -1,4 +1,8 @@
 use super::*;
+use filesystem::{open_directory_nofollow, open_file_nofollow_read};
+use std::fs::{self, File};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn validate_authorization_identity(
     authorization: &SandboxedCommandAuthorization,
@@ -23,9 +27,7 @@ pub(super) fn validate_authorization_identity(
     Ok(())
 }
 
-pub(super) fn open_authorized_executable(
-    authorization: &SandboxedCommandAuthorization,
-) -> Result<std::fs::File, CommandError> {
+pub(super) fn open_authorized_executable(authorization: &SandboxedCommandAuthorization) -> Result<File, CommandError> {
     let pinned_executable = open_executable_without_replacement(&authorization.executable_path)?;
 
     validate_pinned_executable_path(authorization, &pinned_executable)?;
@@ -33,9 +35,7 @@ pub(super) fn open_authorized_executable(
     Ok(pinned_executable)
 }
 
-pub(super) fn open_authorized_workspace(
-    authorization: &SandboxedCommandAuthorization,
-) -> Result<std::fs::File, CommandError> {
+pub(super) fn open_authorized_workspace(authorization: &SandboxedCommandAuthorization) -> Result<File, CommandError> {
     let pinned_workspace = open_directory_without_replacement(&authorization.filesystem_policy.workspace_directory)?;
 
     validate_pinned_workspace_path(authorization, &pinned_workspace)?;
@@ -45,13 +45,13 @@ pub(super) fn open_authorized_workspace(
 
 pub(super) fn validate_pinned_executable_path(
     authorization: &SandboxedCommandAuthorization,
-    pinned_executable: &std::fs::File,
+    pinned_executable: &File,
 ) -> Result<(), CommandError> {
     let pinned_metadata = pinned_executable
         .metadata()
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
-    let executable_path_metadata = std::fs::symlink_metadata(&authorization.executable_path)
+    let executable_path_metadata = fs::symlink_metadata(&authorization.executable_path)
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
     if executable_path_metadata.file_type().is_symlink()
@@ -73,13 +73,13 @@ pub(super) fn validate_pinned_executable_path(
 
 pub(super) fn validate_pinned_workspace_path(
     authorization: &SandboxedCommandAuthorization,
-    pinned_workspace: &std::fs::File,
+    pinned_workspace: &File,
 ) -> Result<(), CommandError> {
     let pinned_metadata = pinned_workspace
         .metadata()
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
-    let workspace_path_metadata = std::fs::symlink_metadata(&authorization.filesystem_policy.workspace_directory)
+    let workspace_path_metadata = fs::symlink_metadata(&authorization.filesystem_policy.workspace_directory)
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
     if workspace_path_metadata.file_type().is_symlink()
@@ -100,12 +100,12 @@ pub(super) fn validate_pinned_workspace_path(
     Ok(())
 }
 
-pub(super) fn open_executable_without_replacement(path: &Path) -> Result<std::fs::File, CommandError> {
-    filesystem::open_file_nofollow_read(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
+pub(super) fn open_executable_without_replacement(path: &Path) -> Result<File, CommandError> {
+    open_file_nofollow_read(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
 }
 
-pub(super) fn open_directory_without_replacement(path: &Path) -> Result<std::fs::File, CommandError> {
-    filesystem::open_directory_nofollow(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
+pub(super) fn open_directory_without_replacement(path: &Path) -> Result<File, CommandError> {
+    open_directory_nofollow(path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))
 }
 
 pub(super) fn resolve_trusted_executable(
@@ -116,7 +116,7 @@ pub(super) fn resolve_trusted_executable(
     let executable_path = Path::new(executable);
     let canonical_search_directories: Vec<_> = trusted_search_directories
         .iter()
-        .filter_map(|directory| std::fs::canonicalize(directory).ok())
+        .filter_map(|directory| fs::canonicalize(directory).ok())
         .collect();
 
     let is_trusted_path = |path: &Path| {
@@ -124,11 +124,7 @@ pub(super) fn resolve_trusted_executable(
             .iter()
             .any(|directory| path.starts_with(directory))
     };
-    let resolve_candidate = |candidate: &Path| {
-        std::fs::canonicalize(candidate)
-            .ok()
-            .filter(|path| is_executable_file(path))
-    };
+    let resolve_candidate = |candidate: &Path| fs::canonicalize(candidate).ok().filter(|path| is_executable_file(path));
 
     if executable_path.components().count() > 1 || executable_path.is_absolute() {
         let candidate = workspace_directory.join(executable_path);
@@ -161,7 +157,7 @@ pub(super) fn resolve_trusted_executable(
 }
 
 fn is_executable_file(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
+    let Ok(metadata) = fs::metadata(path) else {
         return false;
     };
 
@@ -171,7 +167,6 @@ fn is_executable_file(path: &Path) -> bool {
 
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         metadata.permissions().mode() & 0o111 != 0
     }
 

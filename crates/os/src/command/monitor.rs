@@ -1,4 +1,14 @@
+use super::output::snapshot_logs;
+#[cfg(unix)]
+use super::process::signal_process_group;
 use super::*;
+#[cfg(unix)]
+use nix::sys::signal::Signal;
+#[cfg(unix)]
+use std::time::Duration;
+#[cfg(unix)]
+use tokio::time::timeout;
+use tokio::{pin, select, time::sleep};
 
 pub(super) trait PlatformProcess {
     async fn wait(&mut self) -> Result<Option<i32>, CommandError>;
@@ -16,7 +26,7 @@ pub(super) async fn monitor_command(
     let concurrency_permit = if background_process {
         None
     } else {
-        Some(tokio::select! {
+        Some(select! {
             biased;
             termination_change = termination_receiver.changed() => {
                 let _ = termination_change;
@@ -32,7 +42,7 @@ pub(super) async fn monitor_command(
             }
         })
     };
-    
+
     if *termination_receiver.borrow() {
         return Ok(CommandOutcome {
             command: command_text,
@@ -80,11 +90,8 @@ impl PlatformProcess for UnixProcess {
     async fn terminate(&mut self) -> Result<(), CommandError> {
         #[cfg(unix)]
         if self.background_process {
-            super::process::signal_process_group(self.identifier, nix::sys::signal::Signal::SIGTERM)?;
-            if tokio::time::timeout(std::time::Duration::from_secs(3), self.child.wait())
-                .await
-                .is_ok()
-            {
+            signal_process_group(self.identifier, Signal::SIGTERM)?;
+            if timeout(Duration::from_secs(3), self.child.wait()).await.is_ok() {
                 return self.terminate_descendants();
             }
         }
@@ -210,11 +217,11 @@ pub(super) async fn monitor_process(
     let mut terminated = false;
     let mut output_failure = None;
 
-    let output_drain_timeout = tokio::time::sleep(OUTPUT_DRAIN_TIMEOUT);
-    tokio::pin!(output_drain_timeout);
+    let output_drain_timeout = sleep(OUTPUT_DRAIN_TIMEOUT);
+    pin!(output_drain_timeout);
 
     while process_status.is_none() || closed_stream_count < 2 {
-        tokio::select! {
+        select! {
             biased;
             termination_change = termination_receiver.changed(), if process_status.is_none() && !terminated => {
                 if termination_change.is_err() || *termination_receiver.borrow() {
@@ -290,6 +297,6 @@ pub(super) async fn monitor_process(
         command: command_text,
         exit_code,
         status: CommandStatus::from_exit(terminated, exit_code == Some(0)),
-        terminal_logs: super::output::snapshot_logs(&terminal_logs),
+        terminal_logs: snapshot_logs(&terminal_logs),
     })
 }

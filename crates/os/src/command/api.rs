@@ -1,8 +1,10 @@
 use super::*;
+use shlex::split;
+use std::{collections::BTreeSet, fs};
 
 pub fn parse_posix_command(command: impl AsRef<str>) -> Result<CommandInvocation, CommandError> {
     let normalized_command = command.as_ref().trim();
-    let command_parts = shlex::split(normalized_command).ok_or(CommandError::InvalidCommand)?;
+    let command_parts = split(normalized_command).ok_or(CommandError::InvalidCommand)?;
     let Some((executable, arguments)) = command_parts.split_first() else {
         return Err(CommandError::EmptyCommand);
     };
@@ -102,11 +104,11 @@ pub fn prepare_sandboxed_command_with_options(
 
     ensure_sandbox_backend_available()?;
 
-    let workspace_directory = std::fs::canonicalize(working_directory)
-        .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+    let workspace_directory =
+        fs::canonicalize(working_directory).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
-    let workspace_metadata = std::fs::metadata(&workspace_directory)
-        .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+    let workspace_metadata =
+        fs::metadata(&workspace_directory).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
     if workspace_directory.parent().is_none() {
         return Err(CommandError::InvalidAuthorization(
@@ -155,7 +157,7 @@ pub fn prepare_sandboxed_command_with_options(
     )?;
 
     let executable_metadata =
-        std::fs::metadata(&executable_path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+        fs::metadata(&executable_path).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
     if !executable_metadata.is_file() {
         return Err(CommandError::InvalidAuthorization(
@@ -198,10 +200,10 @@ fn configured_directories(directories: &[PathBuf], description: &str) -> Result<
         }
 
         let canonical_directory =
-            std::fs::canonicalize(directory).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+            fs::canonicalize(directory).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
-        let metadata = std::fs::metadata(&canonical_directory)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+        let metadata =
+            fs::metadata(&canonical_directory).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
         if canonical_directory.parent().is_none() {
             return Err(CommandError::InvalidAuthorization(format!(
@@ -224,6 +226,6 @@ fn configured_directories(directories: &[PathBuf], description: &str) -> Result<
 }
 
 fn deduplicate_paths(paths: &mut Vec<PathBuf>) {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     paths.retain(|path| seen.insert(path.clone()));
 }

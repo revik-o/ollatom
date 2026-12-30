@@ -1,20 +1,20 @@
 use super::execution_lifecycle::{ActiveRunGuard, terminal_event_for};
-use crate::{LlmError, LlmRun, LlmRunOutcome, cancellation::stop_pair, events::EventDispatcher};
+use crate::{
+    FailedRun, LlmError, LlmRun, LlmRunOutcome, RunId, cancellation::stop_pair, events::EventDispatcher,
+    request::RequestData,
+};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::Instant;
+use tokio::{runtime::Handle, sync::oneshot, time::Instant};
 
 mod request;
 
-pub(crate) fn start_run(
-    runtime_handle: tokio::runtime::Handle,
-    mut request_data: crate::request::RequestData,
-) -> Result<LlmRun, LlmError> {
+pub(crate) fn start_run(runtime_handle: Handle, mut request_data: RequestData) -> Result<LlmRun, LlmError> {
     let (stop_token, stop_handle) = stop_pair();
 
     let run_id = match request_data.runtime.as_ref() {
         Some(runtime) => runtime.next_run_identifier()?,
-        None => crate::RunId(0),
+        None => RunId(0),
     };
 
     let event_sink = request_data
@@ -59,7 +59,7 @@ pub(crate) fn start_run(
 
     let registration_guard = ActiveRunGuard::new(request_data.runtime.clone(), run_id);
     let execution_stop_handle = stop_handle.clone();
-    let (outcome_sender, outcome_receiver) = tokio::sync::oneshot::channel();
+    let (outcome_sender, outcome_receiver) = oneshot::channel();
 
     let execution_task = runtime_handle.spawn(async move {
         let _registration_guard = registration_guard;
@@ -87,7 +87,7 @@ pub(crate) fn start_run(
                 Ok(LlmRunOutcome::Completed(response)) if terminal_event_delivered => {
                     Ok(LlmRunOutcome::Completed(response))
                 }
-                Ok(LlmRunOutcome::Completed(response)) => Ok(LlmRunOutcome::Failed(crate::FailedRun {
+                Ok(LlmRunOutcome::Completed(response)) => Ok(LlmRunOutcome::Failed(FailedRun {
                     error: terminal_event_result
                         .err()
                         .unwrap_or_else(|| LlmError::EventSink("terminal event was not acknowledged".into())),
@@ -97,7 +97,7 @@ pub(crate) fn start_run(
                 Ok(LlmRunOutcome::Cancelled(partial_response)) if terminal_event_delivered => {
                     Ok(LlmRunOutcome::Cancelled(partial_response))
                 }
-                Ok(LlmRunOutcome::Cancelled(partial_response)) => Ok(LlmRunOutcome::Failed(crate::FailedRun {
+                Ok(LlmRunOutcome::Cancelled(partial_response)) => Ok(LlmRunOutcome::Failed(FailedRun {
                     error: terminal_event_result
                         .err()
                         .unwrap_or_else(|| LlmError::EventSink("terminal event was not acknowledged".into())),

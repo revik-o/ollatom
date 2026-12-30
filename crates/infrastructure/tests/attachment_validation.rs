@@ -3,6 +3,7 @@ mod support;
 use infrastructure::{AttachmentInput, InfrastructureErrorKind};
 use serde_json::json;
 use support::{create_initialized_test_infrastructure, create_project_with_chat};
+use tokio::test as async_test;
 
 fn attachment_input(media_type: Option<String>, content_sha256: Option<String>) -> AttachmentInput {
     AttachmentInput {
@@ -15,7 +16,7 @@ fn attachment_input(media_type: Option<String>, content_sha256: Option<String>) 
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn validates_optional_attachment_media_and_sha256_metadata() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;

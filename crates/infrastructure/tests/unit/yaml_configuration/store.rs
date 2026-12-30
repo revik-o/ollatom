@@ -1,6 +1,6 @@
 use crate::yaml_configuration::YamlConfigurationError;
 use crate::yaml_configuration::store::commit::MAX_UNACKNOWLEDGED_CONFIGURATION_COMMITS;
-use crate::yaml_configuration::store::*;
+use crate::yaml_configuration::store::{ConfigurationCommitRegistry, ConfigurationCommitStatus};
 use std::path::Path;
 
 #[test]

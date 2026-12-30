@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(not(windows))]
+use std::env;
 
 #[cfg(not(windows))]
 pub(super) fn build_sanitized_environment(
@@ -9,7 +11,7 @@ pub(super) fn build_sanitized_environment(
 
     environment.insert(
         OsString::from("PATH"),
-        std::env::join_paths(trusted_search_directories).unwrap_or_default(),
+        env::join_paths(trusted_search_directories).unwrap_or_default(),
     );
 
     environment.insert(OsString::from("LANG"), OsString::from("C.UTF-8"));

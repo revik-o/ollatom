@@ -1,11 +1,15 @@
 use super::*;
+use serde_json::json;
+use std::time::Duration;
+use tokio::test as async_test;
+use tokio::time::timeout;
 
-#[tokio::test]
+#[async_test]
 async fn duplicate_tool_call_ids_reuse_the_first_result() {
     let call = ToolCall {
         id: "call-1".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({"value":"x"}),
+        arguments: json!({"value":"x"}),
     };
 
     let provider = ScriptedProvider::new(
@@ -28,8 +32,8 @@ async fn duplicate_tool_call_ids_reuse_the_first_result() {
         .build()
         .unwrap();
 
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+    let outcome = timeout(
+        Duration::from_secs(1),
         runtime
             .request("gemini")
             .tools(["echo"])
@@ -50,15 +54,15 @@ async fn duplicate_tool_call_ids_reuse_the_first_result() {
     assert_eq!(response.tool_executions[0].call_id(), "call-1");
 }
 
-#[tokio::test]
+#[async_test]
 async fn duplicate_tool_call_ids_with_changed_arguments_are_protocol_errors() {
     let first = ToolCall {
         id: "call-1".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({"value":"x"}),
+        arguments: json!({"value":"x"}),
     };
     let second = ToolCall {
-        arguments: serde_json::json!({"value":"y"}),
+        arguments: json!({"value":"y"}),
         ..first.clone()
     };
     let provider = ScriptedProvider::new(
@@ -92,12 +96,12 @@ async fn duplicate_tool_call_ids_with_changed_arguments_are_protocol_errors() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn duplicate_tool_call_ids_cannot_switch_tool_names() {
     let first = ToolCall {
         id: "call-1".into(),
         name: "first".into(),
-        arguments: serde_json::json!({"value":"x"}),
+        arguments: json!({"value":"x"}),
     };
     let second = ToolCall {
         name: "second".into(),
@@ -138,14 +142,14 @@ async fn duplicate_tool_call_ids_cannot_switch_tool_names() {
     assert_eq!(executions.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn empty_tool_call_identifier_is_rejected_before_execution() {
     let provider = ScriptedProvider::new(
         BuiltInProvider::Gemini,
         ProviderBehavior::ExecuteToolRound(vec![ToolCall {
             id: " \t".into(),
             name: "echo".into(),
-            arguments: serde_json::json!({"value": "x"}),
+            arguments: json!({"value": "x"}),
         }]),
     );
     let executions = Arc::new(AtomicUsize::new(0));
@@ -177,12 +181,12 @@ async fn empty_tool_call_identifier_is_rejected_before_execution() {
     assert_eq!(executions.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn invalid_tool_arguments_are_returned_to_the_model() {
     let call = ToolCall {
         id: "invalid".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({}),
+        arguments: json!({}),
     };
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::ExecuteToolRound(vec![call]));
     let executions = Arc::new(AtomicUsize::new(0));

@@ -1,7 +1,3 @@
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-pub struct ReadmeExamples;
-
 mod basic_tools;
 mod builtins;
 mod cancellation;
@@ -67,6 +63,7 @@ pub use policy::{
 pub use provider::{LlmProvider, ProviderRunHost, ProviderRunOutcome, ProviderRunRequest, RunLimits};
 pub use request::{HasUserMessage, LlmRun, MissingUserMessage, RequestBuilder};
 pub use runtime::{Llm, LlmRuntime, LlmRuntimeBuilder};
+use std::{future::Future, pin::Pin};
 pub use subagent::{
     InvokeSubagentRequest, SubagentOutcome, SubagentProfile, SubagentProfileId, SubagentProfileRegistry, SubagentRunner,
 };
@@ -74,4 +71,9 @@ pub use tools::{
     AuthorizationGrant, Tool, ToolAttachment, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure,
     ToolOutput, ToolPlan, ToolRegistry,
 };
-pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeExamples;

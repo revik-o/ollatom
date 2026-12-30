@@ -1,5 +1,9 @@
 use crate::LlmError;
-use std::ops::{BitOr, BitOrAssign};
+use std::{
+    array::IntoIter as ArrayIntoIter,
+    iter::Flatten,
+    ops::{BitOr, BitOrAssign},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FilesystemBasicTool {
@@ -193,7 +197,7 @@ impl BitOrAssign for BasicToolDomains {
 
 impl IntoIterator for BasicToolDomains {
     type Item = BasicTool;
-    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<BasicTool>, 14>>;
+    type IntoIter = Flatten<ArrayIntoIter<Option<BasicTool>, 14>>;
 
     fn into_iter(self) -> Self::IntoIter {
         BasicTool::ALL

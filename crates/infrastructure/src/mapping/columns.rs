@@ -1,6 +1,6 @@
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult, LlmMessageState};
-use sqlx::Row;
-use sqlx::sqlite::SqliteRow;
+use sqlx::{Decode, Row, Sqlite, Type, sqlite::SqliteRow};
+use std::fmt::Display;
 
 pub(super) fn parse_llm_message_state(stored_state: &str) -> InfrastructureResult<LlmMessageState> {
     match stored_state {
@@ -20,7 +20,7 @@ pub(super) fn read_column<'database_row, ColumnValue>(
     column_name: &str,
 ) -> InfrastructureResult<ColumnValue>
 where
-    ColumnValue: sqlx::Decode<'database_row, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
+    ColumnValue: Decode<'database_row, Sqlite> + Type<Sqlite>,
 {
     database_row.try_get(column_name).map_err(|source| {
         InfrastructureError::from_database_error(
@@ -36,7 +36,7 @@ pub(super) fn read_required_column<'database_row, ColumnValue>(
     column_name: &str,
 ) -> InfrastructureResult<ColumnValue>
 where
-    ColumnValue: sqlx::Decode<'database_row, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
+    ColumnValue: Decode<'database_row, Sqlite> + Type<Sqlite>,
 {
     read_column::<Option<ColumnValue>>(database_row, column_name)?.ok_or_else(|| {
         InfrastructureError::new(
@@ -71,7 +71,7 @@ pub(super) fn read_percentage(database_row: &SqliteRow, column_name: &str) -> In
     Ok(value)
 }
 
-pub(super) fn corrupt_database_value(column_name: &str, detail: impl std::fmt::Display) -> InfrastructureError {
+pub(super) fn corrupt_database_value(column_name: &str, detail: impl Display) -> InfrastructureError {
     InfrastructureError::new(
         InfrastructureErrorKind::CorruptDatabaseValue,
         format!("stored column '{column_name}' is corrupt: {detail}"),

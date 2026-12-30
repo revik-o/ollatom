@@ -1,14 +1,13 @@
+mod initialization;
+mod tool_round;
+
 use super::{
     content::{NativeMessage, NativeTool},
     run_request::ConversationHistory,
 };
+pub(super) use initialization::prepare_model_run;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
-
-mod initialization;
-mod tool_round;
-
-pub(super) use initialization::prepare_model_run;
 pub(super) use tool_round::{continue_after_tool_round, emit_provider_round_finished};
 
 pub(super) struct ModelRunState {

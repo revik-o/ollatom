@@ -1,9 +1,11 @@
 use super::RequestData;
 use crate::{
     AllowedPermissions, ApprovalDecision, ApprovalRequest, ConversationMessage, IntoModelId, IntoProviderId, LlmError,
-    LlmOptions, LlmRun, ProviderId, ReasoningMode, RunLimits, RunPolicy, SamplingProfile, TrustedFolder, UserMessage,
+    LlmOptions, LlmRun, LlmRuntime, ProviderId, ReasoningMode, RunLimits, RunPolicy, SamplingProfile, TrustedFolder,
+    UserMessage, runtime::execution::start_run,
 };
-use std::{future::Future, marker::PhantomData, path::PathBuf, sync::Arc};
+use std::{fmt::Display, future::Future, marker::PhantomData, path::PathBuf, sync::Arc};
+use tokio::runtime::Handle;
 
 pub struct MissingUserMessage;
 
@@ -16,7 +18,7 @@ pub struct RequestBuilder<State> {
 }
 
 impl<State> RequestBuilder<State> {
-    pub(crate) fn new(runtime: Option<crate::LlmRuntime>, provider: impl IntoProviderId) -> Self {
+    pub(crate) fn new(runtime: Option<LlmRuntime>, provider: impl IntoProviderId) -> Self {
         let (provider, validation_error) = match provider.into_provider_id() {
             Ok(provider) => (Some(provider), None),
             Err(error) => (None, Some(error)),
@@ -55,7 +57,7 @@ impl<State> RequestBuilder<State> {
     pub fn reasoning<ReasoningModeInput>(mut self, reasoning_mode: ReasoningModeInput) -> Self
     where
         ReasoningModeInput: TryInto<ReasoningMode>,
-        ReasoningModeInput::Error: std::fmt::Display,
+        ReasoningModeInput::Error: Display,
     {
         match reasoning_mode.try_into() {
             Ok(reasoning_mode) => self.data.explicit_reasoning_mode = Some(reasoning_mode),
@@ -176,7 +178,7 @@ impl<State> RequestBuilder<State> {
         self
     }
 
-    pub(crate) fn runtime(&self) -> Result<&crate::LlmRuntime, LlmError> {
+    pub(crate) fn runtime(&self) -> Result<&LlmRuntime, LlmError> {
         self.data.runtime.as_ref().ok_or(LlmError::MissingRuntime)
     }
 
@@ -218,9 +220,9 @@ impl RequestBuilder<MissingUserMessage> {
 }
 impl RequestBuilder<HasUserMessage> {
     pub fn send(self) -> Result<LlmRun, LlmError> {
-        let runtime_handle = tokio::runtime::Handle::try_current()
+        let runtime_handle = Handle::try_current()
             .map_err(|_| LlmError::InvalidRequest("LLM execution requires a Tokio runtime".into()))?;
 
-        crate::runtime::execution::start_run(runtime_handle, self.data)
+        start_run(runtime_handle, self.data)
     }
 }

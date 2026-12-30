@@ -1,13 +1,16 @@
 use super::BasicToolConfiguration;
 use crate::ToolFailure;
-use filesystem::{AtomicCommitStatus, AtomicMetadataPolicy};
+use filesystem::{AtomicCommitStatus, AtomicMetadataPolicy, FilesystemError, WorkspaceFile};
 use serde_json::{Value, json};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::{
+    ffi::OsStr,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 pub(super) async fn read_file_from_workspace(
     configuration: &BasicToolConfiguration,
     tool_arguments: &Value,
-    workspace_file: filesystem::WorkspaceFile,
+    workspace_file: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     let file_content = workspace_file
         .read_regular_file_text_bounded(configuration.maximum_file_size)
@@ -20,7 +23,7 @@ pub(super) async fn read_file_from_workspace(
 pub(super) async fn write_file_from_workspace(
     configuration: &BasicToolConfiguration,
     tool_arguments: &Value,
-    workspace_file: filesystem::WorkspaceFile,
+    workspace_file: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     let file_content = tool_arguments
         .get("content")
@@ -37,7 +40,7 @@ pub(super) async fn write_file_from_workspace(
         .relative_path()
         .as_path()
         .extension()
-        .and_then(std::ffi::OsStr::to_str)
+        .and_then(OsStr::to_str)
         .is_some_and(|extension| matches!(extension, "ts" | "tsx" | "js" | "jsx" | "rs"))
         && file_content.lines().any(|line| {
             line.chars().count() > 500 && line.matches(r"\n").count() > 1 && line.matches(r#"\""#).count() > 1
@@ -51,14 +54,14 @@ pub(super) async fn write_file_from_workspace(
             "Likely double-escaped JSON in a long source line. Read the file and replace literal escaped newlines and quotes with the intended source text before building."
         );
     }
-    
+
     Ok(tool_result)
 }
 
 pub(super) async fn edit_file_from_workspace(
     configuration: &BasicToolConfiguration,
     tool_arguments: &Value,
-    workspace_file: filesystem::WorkspaceFile,
+    workspace_file: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     let old_text = tool_arguments
         .get("old_text")
@@ -105,13 +108,13 @@ pub(super) async fn edit_file_from_workspace(
     let mut content = content;
 
     content.replace_range(index..index.saturating_add(old_text.len()), new_text);
-    
+
     let content_hash = write_content(workspace_file, content.into_bytes()).await?;
 
     Ok(json!({"tool": "edit_file", "path": tool_arguments["path"], "bytes": result_size, "content_hash": content_hash}))
 }
 
-async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<u8>) -> Result<u64, ToolFailure> {
+async fn write_content(workspace_file: WorkspaceFile, contents: Vec<u8>) -> Result<u64, ToolFailure> {
     let mut hasher = DefaultHasher::new();
     contents.hash(&mut hasher);
     let content_hash = hasher.finish();
@@ -135,7 +138,7 @@ async fn write_content(workspace_file: filesystem::WorkspaceFile, contents: Vec<
 
 pub(super) async fn create_directory_from_workspace(
     tool_arguments: &Value,
-    workspace_directory: filesystem::WorkspaceFile,
+    workspace_directory: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     workspace_directory
         .create_directory_all()
@@ -147,8 +150,8 @@ pub(super) async fn create_directory_from_workspace(
 
 pub(super) async fn rename_path_from_workspace(
     tool_arguments: &Value,
-    source_file: filesystem::WorkspaceFile,
-    destination_file: filesystem::WorkspaceFile,
+    source_file: WorkspaceFile,
+    destination_file: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     source_file
         .rename_without_replacement(&destination_file)
@@ -164,7 +167,7 @@ pub(super) async fn rename_path_from_workspace(
 
 pub(super) async fn delete_path_from_workspace(
     tool_arguments: &Value,
-    workspace_entry: filesystem::WorkspaceFile,
+    workspace_entry: WorkspaceFile,
 ) -> Result<Value, ToolFailure> {
     workspace_entry
         .remove_entry()
@@ -174,6 +177,6 @@ pub(super) async fn delete_path_from_workspace(
     Ok(json!({"tool": "delete_path", "path": tool_arguments["path"]}))
 }
 
-fn filesystem_operation_failure(error: filesystem::FilesystemError) -> ToolFailure {
+fn filesystem_operation_failure(error: FilesystemError) -> ToolFailure {
     ToolFailure::Execution(error.to_string())
 }

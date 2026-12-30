@@ -1,7 +1,9 @@
 use super::{ConfigurationCommitRegistry, ConfigurationCoordinator};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, LazyLock, Mutex, PoisonError, Weak},
+};
 use tokio::sync::Mutex as AsyncMutex;
 
 static CONFIGURATION_COORDINATORS: LazyLock<Mutex<HashMap<PathBuf, Weak<ConfigurationCoordinator>>>> =
@@ -10,7 +12,7 @@ static CONFIGURATION_COORDINATORS: LazyLock<Mutex<HashMap<PathBuf, Weak<Configur
 pub(super) fn configuration_coordinator(configuration_path: PathBuf) -> Arc<ConfigurationCoordinator> {
     let mut coordinators = CONFIGURATION_COORDINATORS
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+        .unwrap_or_else(PoisonError::into_inner);
 
     coordinators.retain(|_, coordinator| coordinator.strong_count() > 0);
 

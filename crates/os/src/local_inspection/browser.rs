@@ -2,10 +2,14 @@ use super::{LocalInspection, LocalInspectionOptions, LocalInspectionResult};
 use crate::{SandboxNetworkPolicy, SandboxedCommandOptions, execute_command_in_directory_with_arguments_and_options};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
+use serde_json::from_str;
 use std::{
+    env, fs,
     path::{Path, PathBuf},
     time::Duration,
 };
+use tempfile::tempdir;
+use tokio::time::timeout;
 use url::Url;
 
 const BROWSER_INSPECTION_TIMEOUT: Duration = Duration::from_secs(15);
@@ -50,7 +54,7 @@ pub(super) async fn inspect_with_browser(
     let playwright_modules_directory = playwright_directory
         .parent()
         .ok_or("Playwright package directory unavailable")?;
-    let temporary_workspace = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let temporary_workspace = tempdir().map_err(|error| error.to_string())?;
     let command_options = SandboxedCommandOptions::new()
         .network_policy(SandboxNetworkPolicy::Allowed)
         .executable_search_directory(node_directory)
@@ -81,7 +85,7 @@ pub(super) async fn inspect_with_browser(
         command_options,
     )
     .map_err(|error| error.to_string())?;
-    let command_outcome = match tokio::time::timeout(BROWSER_INSPECTION_TIMEOUT, &mut command_handle).await {
+    let command_outcome = match timeout(BROWSER_INSPECTION_TIMEOUT, &mut command_handle).await {
         Ok(Ok(command_outcome)) if command_outcome.succeeded() => command_outcome,
         Ok(Ok(command_outcome)) => {
             let error_excerpt = command_outcome
@@ -100,9 +104,8 @@ pub(super) async fn inspect_with_browser(
             return Err("browser inspection exceeded its 15-second timeout".into());
         }
     };
-    let browser_response: BrowserInspectionResponse =
-        serde_json::from_str(&command_outcome.terminal_logs.standard_output)
-            .map_err(|error| format!("invalid browser inspection response: {error}"))?;
+    let browser_response: BrowserInspectionResponse = from_str(&command_outcome.terminal_logs.standard_output)
+        .map_err(|error| format!("invalid browser inspection response: {error}"))?;
     let screenshot = browser_response
         .screenshot
         .and_then(|encoded_screenshot| STANDARD.decode(encoded_screenshot).ok())
@@ -113,14 +116,14 @@ pub(super) async fn inspect_with_browser(
 }
 
 fn configured_path(environment_variable: &str, default_paths: &[&str]) -> Option<PathBuf> {
-    if let Some(configured_path) = std::env::var_os(environment_variable) {
+    if let Some(configured_path) = env::var_os(environment_variable) {
         let configured_path = PathBuf::from(configured_path);
         return configured_path
             .is_absolute()
-            .then(|| std::fs::canonicalize(configured_path).ok())
+            .then(|| fs::canonicalize(configured_path).ok())
             .flatten();
     }
     default_paths
         .iter()
-        .find_map(|default_path| std::fs::canonicalize(Path::new(default_path)).ok())
+        .find_map(|default_path| fs::canonicalize(Path::new(default_path)).ok())
 }

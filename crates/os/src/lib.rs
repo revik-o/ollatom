@@ -13,11 +13,9 @@ pub use command::{
     execute_sandboxed_command, parse_posix_command, prepare_sandboxed_command, prepare_sandboxed_command_with_options,
     start_background_command,
 };
-
-pub use web_search::{WebSearchError, WebSearchResponse, search_target_host, web_search};
-
 pub use http::{BoundedHttpBodyError, read_bounded_response_bytes};
 pub use local_inspection::{
     LocalInspection, LocalInspectionError, LocalInspectionOptions, LocalInspectionResult, inspect_local_url,
     local_inspection_port,
 };
+pub use web_search::{WebSearchError, WebSearchResponse, search_target_host, web_search};

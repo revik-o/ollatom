@@ -1,5 +1,6 @@
 use super::super::super::YamlConfigurationError;
 use super::super::ConfigurationCommitIdentifier;
+use filesystem::allocate_monotonic_identifier;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 
@@ -24,7 +25,7 @@ pub(crate) fn allocate_configuration_commit_identifier(
     next_identifier: &AtomicU64,
     file_path: &Path,
 ) -> Result<ConfigurationCommitIdentifier, YamlConfigurationError> {
-    filesystem::allocate_monotonic_identifier(next_identifier)
+    allocate_monotonic_identifier(next_identifier)
         .map(ConfigurationCommitIdentifier)
         .ok_or_else(|| YamlConfigurationError::ConfigurationCommitIdentifierExhausted {
             path: file_path.to_owned(),

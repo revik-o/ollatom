@@ -1,4 +1,8 @@
 use super::*;
+#[cfg(not(windows))]
+use std::fs::File;
+#[cfg(target_os = "macos")]
+use std::{fs, os::unix::fs::MetadataExt};
 
 #[cfg(target_os = "linux")]
 pub(super) fn ensure_sandbox_backend_available() -> Result<(), CommandError> {
@@ -35,7 +39,7 @@ pub(super) fn ensure_sandbox_backend_available() -> Result<(), CommandError> {
 #[cfg(target_os = "linux")]
 pub(super) fn build_sandbox_process(
     authorization: &SandboxedCommandAuthorization,
-    pinned_executable: &std::fs::File,
+    pinned_executable: &File,
 ) -> Result<Command, CommandError> {
     let mut command = Command::new("/usr/bin/bwrap");
 
@@ -103,13 +107,11 @@ pub(super) fn build_sandbox_process(
 #[cfg(target_os = "macos")]
 pub(super) fn build_sandbox_process(
     authorization: &SandboxedCommandAuthorization,
-    pinned_executable: &std::fs::File,
+    pinned_executable: &File,
 ) -> Result<Command, CommandError> {
-    use std::os::unix::fs::MetadataExt;
-
     for component in authorization.executable_path.ancestors() {
-        let metadata = std::fs::symlink_metadata(component)
-            .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
+        let metadata =
+            fs::symlink_metadata(component).map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
         if metadata.file_type().is_symlink() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
             return Err(CommandError::SandboxUnavailable(
                 "macOS can launch only executables in immutable system paths".into(),
@@ -161,7 +163,7 @@ pub(super) fn build_sandbox_process(
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub(super) fn build_sandbox_process(
     _authorization: &SandboxedCommandAuthorization,
-    _pinned_executable: &std::fs::File,
+    _pinned_executable: &File,
 ) -> Result<Command, CommandError> {
     Err(CommandError::SandboxUnavailable(
         "this operating system has no supported sandbox backend".into(),

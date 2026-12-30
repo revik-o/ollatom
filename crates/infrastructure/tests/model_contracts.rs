@@ -1,8 +1,15 @@
-use infrastructure::*;
-use serde_json::json;
+use infrastructure::{
+    Attachment, AttachmentId, ChatId, ChatInitializationParameters, ChatUpdateOptions, CommandActionDetails,
+    ExecutionSettingsUpdate, LlmAction, LlmActionDetails, LlmActionId, LlmActionInitialStatus, LlmActionStatus,
+    LlmActionStatusEvent, LlmActionStatusEventId, LlmMessageMetadata, LlmMessageState, Message, MessageId, MessageRole,
+    MessageRoleMetadata, MessageValidity, ProjectId, ProjectInitializationParameters, ProjectUpdateOptions,
+    UserMessageMetadata,
+};
+use serde_json::{json, to_value};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 #[test]
 fn all_identifier_types_support_uuid_and_serde_contracts() {
@@ -66,7 +73,7 @@ fn defaults_builders_roles_and_action_models_round_trip() {
             created_at: timestamp,
         }],
         role_metadata: MessageRoleMetadata::User(UserMessageMetadata {
-            user_revision_group_id: uuid::Uuid::new_v4(),
+            user_revision_group_id: Uuid::new_v4(),
             user_revision_number: 1,
         }),
         validity: MessageValidity::Active,
@@ -114,11 +121,11 @@ fn defaults_builders_roles_and_action_models_round_trip() {
 
     let _ = (project_update, chat_update);
     for value in [
-        serde_json::to_value(ProjectInitializationParameters::default()).unwrap(),
-        serde_json::to_value(ChatInitializationParameters::default()).unwrap(),
-        serde_json::to_value(user_message).unwrap(),
-        serde_json::to_value(llm_message).unwrap(),
-        serde_json::to_value(action).unwrap(),
+        to_value(ProjectInitializationParameters::default()).unwrap(),
+        to_value(ChatInitializationParameters::default()).unwrap(),
+        to_value(user_message).unwrap(),
+        to_value(llm_message).unwrap(),
+        to_value(action).unwrap(),
     ] {
         assert!(!value.is_null());
     }

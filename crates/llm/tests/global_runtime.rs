@@ -2,8 +2,9 @@ mod common;
 
 use common::{ProviderBehavior, ScriptedProvider};
 use llm::{BuiltInProvider, Llm, LlmError, LlmRunOutcome, LlmRuntime};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn global_runtime_can_be_installed_once() {
     let missing = Llm::init(BuiltInProvider::Ollama)
         .user_message("hello")

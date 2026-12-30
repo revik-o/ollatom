@@ -1,15 +1,17 @@
 use super::{
+    content::NativeMessage,
+    content_history::native_messages_from_history,
     provider::OllamaProvider,
     request::context_pressure_reached,
     run_context::{continue_after_tool_round, emit_provider_round_finished, prepare_model_run},
-    run_request::{create_native_chat_request_body, send_native_chat_request},
+    run_request::{create_native_chat_request_body, optimize_context, send_native_chat_request},
     streaming::stream_round,
 };
 use llm::{
     AssistantRound, FinishReason, LlmError, LlmResponse, PartialResponse, ProviderRunHost, ProviderRunOutcome,
-    ProviderRunRequest, StopToken, Usage,
+    ProviderRunRequest, RunEvent, StopToken, Usage,
 };
-use std::sync::Arc;
+use std::{mem, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct RunProgress {
@@ -135,7 +137,7 @@ async fn execute_model_run(
                         .estimate_input_tokens(request.system_prompt.as_deref(), &request.tools)?
                 };
 
-                let mut optimized = super::run_request::optimize_context(
+                let mut optimized = optimize_context(
                     request,
                     host,
                     &mut model_run_state.conversation_history,
@@ -149,7 +151,7 @@ async fn execute_model_run(
                     && observed_input_tokens < limit
                     && context_pressure_reached(observed_input_tokens, 0, limit)
                 {
-                    optimized = super::run_request::optimize_context(
+                    optimized = optimize_context(
                         request,
                         host,
                         &mut model_run_state.conversation_history,
@@ -161,7 +163,7 @@ async fn execute_model_run(
                 }
 
                 if optimized {
-                    model_run_state.native_messages = super::content_history::native_messages_from_history(
+                    model_run_state.native_messages = native_messages_from_history(
                         request.system_prompt.as_deref(),
                         &model_run_state.conversation_history.model_visible,
                         model_run_state.omit_thinking_history,
@@ -180,12 +182,12 @@ async fn execute_model_run(
                     system.content.push_str("\n\n");
                     system.content.push_str(recovery_instruction);
                 } else {
-                    let mut system = super::content::NativeMessage::new("system");
+                    let mut system = NativeMessage::new("system");
                     system.content = recovery_instruction.into();
                     model_run_state.native_messages.insert(0, system);
                 }
 
-                host.emit(llm::RunEvent::Warning(
+                host.emit(RunEvent::Warning(
                     "Ollama reached its generation length limit; retrying with a shorter step".into(),
                 ))
                 .await?;
@@ -231,9 +233,9 @@ fn completed_response(request: &ProviderRunRequest, run_progress: &mut RunProgre
     ProviderRunOutcome::Completed(LlmResponse {
         provider: request.provider.clone(),
         model: request.model.clone(),
-        assistant_rounds: std::mem::take(&mut run_progress.assistant_rounds),
+        assistant_rounds: mem::take(&mut run_progress.assistant_rounds),
         tool_executions: Vec::new(),
-        usage: std::mem::take(&mut run_progress.usage),
+        usage: mem::take(&mut run_progress.usage),
     })
 }
 

@@ -1,4 +1,14 @@
 use super::*;
+#[cfg(unix)]
+use nix::{
+    errno::Errno,
+    sys::signal::{Signal, killpg},
+    unistd::Pid,
+};
+#[cfg(windows)]
+use std::env;
+#[cfg(unix)]
+use std::io::ErrorKind;
 
 #[cfg(unix)]
 pub(super) fn configure_process_group(process_command: &mut Command) {
@@ -17,21 +27,18 @@ pub(super) async fn terminate_process_tree(
 
     match child_process.start_kill() {
         Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        Err(error) if error.kind() == ErrorKind::InvalidInput => Ok(()),
         Err(error) => Err(CommandError::Termination(error.to_string())),
     }
 }
 
 #[cfg(unix)]
 pub(super) fn terminate_remaining_descendants(process_identifier: Option<u32>) -> Result<(), CommandError> {
-    signal_process_group(process_identifier, nix::sys::signal::Signal::SIGKILL)
+    signal_process_group(process_identifier, Signal::SIGKILL)
 }
 
 #[cfg(unix)]
-pub(super) fn signal_process_group(
-    process_identifier: Option<u32>,
-    signal: nix::sys::signal::Signal,
-) -> Result<(), CommandError> {
+pub(super) fn signal_process_group(process_identifier: Option<u32>, signal: Signal) -> Result<(), CommandError> {
     let Some(process_identifier) = process_identifier else {
         return Ok(());
     };
@@ -39,8 +46,8 @@ pub(super) fn signal_process_group(
     let process_group_identifier = i32::try_from(process_identifier)
         .map_err(|_| CommandError::Termination("process identifier is too large".into()))?;
 
-    match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(process_group_identifier), signal) {
-        Ok(()) | Err(nix::errno::Errno::ESRCH) => Ok(()),
+    match killpg(Pid::from_raw(process_group_identifier), signal) {
+        Ok(()) | Err(Errno::ESRCH) => Ok(()),
         Err(error) => Err(CommandError::Termination(error.to_string())),
     }
 }
@@ -71,7 +78,7 @@ pub(super) fn trusted_executable_directories() -> Vec<PathBuf> {
 
 #[cfg(windows)]
 pub(super) fn trusted_executable_directories() -> Vec<PathBuf> {
-    std::env::var_os("SystemRoot").map_or_else(Vec::new, |system_root| {
+    env::var_os("SystemRoot").map_or_else(Vec::new, |system_root| {
         vec![PathBuf::from(system_root).join("System32")]
     })
 }

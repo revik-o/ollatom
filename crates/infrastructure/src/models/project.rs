@@ -1,11 +1,11 @@
+use super::{ExecutionSettings, ExecutionSettingsUpdate};
 use crate::ProjectId;
+pub use filesystem::FilesystemIdentity as ProjectFilesystemIdentity;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
-pub type ProjectInitializationParameters = super::ExecutionSettings;
-
-pub use filesystem::FilesystemIdentity as ProjectFilesystemIdentity;
+pub type ProjectInitializationParameters = ExecutionSettings;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Project {
@@ -13,7 +13,7 @@ pub struct Project {
     pub name: String,
     pub canonical_directory_path: PathBuf,
     pub filesystem_identity: ProjectFilesystemIdentity,
-    pub execution_settings: super::ExecutionSettings,
+    pub execution_settings: ExecutionSettings,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -30,7 +30,7 @@ pub struct ProjectUpdateOptions {
     pub(crate) project_id: ProjectId,
     pub(crate) name: Option<String>,
     pub(crate) canonical_directory_path: Option<PathBuf>,
-    pub(crate) execution_settings: super::ExecutionSettingsUpdate,
+    pub(crate) execution_settings: ExecutionSettingsUpdate,
 }
 
 impl ProjectUpdateOptions {
@@ -39,7 +39,7 @@ impl ProjectUpdateOptions {
             project_id: project_id.into(),
             name: None,
             canonical_directory_path: None,
-            execution_settings: super::ExecutionSettingsUpdate::default(),
+            execution_settings: ExecutionSettingsUpdate::default(),
         }
     }
 
@@ -48,7 +48,7 @@ impl ProjectUpdateOptions {
         self
     }
 
-    pub fn with_execution_settings(mut self, execution_settings: super::ExecutionSettingsUpdate) -> Self {
+    pub fn with_execution_settings(mut self, execution_settings: ExecutionSettingsUpdate) -> Self {
         self.execution_settings = execution_settings;
         self
     }

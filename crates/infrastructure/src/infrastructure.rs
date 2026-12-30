@@ -1,10 +1,14 @@
-use crate::database::{create_database_connection_pool, database_operation_error};
 use crate::{
-    DatabaseConfiguration, DatabaseSchemaVersion, InfrastructureResult, InfrastructureTransaction, Project, ProjectId,
+    Chat, ChatId, DatabaseConfiguration, DatabaseSchemaVersion, InfrastructureError, InfrastructureErrorKind,
+    InfrastructureResult, InfrastructureTransaction, LlmAction, LlmActionId, Message, MessageId, Project, ProjectId,
+    database::{create_database_connection_pool, database_operation_error},
 };
-use sqlx::SqlitePool;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use sqlx::{SqlitePool, query_scalar};
+use std::{
+    ops::AsyncFnOnce,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Clone, Debug)]
 pub struct Infrastructure {
@@ -40,7 +44,7 @@ impl Infrastructure {
 
     pub async fn schema_version(&self) -> InfrastructureResult<DatabaseSchemaVersion> {
         let schema_version =
-            sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
+            query_scalar::<_, Option<i64>>("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
                 .fetch_one(&self.connection_pool)
                 .await
                 .map_err(|source| database_operation_error("failed to read schema version", source))?
@@ -63,7 +67,7 @@ impl Infrastructure {
 
     pub async fn execute_db_actions<ReturnValue>(
         &self,
-        database_actions: impl for<'transaction> std::ops::AsyncFnOnce(
+        database_actions: impl for<'transaction> AsyncFnOnce(
             &'transaction mut InfrastructureTransaction,
         ) -> InfrastructureResult<ReturnValue>,
     ) -> InfrastructureResult<ReturnValue> {
@@ -76,8 +80,8 @@ impl Infrastructure {
             }
             Err(database_action_error) => match transaction.rollback().await {
                 Ok(()) => Err(database_action_error),
-                Err(rollback_error) => Err(crate::InfrastructureError::new(
-                    crate::InfrastructureErrorKind::DatabaseActionAndRollbackFailed,
+                Err(rollback_error) => Err(InfrastructureError::new(
+                    InfrastructureErrorKind::DatabaseActionAndRollbackFailed,
                     format!("database action failed: {database_action_error}; rollback failed: {rollback_error}"),
                 )),
             },
@@ -104,53 +108,45 @@ impl Infrastructure {
             .await
     }
 
-    pub async fn get_chat_by_id(&self, chat_id: impl Into<crate::ChatId>) -> InfrastructureResult<Option<crate::Chat>> {
+    pub async fn get_chat_by_id(&self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Option<Chat>> {
         self.execute_read_transaction(async move |transaction| transaction.get_chat_by_id(chat_id).await)
             .await
     }
 
-    pub async fn get_chats_list(&self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<crate::Chat>> {
+    pub async fn get_chats_list(&self, project_id: impl Into<ProjectId>) -> InfrastructureResult<Vec<Chat>> {
         self.execute_read_transaction(async move |transaction| transaction.get_chats_list(project_id).await)
             .await
     }
 
-    pub async fn get_message_by_id(
-        &self,
-        message_id: impl Into<crate::MessageId>,
-    ) -> InfrastructureResult<Option<crate::Message>> {
+    pub async fn get_message_by_id(&self, message_id: impl Into<MessageId>) -> InfrastructureResult<Option<Message>> {
         self.execute_read_transaction(async move |transaction| transaction.get_message_by_id(message_id).await)
             .await
     }
 
-    pub async fn get_chat_history(
-        &self,
-        chat_id: impl Into<crate::ChatId>,
-    ) -> InfrastructureResult<Vec<crate::Message>> {
+    pub async fn get_chat_history(&self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Vec<Message>> {
         self.execute_read_transaction(async move |transaction| transaction.get_chat_history(chat_id).await)
             .await
     }
 
     pub async fn get_llm_action_by_id(
         &self,
-        action_id: impl Into<crate::LlmActionId>,
-    ) -> InfrastructureResult<Option<crate::LlmAction>> {
+        action_id: impl Into<LlmActionId>,
+    ) -> InfrastructureResult<Option<LlmAction>> {
         self.execute_read_transaction(async move |transaction| transaction.get_llm_action_by_id(action_id).await)
             .await
     }
 
     pub async fn get_llm_actions_for_message(
         &self,
-        message_id: impl Into<crate::MessageId>,
-    ) -> InfrastructureResult<Vec<crate::LlmAction>> {
+        message_id: impl Into<MessageId>,
+    ) -> InfrastructureResult<Vec<LlmAction>> {
         self.execute_read_transaction(async move |transaction| transaction.get_llm_actions_for_message(message_id).await)
             .await
     }
 
     async fn execute_read_transaction<T>(
         &self,
-        operation: impl for<'transaction> std::ops::AsyncFnOnce(
-            &'transaction mut InfrastructureTransaction,
-        ) -> InfrastructureResult<T>,
+        operation: impl for<'transaction> AsyncFnOnce(&'transaction mut InfrastructureTransaction) -> InfrastructureResult<T>,
     ) -> InfrastructureResult<T> {
         let mut transaction = self.begin_read_transaction().await?;
         let result = operation(&mut transaction).await?;

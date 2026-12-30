@@ -1,15 +1,30 @@
 mod common;
 
-use llm::{BasicToolConfiguration, register_basic_tools};
+use common::{ProviderBehavior, ScriptedProvider};
+use llm::{
+    BasicTool, BasicToolConfiguration, BasicToolDomains, BuiltInProvider, CommandBasicTool, FilesystemBasicTool,
+    LlmError, LlmRunOutcome, LlmRuntime, ToolCall, ToolFailure, ToolOutput, TrustedFolder, WebBasicTool,
+    register_basic_tools, register_basic_tools_in_domains,
+};
+#[cfg(unix)]
+use os::{SandboxNetworkPolicy, SandboxedCommandOptions};
+use serde_json::json;
 use std::{
-    fs,
+    env, fs,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(unix)]
+use std::{
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    path::Path,
+    time::Duration,
+};
+use tokio::test as async_test;
 
 fn temporary_root() -> PathBuf {
     let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    std::env::temp_dir().join(format!("llm-basic-tools-{suffix}"))
+    env::temp_dir().join(format!("llm-basic-tools-{suffix}"))
 }
 
 #[test]
@@ -50,10 +65,6 @@ fn basic_tool_registry_requires_an_absolute_root() {
 
 #[test]
 fn typed_domains_register_only_the_requested_tools() {
-    use llm::{
-        BasicTool, BasicToolDomains, CommandBasicTool, FilesystemBasicTool, WebBasicTool,
-        register_basic_tools_in_domains,
-    };
     assert_eq!(
         BasicTool::try_from("read_file").unwrap(),
         BasicTool::Filesystem(FilesystemBasicTool::ReadFile)
@@ -66,20 +77,17 @@ fn typed_domains_register_only_the_requested_tools() {
     assert_eq!(BasicToolDomains::LOCAL.into_iter().count(), 13);
 }
 
-#[tokio::test]
+#[async_test]
 async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
-    use llm::{LlmRunOutcome, LlmRuntime, ToolCall, ToolOutput, TrustedFolder};
-    use serde_json::json;
-
     let root = temporary_root();
 
     fs::create_dir_all(root.join("excluded")).unwrap();
     fs::write(root.join("main.txt"), "hello world\nhello again\n").unwrap();
     fs::write(root.join("excluded/hidden.txt"), "updated world").unwrap();
-    
-    let provider = common::ScriptedProvider::new(
-        llm::BuiltInProvider::Ollama,
-        common::ProviderBehavior::ExecuteToolRound(vec![
+
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![
             ToolCall {
                 id: "edit".into(),
                 name: "edit_file".into(),
@@ -107,7 +115,7 @@ async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
         .tools(register_basic_tools(BasicToolConfiguration::new(&root).exclude_directory("excluded")).unwrap())
         .build()
         .unwrap();
-    
+
     let outcome = runtime
         .request("ollama")
         .tools(["edit_file", "search_files"])
@@ -131,11 +139,11 @@ async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
         &response.tool_executions[1].output,
         ToolOutput::Failure { .. }
     ));
-    
+
     let ToolOutput::Success { content, .. } = &response.tool_executions[2].output else {
         panic!("search failed");
     };
-    
+
     assert_eq!(
         content["matches"],
         json!([{"path": "main.txt", "line": 1, "text": "updated world"}])
@@ -144,19 +152,16 @@ async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
         fs::read_to_string(root.join("main.txt")).unwrap(),
         "updated world\nhello again\n"
     );
-    
+
     fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
+#[async_test]
 async fn malformed_command_denial_explains_argument_boundaries() {
-    use llm::{LlmRunOutcome, LlmRuntime, ToolCall, ToolFailure, TrustedFolder};
-    use serde_json::json;
-
     let root = temporary_root();
-    let provider = common::ScriptedProvider::new(
-        llm::BuiltInProvider::Ollama,
-        common::ProviderBehavior::ExecuteToolRound(vec![ToolCall {
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![ToolCall {
             id: "command".into(),
             name: "execute_command".into(),
             arguments: json!({"program": "npm", "arguments": ["npm run build"]}),
@@ -189,15 +194,12 @@ async fn malformed_command_denial_explains_argument_boundaries() {
 
     assert!(message.contains(r#"npm "npm run build""#));
     assert!(message.contains("Pass each argument separately without repeating program"));
-    
+
     fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
+#[async_test]
 async fn alternating_file_content_warns_and_eventually_stops_the_run() {
-    use llm::{LlmError, LlmRunOutcome, LlmRuntime, ToolCall, TrustedFolder};
-    use serde_json::json;
-
     let root = temporary_root();
     let calls = ["first", "second", "first", "second", "first", "unreached"]
         .into_iter()
@@ -212,10 +214,7 @@ async fn alternating_file_content_warns_and_eventually_stops_the_run() {
             },
         })
         .collect();
-    let provider = common::ScriptedProvider::new(
-        llm::BuiltInProvider::Ollama,
-        common::ProviderBehavior::ExecuteToolRound(calls),
-    );
+    let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::ExecuteToolRound(calls));
     let runtime = LlmRuntime::builder()
         .provider_with_default(provider, "test-model")
         .tools(register_basic_tools(BasicToolConfiguration::new(&root)).unwrap())
@@ -245,16 +244,9 @@ async fn alternating_file_content_warns_and_eventually_stops_the_run() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn background_processes_are_run_scoped_and_cleaned_up_before_completion() {
-    use llm::{LlmRunOutcome, LlmRuntime, ToolCall, ToolFailure, TrustedFolder};
-    use serde_json::json;
-    use std::{
-        net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-        time::Duration,
-    };
-
-    if !std::path::Path::new("/usr/bin/python3").is_file() {
+    if !Path::new("/usr/bin/python3").is_file() {
         return;
     }
 
@@ -270,9 +262,9 @@ async fn background_processes_are_run_scoped_and_cleaned_up_before_completion() 
         "--bind".to_owned(),
         "127.0.0.1".to_owned(),
     ];
-    let provider = common::ScriptedProvider::new(
-        llm::BuiltInProvider::Ollama,
-        common::ProviderBehavior::ExecuteToolRound(vec![
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![
             ToolCall {
                 id: "start".into(),
                 name: "start_background_command".into(),
@@ -291,7 +283,7 @@ async fn background_processes_are_run_scoped_and_cleaned_up_before_completion() 
         ]),
     );
     let tool_configuration = BasicToolConfiguration::new(&root)
-        .sandboxed_command_options(os::SandboxedCommandOptions::new().network_policy(os::SandboxNetworkPolicy::Allowed));
+        .sandboxed_command_options(SandboxedCommandOptions::new().network_policy(SandboxNetworkPolicy::Allowed));
     let runtime = LlmRuntime::builder()
         .provider_with_default(provider, "test-model")
         .tools(register_basic_tools(tool_configuration).unwrap())
@@ -334,18 +326,16 @@ async fn background_processes_are_run_scoped_and_cleaned_up_before_completion() 
     fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
+#[async_test]
 async fn file_tools_explain_double_escaped_and_oversized_edit_payloads() {
-    use llm::{LlmRunOutcome, LlmRuntime, ToolCall, ToolFailure, TrustedFolder};
-    use serde_json::json;
     let root = temporary_root();
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("large.ts"), "first\nsecond\n".repeat(150)).unwrap();
     let oversized_snippet = "incorrect content ".repeat(80);
     let corrupted_source = r#"const text = \"sample\";\n"#.repeat(40);
-    let provider = common::ScriptedProvider::new(
-        llm::BuiltInProvider::Ollama,
-        common::ProviderBehavior::ExecuteToolRound(vec![
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![
             ToolCall {
                 id: "escaped".into(),
                 name: "edit_file".into(),
@@ -394,6 +384,6 @@ async fn file_tools_explain_double_escaped_and_oversized_edit_payloads() {
             .unwrap()
             .contains("double-escaped")
     );
-    
+
     fs::remove_dir_all(root).unwrap();
 }

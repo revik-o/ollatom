@@ -1,9 +1,15 @@
 use filesystem::{FileSearchOptions, WorkspaceDirectory};
 use std::{fs, io::ErrorKind};
-use tempfile::TempDir;
+#[cfg(unix)]
+use std::{
+    fs::Permissions,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+};
+use tempfile::{Builder, TempDir, tempdir};
 
 fn fixture() -> (TempDir, WorkspaceDirectory) {
-    let root = tempfile::Builder::new().prefix("outside-ancestor").tempdir().unwrap();
+    let root = Builder::new().prefix("outside-ancestor").tempdir().unwrap();
     for path in [
         "z/Readme",
         "b/Readme.md",
@@ -89,7 +95,7 @@ fn bounded_selection_keeps_best_matches_and_empty_queries_are_lexical() {
 
 #[test]
 fn bfs_prefers_shallow_files_and_returns_partial_truncated_results() {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir().unwrap();
     for index in 0..8 {
         let nested = root.path().join(format!("a_deep/sub/file_{index}.txt"));
         fs::create_dir_all(nested.parent().unwrap()).unwrap();
@@ -109,7 +115,7 @@ fn bfs_prefers_shallow_files_and_returns_partial_truncated_results() {
 
 #[test]
 fn counts_real_entries_and_reports_truncation_and_cancellation() {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir().unwrap();
     fs::create_dir(root.path().join("empty")).unwrap();
     fs::write(root.path().join("file"), "").unwrap();
     let workspace = WorkspaceDirectory::open_blocking(root.path()).unwrap();
@@ -132,11 +138,10 @@ fn counts_real_entries_and_reports_truncation_and_cancellation() {
 #[cfg(unix)]
 #[test]
 fn skips_links_and_unreadable_directories() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    struct RestorePermissions(std::path::PathBuf);
+    struct RestorePermissions(PathBuf);
     impl Drop for RestorePermissions {
         fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+            let _ = fs::set_permissions(&self.0, Permissions::from_mode(0o700));
         }
     }
 
@@ -146,7 +151,7 @@ fn skips_links_and_unreadable_directories() {
     let restricted = root.path().join("restricted");
     fs::create_dir(&restricted).unwrap();
     fs::write(restricted.join("private"), "").unwrap();
-    fs::set_permissions(&restricted, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&restricted, Permissions::from_mode(0o000)).unwrap();
     let _restore = RestorePermissions(restricted.clone());
     let denied = fs::read_dir(&restricted).is_err();
     let outcome = workspace

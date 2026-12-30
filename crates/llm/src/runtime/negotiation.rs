@@ -1,10 +1,10 @@
+pub(super) use super::provider_content_validation::{validate_context, validate_user_message};
 use super::{ProviderRegistration, option_validation::validate_option_values};
 use crate::{
     CapabilitySupport, GenerationOptions, LlmError, LlmOptions, LocalOptionPhase, LocalRuntimeOptions, ModelCapability,
     OptionHandlingMode, ProviderCapabilities, ReasoningMode,
 };
-
-pub(super) use super::provider_content_validation::{validate_context, validate_user_message};
+use std::collections::BTreeMap;
 
 pub(crate) fn negotiate_options(
     registration: &ProviderRegistration,
@@ -144,7 +144,7 @@ fn negotiate_option<T>(
     option: &mut Option<T>,
     name: &str,
     handling: OptionHandlingMode,
-    supported: &std::collections::BTreeMap<String, CapabilitySupport>,
+    supported: &BTreeMap<String, CapabilitySupport>,
     phase_is_unsupported: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(), LlmError> {

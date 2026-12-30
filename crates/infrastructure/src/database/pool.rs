@@ -1,7 +1,9 @@
 use super::DatabaseDurability;
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
-use sqlx::SqlitePool;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+use sqlx::{
+    Error as SqliteError, SqlitePool, query_scalar,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous},
+};
 use std::path::Path;
 use std::time::Duration;
 
@@ -35,19 +37,19 @@ pub(super) async fn verify_sqlite_connection_configuration(
         .acquire()
         .await
         .map_err(|source| configuration_error("failed to acquire SQLite connection for verification", source))?;
-    let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+    let journal_mode: String = query_scalar("PRAGMA journal_mode")
         .fetch_one(&mut *connection)
         .await
         .map_err(|source| configuration_error("failed to read journal mode", source))?;
-    let foreign_keys_enabled: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+    let foreign_keys_enabled: i64 = query_scalar("PRAGMA foreign_keys")
         .fetch_one(&mut *connection)
         .await
         .map_err(|source| configuration_error("failed to read foreign key mode", source))?;
-    let synchronous_mode: i64 = sqlx::query_scalar("PRAGMA synchronous")
+    let synchronous_mode: i64 = query_scalar("PRAGMA synchronous")
         .fetch_one(&mut *connection)
         .await
         .map_err(|source| configuration_error("failed to read synchronous mode", source))?;
-    let busy_timeout_milliseconds: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
+    let busy_timeout_milliseconds: i64 = query_scalar("PRAGMA busy_timeout")
         .fetch_one(&mut *connection)
         .await
         .map_err(|source| configuration_error("failed to read busy timeout", source))?;
@@ -73,6 +75,6 @@ pub(super) async fn verify_sqlite_connection_configuration(
     Ok(())
 }
 
-fn configuration_error(operation: &str, source: sqlx::Error) -> InfrastructureError {
+fn configuration_error(operation: &str, source: SqliteError) -> InfrastructureError {
     InfrastructureError::from_database_error(InfrastructureErrorKind::DatabaseConfigurationFailed, operation, source)
 }

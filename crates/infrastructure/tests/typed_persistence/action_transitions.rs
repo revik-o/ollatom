@@ -1,6 +1,8 @@
 use super::*;
+use infrastructure::ChatInitializationParameters;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn invalid_action_transition_marks_manual_transaction_failed() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -37,7 +39,7 @@ async fn invalid_action_transition_marks_manual_transaction_failed() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn typed_llm_reply_rejects_a_user_message_from_another_chat() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (project, first_chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -45,11 +47,7 @@ async fn typed_llm_reply_rejects_a_user_message_from_another_chat() {
         .infrastructure
         .execute_db_actions(async |transaction| {
             let second_chat = transaction
-                .create_chat(
-                    "Second chat",
-                    project.id,
-                    infrastructure::ChatInitializationParameters::default(),
-                )
+                .create_chat("Second chat", project.id, ChatInitializationParameters::default())
                 .await?;
             let user_message = transaction
                 .add_message_from_user("Question", Vec::new(), &first_chat)

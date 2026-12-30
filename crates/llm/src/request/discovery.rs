@@ -1,5 +1,8 @@
 use super::RequestBuilder;
-use crate::{AvailabilityReport, AvailabilityState, LlmError, ModelInfo, ModelScope};
+use crate::{
+    AvailabilityReport, AvailabilityState, LlmError, ModelInfo, ModelScope,
+    runtime::option_validation::validate_transport_options,
+};
 
 impl<State> RequestBuilder<State> {
     pub async fn list_models(self) -> Result<Vec<ModelInfo>, LlmError> {
@@ -8,7 +11,7 @@ impl<State> RequestBuilder<State> {
 
     pub async fn list_models_in_scope(self, scope: ModelScope) -> Result<Vec<ModelInfo>, LlmError> {
         self.validate()?;
-        crate::runtime::option_validation::validate_transport_options(&self.data.options)?;
+        validate_transport_options(&self.data.options)?;
         let provider_id = self.provider_id()?.clone();
         let models = self
             .runtime()?
@@ -31,7 +34,7 @@ impl<State> RequestBuilder<State> {
 
     pub async fn get_info(self) -> Result<ModelInfo, LlmError> {
         self.validate()?;
-        crate::runtime::option_validation::validate_transport_options(&self.data.options)?;
+        validate_transport_options(&self.data.options)?;
 
         let provider_id = self.provider_id()?.clone();
         let (registration, model_id) = self
@@ -53,7 +56,7 @@ impl<State> RequestBuilder<State> {
 
     pub async fn availability(self) -> Result<AvailabilityReport, LlmError> {
         self.validate()?;
-        crate::runtime::option_validation::validate_transport_options(&self.data.options)?;
+        validate_transport_options(&self.data.options)?;
         let provider_id = self.provider_id()?.clone();
         let registration = self.runtime()?.provider_registration(&provider_id)?;
 

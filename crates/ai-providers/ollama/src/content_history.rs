@@ -1,9 +1,10 @@
 use super::{
     content::{NativeMessage, message_from_content_async},
-    content_media::AttachmentBudget,
+    content_media::{AttachmentBudget, add_media, normalize_media_type},
 };
 use llm::{ContentBlock, ConversationMessage, LlmError, ToolFailure, ToolOutput};
 use serde_json::json;
+use serde_json::to_string as to_json_string;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) async fn native_messages_from_history(
@@ -50,7 +51,7 @@ pub(crate) async fn native_messages_from_history_with_budget(
             .iter()
             .any(|block| matches!(block, ContentBlock::ToolResult { output } if !output.attachments().is_empty()))
     });
-    
+
     for (message_index, conversation_message) in history.iter().enumerate() {
         let mut message = message_from_content_async(
             conversation_message.role,
@@ -68,8 +69,8 @@ pub(crate) async fn native_messages_from_history_with_budget(
             {
                 if model_supports_images && Some(message_index) == most_recent_attachment_index {
                     for attachment in output.attachments() {
-                        if super::content_media::normalize_media_type(&attachment.media_type).starts_with("image/") {
-                            super::content_media::add_media(
+                        if normalize_media_type(&attachment.media_type).starts_with("image/") {
+                            add_media(
                                 &mut message,
                                 attachment_budget,
                                 &attachment.media_type,
@@ -116,7 +117,7 @@ pub(super) fn tool_output_content(output: &ToolOutput) -> Result<String, LlmErro
     if let Some(string) = value.as_str() {
         Ok(string.into())
     } else {
-        serde_json::to_string(&value).map_err(|error| LlmError::ProviderProtocol(error.to_string()))
+        to_json_string(&value).map_err(|error| LlmError::ProviderProtocol(error.to_string()))
     }
 }
 

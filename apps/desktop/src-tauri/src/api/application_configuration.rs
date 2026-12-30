@@ -1,9 +1,9 @@
 use crate::api::application_startup::StartupState;
 use application::ApplicationConfigurationUpdateStatus;
 use serde_json::Value;
-use tauri::State;
+use tauri::{State, command};
 
-#[tauri::command]
+#[command]
 pub async fn get_application_config_value_by_key(
     startup: State<'_, StartupState>,
     key: String,
@@ -11,7 +11,7 @@ pub async fn get_application_config_value_by_key(
     startup.resources().await?.configuration.get(&key).await
 }
 
-#[tauri::command]
+#[command]
 pub async fn set_application_config_value(
     startup: State<'_, StartupState>,
     key: String,

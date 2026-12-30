@@ -1,7 +1,13 @@
-use crate::{ApprovalDecision, ApprovalRequest, BoxFuture, LlmError};
+use crate::{ApprovalDecision, ApprovalRequest, BoxFuture, LlmError, policy_matching::normalize_command};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Arc};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
+use std::{
+    collections::BTreeSet,
+    fs,
+    ops::{BitOr, BitOrAssign},
+    path::PathBuf,
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -17,19 +23,19 @@ impl AllowedPermissions {
 }
 
 impl<'de> Deserialize<'de> for AllowedPermissions {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let bits = u8::deserialize(deserializer)?;
         let known_bits = Self::ALL_FILESYSTEM_ACCESS.0 | Self::ALL_USER_COMMANDS.0;
 
         if bits & !known_bits != 0 {
-            return Err(serde::de::Error::custom("unknown permission bits"));
+            return Err(DeError::custom("unknown permission bits"));
         }
 
         Ok(Self(bits))
     }
 }
 
-impl std::ops::BitOr for AllowedPermissions {
+impl BitOr for AllowedPermissions {
     type Output = Self;
 
     fn bitor(self, rhs: Self) -> Self {
@@ -37,7 +43,7 @@ impl std::ops::BitOr for AllowedPermissions {
     }
 }
 
-impl std::ops::BitOrAssign for AllowedPermissions {
+impl BitOrAssign for AllowedPermissions {
     fn bitor_assign(&mut self, rhs: Self) {
         self.0 |= rhs.0;
     }
@@ -102,7 +108,7 @@ impl CommandPattern {
     }
 
     pub fn matches_command(&self, program: &str, arguments: &[String]) -> bool {
-        self.matches(&crate::policy_matching::normalize_command(program, arguments))
+        self.matches(&normalize_command(program, arguments))
     }
 }
 
@@ -128,7 +134,7 @@ pub trait ToolAuthorizer: Send + Sync {
 pub struct RunPolicy {
     trusted_folders: Vec<TrustedFolder>,
     trusted_commands: Vec<CommandPattern>,
-    trusted_local_ports: std::collections::BTreeSet<u16>,
+    trusted_local_ports: BTreeSet<u16>,
     permissions: AllowedPermissions,
     deny_untrusted: bool,
     stream_approvals: bool,
@@ -175,7 +181,7 @@ impl RunPolicy {
         self
     }
 
-    pub fn trusted_local_ports(&self) -> &std::collections::BTreeSet<u16> {
+    pub fn trusted_local_ports(&self) -> &BTreeSet<u16> {
         &self.trusted_local_ports
     }
 
@@ -218,7 +224,7 @@ impl RunPolicy {
 
     pub(crate) fn add_trusted_folder(&mut self, mut folder: TrustedFolder) {
         if folder.path.is_absolute()
-            && let Ok(canonical_path) = std::fs::canonicalize(&folder.path)
+            && let Ok(canonical_path) = fs::canonicalize(&folder.path)
         {
             folder.path = canonical_path;
         }

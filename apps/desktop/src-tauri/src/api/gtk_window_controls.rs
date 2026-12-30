@@ -15,7 +15,7 @@ pub(crate) fn parse_gtk_window_controls(layout: Option<&str>) -> GtkWindowContro
                     names.push(name.to_owned());
                 }
             }
-            
+
             if index == 0 {
                 left_count = names.len();
             }
@@ -25,6 +25,6 @@ pub(crate) fn parse_gtk_window_controls(layout: Option<&str>) -> GtkWindowContro
     if names.is_empty() {
         names = vec!["minimize".into(), "maximize".into(), "close".into()];
     }
-    
+
     GtkWindowControls { names, left_count }
 }

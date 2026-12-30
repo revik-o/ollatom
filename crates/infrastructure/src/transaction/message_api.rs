@@ -1,7 +1,7 @@
 use super::InfrastructureTransaction;
 use crate::{
-    AttachmentInput, ChatId, InfrastructureResult, LlmAction, LlmActionDetails, LlmActionInput,
-    LlmActionStatusEventInput, Message, MessageId,
+    AttachmentInput, ChatId, InfrastructureResult, LlmAction, LlmActionDetails, LlmActionId, LlmActionInput,
+    LlmActionStatusEvent, LlmActionStatusEventInput, LlmMessageState, Message, MessageId, message_operations,
 };
 
 impl InfrastructureTransaction {
@@ -10,22 +10,22 @@ impl InfrastructureTransaction {
         message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::load_message_by_id(transaction, message_id.into()).await
+            message_operations::load_message_by_id(transaction, message_id.into()).await
         })
     }
 
     pub async fn get_chat_history(&mut self, chat_id: impl Into<ChatId>) -> InfrastructureResult<Vec<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::load_chat_history(transaction, chat_id.into()).await
+            message_operations::load_chat_history(transaction, chat_id.into()).await
         })
     }
 
     pub async fn get_llm_action_by_id(
         &mut self,
-        action_id: impl Into<crate::LlmActionId>,
+        action_id: impl Into<LlmActionId>,
     ) -> InfrastructureResult<Option<LlmAction>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::load_llm_action_by_id(transaction, action_id.into()).await
+            message_operations::load_llm_action_by_id(transaction, action_id.into()).await
         })
     }
 
@@ -34,7 +34,7 @@ impl InfrastructureTransaction {
         message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Vec<LlmAction>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::load_llm_actions_for_message(transaction, message_id.into()).await
+            message_operations::load_llm_actions_for_message(transaction, message_id.into()).await
         })
     }
 
@@ -45,13 +45,8 @@ impl InfrastructureTransaction {
         chat_id: impl Into<ChatId>,
     ) -> InfrastructureResult<Message> {
         execute_operation!(self, transaction, {
-            crate::message_operations::add_message_from_user(
-                transaction,
-                message_contents.into(),
-                attachments,
-                chat_id.into(),
-            )
-            .await
+            message_operations::add_message_from_user(transaction, message_contents.into(), attachments, chat_id.into())
+                .await
         })
     }
 
@@ -63,7 +58,7 @@ impl InfrastructureTransaction {
         chat_id: impl Into<ChatId>,
     ) -> InfrastructureResult<Message> {
         execute_operation!(self, transaction, {
-            crate::message_operations::add_message_from_llm(
+            message_operations::add_message_from_llm(
                 transaction,
                 message_contents.into(),
                 actions,
@@ -80,12 +75,7 @@ impl InfrastructureTransaction {
         message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::edit_message_from_user(
-                transaction,
-                new_message_contents.into(),
-                message_id.into(),
-            )
-            .await
+            message_operations::edit_message_from_user(transaction, new_message_contents.into(), message_id.into()).await
         })
     }
 
@@ -94,7 +84,7 @@ impl InfrastructureTransaction {
         message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::delete_message_from_user(transaction, message_id.into()).await
+            message_operations::delete_message_from_user(transaction, message_id.into()).await
         })
     }
 
@@ -104,7 +94,7 @@ impl InfrastructureTransaction {
         user_message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Message> {
         execute_operation!(self, transaction, {
-            crate::message_operations::begin_llm_message(transaction, chat_id.into(), user_message_id.into()).await
+            message_operations::begin_llm_message(transaction, chat_id.into(), user_message_id.into()).await
         })
     }
 
@@ -116,7 +106,7 @@ impl InfrastructureTransaction {
         initial_status_event: LlmActionStatusEventInput,
     ) -> InfrastructureResult<LlmAction> {
         execute_operation!(self, transaction, {
-            crate::message_operations::add_llm_action_to_message(
+            message_operations::add_llm_action_to_message(
                 transaction,
                 message_id.into(),
                 summary,
@@ -129,12 +119,11 @@ impl InfrastructureTransaction {
 
     pub async fn append_llm_action_status_event(
         &mut self,
-        llm_action_id: impl Into<crate::LlmActionId>,
+        llm_action_id: impl Into<LlmActionId>,
         status_event: LlmActionStatusEventInput,
-    ) -> InfrastructureResult<crate::LlmActionStatusEvent> {
+    ) -> InfrastructureResult<LlmActionStatusEvent> {
         execute_operation!(self, transaction, {
-            crate::message_operations::append_llm_action_status_event(transaction, llm_action_id.into(), status_event)
-                .await
+            message_operations::append_llm_action_status_event(transaction, llm_action_id.into(), status_event).await
         })
     }
 
@@ -144,12 +133,8 @@ impl InfrastructureTransaction {
         completed_message_contents: impl Into<String>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::complete_llm_message(
-                transaction,
-                message_id.into(),
-                completed_message_contents.into(),
-            )
-            .await
+            message_operations::complete_llm_message(transaction, message_id.into(), completed_message_contents.into())
+                .await
         })
     }
 
@@ -159,10 +144,10 @@ impl InfrastructureTransaction {
         failure_message_contents: impl Into<String>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::finish_llm_message_unsuccessfully(
+            message_operations::finish_llm_message_unsuccessfully(
                 transaction,
                 message_id.into(),
-                crate::LlmMessageState::Failed,
+                LlmMessageState::Failed,
                 failure_message_contents.into(),
             )
             .await
@@ -174,10 +159,10 @@ impl InfrastructureTransaction {
         message_id: impl Into<MessageId>,
     ) -> InfrastructureResult<Option<Message>> {
         execute_operation!(self, transaction, {
-            crate::message_operations::finish_llm_message_unsuccessfully(
+            message_operations::finish_llm_message_unsuccessfully(
                 transaction,
                 message_id.into(),
-                crate::LlmMessageState::Cancelled,
+                LlmMessageState::Cancelled,
                 String::new(),
             )
             .await

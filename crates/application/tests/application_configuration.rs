@@ -1,5 +1,10 @@
-use application::validate_application_configuration_value;
+use application::{
+    APPLICATION_CONFIGURATION_FILE_NAME, ApplicationConfiguration, validate_application_configuration_value,
+};
 use serde_json::Value;
+use std::fs;
+use tempfile::tempdir;
+use tokio::test as async_test;
 
 #[test]
 fn accepts_string_and_number_application_configuration_values() {
@@ -13,17 +18,15 @@ fn rejects_other_application_configuration_value_types() {
     assert!(validate_application_configuration_value(Value::Null).is_err());
 }
 
-#[tokio::test]
+#[async_test]
 async fn configuration_reads_existing_structured_values_but_enforces_scalar_updates() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::write(
-        directory.path().join(application::APPLICATION_CONFIGURATION_FILE_NAME),
+    let directory = tempdir().unwrap();
+    fs::write(
+        directory.path().join(APPLICATION_CONFIGURATION_FILE_NAME),
         "enabled: true\n",
     )
     .unwrap();
-    let configuration = application::ApplicationConfiguration::open(directory.path())
-        .await
-        .unwrap();
+    let configuration = ApplicationConfiguration::open(directory.path()).await.unwrap();
     assert_eq!(configuration.get("enabled").await.unwrap(), true);
     assert!(configuration.get("missing").await.unwrap_err().contains("missing"));
     assert!(configuration.set("enabled".into(), Value::Bool(false)).await.is_err());

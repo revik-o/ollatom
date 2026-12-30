@@ -1,6 +1,11 @@
 use super::*;
+#[cfg(unix)]
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::{PermissionsExt, symlink};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn creates_folders_and_files_and_reads_written_content() {
     let temporary_directory = tempdir().unwrap();
     let documents_directory_path = create_folder("documents", temporary_directory.path()).await.unwrap();
@@ -18,7 +23,7 @@ async fn creates_folders_and_files_and_reads_written_content() {
     assert_eq!(file_pointer.read_bytes().await.unwrap(), b"first second".to_vec());
 }
 
-#[tokio::test]
+#[async_test]
 async fn opening_an_existing_file_does_not_truncate_it() {
     let temporary_directory = tempdir().unwrap();
     create_file("example.txt", temporary_directory.path())
@@ -34,38 +39,31 @@ async fn opening_an_existing_file_does_not_truncate_it() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn created_files_have_owner_only_permissions() {
-    use std::os::unix::fs::PermissionsExt;
-
     let temporary_directory = tempdir().unwrap();
     let file_path = temporary_directory.path().join("private.txt");
 
     create_file("private.txt", temporary_directory.path()).await.unwrap();
 
-    assert_eq!(
-        std::fs::metadata(file_path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(fs::metadata(file_path).unwrap().permissions().mode() & 0o777, 0o600);
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn create_file_rejects_symlinks_without_modifying_the_target() {
-    use std::os::unix::fs::symlink;
-
     let temporary_directory = tempdir().unwrap();
     let target_path = temporary_directory.path().join("target.txt");
     let link_path = temporary_directory.path().join("link.txt");
-    std::fs::write(&target_path, "preserve this file").unwrap();
+    fs::write(&target_path, "preserve this file").unwrap();
     symlink(&target_path, &link_path).unwrap();
 
     assert!(create_file("link.txt", temporary_directory.path()).await.is_err());
-    assert_eq!(std::fs::read_to_string(&target_path).unwrap(), "preserve this file");
-    assert!(std::fs::symlink_metadata(link_path).unwrap().file_type().is_symlink());
+    assert_eq!(fs::read_to_string(&target_path).unwrap(), "preserve this file");
+    assert!(fs::symlink_metadata(link_path).unwrap().file_type().is_symlink());
 }
 
-#[tokio::test]
+#[async_test]
 async fn rejects_entry_names_that_escape_the_parent_directory() {
     let temporary_directory = tempdir().unwrap();
     let result = create_file("../outside.txt", temporary_directory.path()).await;
@@ -76,7 +74,7 @@ async fn rejects_entry_names_that_escape_the_parent_directory() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn invalid_file_name_does_not_create_parent_directory() {
     let temporary_directory = tempdir().unwrap();
     let missing_parent = temporary_directory.path().join("missing");
@@ -85,7 +83,7 @@ async fn invalid_file_name_does_not_create_parent_directory() {
     assert!(!missing_parent.exists());
 }
 
-#[tokio::test]
+#[async_test]
 async fn atomically_replaces_file_contents() {
     let temporary_directory = tempdir().unwrap();
     let file_pointer = create_file("example.txt", temporary_directory.path()).await.unwrap();
@@ -101,7 +99,7 @@ async fn atomically_replaces_file_contents() {
     assert_eq!(file_pointer.read_text().await.unwrap(), "new contents");
 }
 
-#[tokio::test]
+#[async_test]
 async fn atomically_replaces_binary_file_contents() {
     let temporary_directory = tempdir().unwrap();
     let file_pointer = create_file("example.bin", temporary_directory.path()).await.unwrap();
@@ -117,7 +115,7 @@ async fn atomically_replaces_binary_file_contents() {
     assert_eq!(file_pointer.read_bytes().await.unwrap(), b"new bytes".to_vec());
 }
 
-#[tokio::test]
+#[async_test]
 async fn bounded_read_rejects_content_beyond_limit() {
     let temporary_directory = tempdir().unwrap();
     let file_pointer = create_file("example.txt", temporary_directory.path()).await.unwrap();
@@ -129,7 +127,7 @@ async fn bounded_read_rejects_content_beyond_limit() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn workspace_rejects_absolute_and_parent_paths() {
     let temporary_directory = tempdir().unwrap();
     let workspace = WorkspaceDirectory::open(temporary_directory.path()).await.unwrap();
@@ -145,13 +143,11 @@ async fn workspace_rejects_absolute_and_parent_paths() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn workspace_read_rejects_symlink_components() {
-    use std::os::unix::fs::symlink;
-
     let temporary_directory = tempdir().unwrap();
     let outside_directory = tempdir().unwrap();
-    std::fs::write(outside_directory.path().join("secret"), b"secret").unwrap();
+    fs::write(outside_directory.path().join("secret"), b"secret").unwrap();
     symlink(outside_directory.path(), temporary_directory.path().join("link")).unwrap();
     let workspace = WorkspaceDirectory::open(temporary_directory.path()).await.unwrap();
     let file = workspace.file("link/secret").unwrap();

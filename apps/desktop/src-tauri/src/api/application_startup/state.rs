@@ -1,9 +1,12 @@
-use super::*;
+#[cfg(target_os = "linux")]
+use super::gtk::window_controls_side;
+use super::{AppContext, Arc, BackdropKind, Mutex, StartupResources, StartupSnapshot, StartupState};
+use tokio::sync::watch::Sender;
 
 impl StartupState {
     pub(crate) fn new(snapshot: StartupSnapshot) -> Self {
         Self {
-            resources: watch::Sender::new(None),
+            resources: Sender::new(None),
             snapshot: Mutex::new(snapshot),
         }
     }
@@ -59,7 +62,7 @@ impl StartupState {
             .map_err(|_| "window startup state is unavailable".to_owned())?;
 
         snapshot.chrome.left_control_count = left_control_count;
-        snapshot.chrome.controls_side = gtk::window_controls_side(left_control_count);
+        snapshot.chrome.controls_side = window_controls_side(left_control_count);
         snapshot.chrome.controls = controls;
 
         Ok(snapshot.clone())

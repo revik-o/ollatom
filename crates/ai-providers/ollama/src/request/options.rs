@@ -1,3 +1,7 @@
+use crate::{
+    metadata::extract_reasoning_capabilities,
+    metadata_values::{NativeCapabilities, model_info_value},
+};
 use llm::{
     CapabilitySupport, ContextOverflowPolicy, GranularReasoningDefault, LlmError, LocalOptionPhase, ModelProfileCatalog,
     ModelThinkingMode, OptionHandlingMode, ProviderRunRequest, ReasoningControlCapabilities, ReasoningMode,
@@ -124,7 +128,7 @@ fn resolve_native_gpu_layers(model_details: &Value, gpu_usage_percentage: u8) ->
 
     let total_block_count = model_details
         .get("model_info")
-        .and_then(|model_info| crate::metadata_values::model_info_value(model_info, "block_count"))
+        .and_then(|model_info| model_info_value(model_info, "block_count"))
         .and_then(Value::as_u64)?;
 
     if total_block_count == 0 {
@@ -162,7 +166,7 @@ fn resolve_native_think_parameter(
     catalog: &ModelProfileCatalog,
     warnings: &mut Vec<String>,
 ) -> Result<(Option<Value>, bool), LlmError> {
-    let capabilities = crate::metadata::extract_reasoning_capabilities(model_details).value;
+    let capabilities = extract_reasoning_capabilities(model_details).value;
     let reasoning_mode = &request.options.reasoning.mode;
 
     let reasoning_mode_support = capabilities
@@ -210,7 +214,7 @@ fn default_thinking_enabled(
 ) -> bool {
     match capabilities {
         None => {
-            let native_capabilities = crate::metadata_values::NativeCapabilities::from_model(model_details);
+            let native_capabilities = NativeCapabilities::from_model(model_details);
             match native_capabilities.support_for("thinking") {
                 CapabilitySupport::Supported => true,
                 CapabilitySupport::Unsupported => false,

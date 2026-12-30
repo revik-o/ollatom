@@ -7,7 +7,7 @@ use crate::open_or_create_owner_only_file;
 use std::io::Error;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use tokio::fs;
+use tokio::{fs, task::spawn_blocking};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilePointer {
@@ -112,7 +112,7 @@ pub async fn create_file(
         .map_err(|source| FilesystemError::from_input_output_operation(directory_path, source))?;
 
     let path = file_path.clone();
-    tokio::task::spawn_blocking(move || open_or_create_owner_only_file(&path))
+    spawn_blocking(move || open_or_create_owner_only_file(&path))
         .await
         .map_err(|source| FilesystemError::throw_filesystem_operation_task_failed(&file_path, source))?
         .map_err(|source| FilesystemError::from_input_output_operation(&file_path, source))?;

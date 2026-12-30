@@ -1,6 +1,6 @@
 use super::super::metadata::{NativeModelListEntry, NativeModelListResponse};
 use super::*;
-use llm::TransportOptions;
+use llm::{LlmError, ModelId, StopToken, TransportOptions};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -13,14 +13,14 @@ impl OllamaProvider {
     pub(crate) async fn fetch_model_tags(
         &self,
         transport: &TransportOptions,
-    ) -> Result<Vec<NativeModelListEntry>, llm::LlmError> {
+    ) -> Result<Vec<NativeModelListEntry>, LlmError> {
         self.fetch_model_list("api/tags", transport).await
     }
 
     pub(crate) async fn fetch_running_models(
         &self,
         transport: &TransportOptions,
-    ) -> Result<Vec<NativeModelListEntry>, llm::LlmError> {
+    ) -> Result<Vec<NativeModelListEntry>, LlmError> {
         self.fetch_model_list("api/ps", transport).await
     }
 
@@ -28,7 +28,7 @@ impl OllamaProvider {
         &self,
         endpoint_path: &str,
         transport: &TransportOptions,
-    ) -> Result<Vec<NativeModelListEntry>, llm::LlmError> {
+    ) -> Result<Vec<NativeModelListEntry>, LlmError> {
         let response = self
             .send_discovery_request(Method::GET, endpoint_path, transport, None)
             .await?;
@@ -38,10 +38,10 @@ impl OllamaProvider {
 
     pub(crate) async fn fetch_model_details(
         &self,
-        model: &llm::ModelId,
+        model: &ModelId,
         verbose: bool,
         transport: &TransportOptions,
-    ) -> Result<Value, llm::LlmError> {
+    ) -> Result<Value, LlmError> {
         let response = self
             .send_discovery_request(
                 Method::POST,
@@ -54,7 +54,7 @@ impl OllamaProvider {
         validate_model_details_response(Self::read_json::<Value>(response, Some(model)).await?)
     }
 
-    pub(crate) async fn fetch_server_version(&self, transport: &TransportOptions) -> Result<String, llm::LlmError> {
+    pub(crate) async fn fetch_server_version(&self, transport: &TransportOptions) -> Result<String, LlmError> {
         let response = self
             .send_discovery_request(Method::GET, "api/version", transport, None)
             .await?;
@@ -70,7 +70,7 @@ impl OllamaProvider {
         path: &str,
         transport: &TransportOptions,
         body: Option<Value>,
-    ) -> Result<Response, llm::LlmError> {
+    ) -> Result<Response, LlmError> {
         transport.validate()?;
 
         let request = if let Some(connection_timeout_milliseconds) = transport.connect_timeout_ms {
@@ -95,11 +95,11 @@ impl OllamaProvider {
 
     pub(crate) async fn fetch_model_details_with_stop(
         &self,
-        model: &llm::ModelId,
+        model: &ModelId,
         verbose: bool,
-        stop: &llm::StopToken,
+        stop: &StopToken,
         connection_timeout: Option<Duration>,
-    ) -> Result<Value, llm::LlmError> {
+    ) -> Result<Value, LlmError> {
         let request = if let Some(timeout) = connection_timeout {
             self.request_with_connection_timeout(Method::POST, "api/show", timeout)?
         } else {

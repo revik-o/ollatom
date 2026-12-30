@@ -1,4 +1,4 @@
-use reqwest::Response;
+use reqwest::{Error as RequestError, Response};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -6,7 +6,7 @@ pub enum BoundedHttpBodyError {
     #[error("HTTP response exceeded the maximum supported size")]
     SizeLimitExceeded,
     #[error("HTTP response body failed: {0}")]
-    Transport(#[from] reqwest::Error),
+    Transport(#[from] RequestError),
 }
 
 pub async fn read_bounded_response_bytes(

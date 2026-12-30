@@ -1,14 +1,14 @@
+pub(crate) mod identifiers;
+
 use super::super::YamlConfigurationError;
 use super::{
     ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitRegistry, ConfigurationCommitStatus,
 };
 use filesystem::CommitCompletion;
-use std::path::Path;
+pub(super) use identifiers::next_configuration_commit_identifier;
+use std::{io, path::Path};
 use tokio::sync::watch;
 
-pub(crate) mod identifiers;
-
-pub(super) use identifiers::next_configuration_commit_identifier;
 pub(crate) const MAX_UNACKNOWLEDGED_CONFIGURATION_COMMITS: usize = 1_024;
 
 impl ConfigurationCommitHandle {
@@ -44,7 +44,7 @@ impl ConfigurationCommitRegistry {
     > {
         let mut statuses = self.statuses.lock().map_err(|_| YamlConfigurationError::Coordination {
             path: file_path.to_owned(),
-            source: std::io::Error::other("commit result registry is poisoned"),
+            source: io::Error::other("commit result registry is poisoned"),
         })?;
 
         if statuses.len() >= MAX_UNACKNOWLEDGED_CONFIGURATION_COMMITS {
@@ -70,7 +70,7 @@ impl ConfigurationCommitRegistry {
     ) -> Result<Option<ConfigurationCommitStatus>, YamlConfigurationError> {
         let statuses = self.statuses.lock().map_err(|_| YamlConfigurationError::Coordination {
             path: file_path.to_owned(),
-            source: std::io::Error::other("commit result registry is poisoned"),
+            source: io::Error::other("commit result registry is poisoned"),
         })?;
 
         Ok(statuses.get(&operation_identifier).map(CommitCompletion::status))
@@ -83,7 +83,7 @@ impl ConfigurationCommitRegistry {
     ) -> Result<Option<ConfigurationCommitStatus>, YamlConfigurationError> {
         let mut statuses = self.statuses.lock().map_err(|_| YamlConfigurationError::Coordination {
             path: file_path.to_owned(),
-            source: std::io::Error::other("commit result registry is poisoned"),
+            source: io::Error::other("commit result registry is poisoned"),
         })?;
 
         let Some(status) = statuses.get(&operation_identifier).map(CommitCompletion::status) else {

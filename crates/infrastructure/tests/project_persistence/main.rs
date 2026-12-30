@@ -4,17 +4,20 @@ mod support;
 use infrastructure::{
     ExecutionSettingsUpdate, InfrastructureErrorKind, ProjectId, ProjectInitializationParameters, ProjectUpdateOptions,
 };
-use std::path::{Component, Path, PathBuf};
+use std::{
+    env, fs,
+    path::{Component, Path, PathBuf},
+};
 use support::{TestInfrastructure, create_initialized_test_infrastructure};
 
 fn create_project_directory(test_infrastructure: &TestInfrastructure, name: &str) -> PathBuf {
     let project_path = test_infrastructure.temporary_directory.path().join(name);
-    std::fs::create_dir(&project_path).unwrap();
+    fs::create_dir(&project_path).unwrap();
     project_path
 }
 
 fn relative_path_from_current_directory(target_path: &Path) -> PathBuf {
-    let current_directory = std::env::current_dir().unwrap();
+    let current_directory = env::current_dir().unwrap();
     let current_components = current_directory.components().collect::<Vec<_>>();
     let target_components = target_path.components().collect::<Vec<_>>();
     let shared_component_count = current_components

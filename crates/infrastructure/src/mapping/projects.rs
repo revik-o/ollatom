@@ -3,6 +3,7 @@ use super::settings::map_execution_settings;
 use crate::database::parse_timestamp;
 use crate::{InfrastructureResult, Project, ProjectFilesystemIdentity};
 use sqlx::sqlite::SqliteRow;
+use std::path::PathBuf;
 
 pub(crate) fn map_project_row(database_row: &SqliteRow) -> InfrastructureResult<Project> {
     let filesystem_identity_kind: &str = read_column(database_row, "filesystem_identity_kind")?;
@@ -44,10 +45,7 @@ pub(crate) fn map_project_row(database_row: &SqliteRow) -> InfrastructureResult<
     Ok(Project {
         id: read_column(database_row, "id")?,
         name: read_column(database_row, "name")?,
-        canonical_directory_path: std::path::PathBuf::from(read_column::<String>(
-            database_row,
-            "canonical_directory_path",
-        )?),
+        canonical_directory_path: PathBuf::from(read_column::<String>(database_row, "canonical_directory_path")?),
         filesystem_identity,
         execution_settings: map_execution_settings(database_row)?,
         created_at: parse_timestamp(read_column::<&str>(database_row, "created_at")?)?,

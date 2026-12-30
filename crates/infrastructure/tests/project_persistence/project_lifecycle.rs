@@ -1,6 +1,8 @@
 use super::*;
+use std::fs;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn creates_gets_updates_and_deletes_project() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let project_path = create_project_directory(&test_infrastructure, "project");
@@ -26,7 +28,7 @@ async fn creates_gets_updates_and_deletes_project() {
         project.id
     );
 
-    std::fs::rename(&project_path, &moved_project_path).unwrap();
+    fs::rename(&project_path, &moved_project_path).unwrap();
     let updated_project = test_infrastructure
         .infrastructure
         .execute_db_actions(async |transaction| {
@@ -52,7 +54,7 @@ async fn creates_gets_updates_and_deletes_project() {
     assert_eq!(updated_project.name, "Updated project");
     assert_eq!(
         updated_project.canonical_directory_path,
-        std::fs::canonicalize(&moved_project_path).unwrap()
+        fs::canonicalize(&moved_project_path).unwrap()
     );
     assert_eq!(updated_project.filesystem_identity, project.filesystem_identity);
     assert!(updated_project.execution_settings.large_language_model_thinking_enabled);
@@ -98,7 +100,7 @@ async fn creates_gets_updates_and_deletes_project() {
     assert_eq!(deleted_by_id.unwrap().id, project_for_id_deletion.id);
 }
 
-#[tokio::test]
+#[async_test]
 async fn project_settings_are_updated_independently() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let project_path = create_project_directory(&test_infrastructure, "settings");

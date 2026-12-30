@@ -4,9 +4,10 @@ use super::{
     tool_support,
 };
 use crate::{AuthorizationGrant, BoxFuture, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan};
-use os::{BackgroundProcessHandle, BackgroundProcessSnapshot};
+use os::{BackgroundProcessHandle, BackgroundProcessSnapshot, CommandError, start_background_command};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, mem, sync::Arc, time::Duration};
+use tokio::time::timeout;
 
 const MAXIMUM_BACKGROUND_PROCESS_COUNT: usize = 2;
 const DEFAULT_READINESS_TIMEOUT_MILLISECONDS: u64 = 15_000;
@@ -20,8 +21,8 @@ pub(crate) struct BackgroundProcesses {
 
 impl BackgroundProcesses {
     pub(crate) async fn shutdown_all(&mut self) {
-        for (_, mut background_process) in std::mem::take(&mut self.processes) {
-            let _ = tokio::time::timeout(Duration::from_secs(6), background_process.stop()).await;
+        for (_, mut background_process) in mem::take(&mut self.processes) {
+            let _ = timeout(Duration::from_secs(6), background_process.stop()).await;
         }
     }
 
@@ -98,7 +99,7 @@ impl Tool for BackgroundCommandTool {
                 .unwrap_or(DEFAULT_READINESS_TIMEOUT_MILLISECONDS);
             let normalized_arguments =
                 json!({"program": program, "arguments": arguments, "ready_timeout_ms": readiness_timeout});
-                
+
             Ok(tool_support::create_tool_plan(
                 tool_call,
                 normalized_arguments,
@@ -151,7 +152,7 @@ impl Tool for BackgroundCommandTool {
 
                     let process_identifier = background_processes.next_identifier()?;
 
-                    let mut background_process = os::start_background_command(
+                    let mut background_process = start_background_command(
                         configuration.root_directory(),
                         program,
                         arguments,
@@ -257,6 +258,6 @@ fn snapshot_content(
     content
 }
 
-fn command_error(command_error: os::CommandError) -> ToolFailure {
+fn command_error(command_error: CommandError) -> ToolFailure {
     ToolFailure::Execution(command_error.to_string())
 }

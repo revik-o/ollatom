@@ -2,12 +2,14 @@ use super::super::{WorkspaceFile, WorkspaceRelativePath, io_error, map_open_erro
 use crate::FilesystemError;
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
-use std::ffi::OsString;
-use std::io::Error;
-use std::io::ErrorKind;
-use std::io::{Read, Write};
-use std::path::{Component, PathBuf};
-use tokio::task::JoinError;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use rustix::fs::{RenameFlags, renameat_with};
+use std::{
+    ffi::OsString,
+    io::{self, ErrorKind, Read, Write},
+    path::{Component, PathBuf},
+};
+use tokio::task::{JoinError, spawn_blocking};
 
 impl WorkspaceFile {
     pub fn relative_path(&self) -> &WorkspaceRelativePath {
@@ -25,7 +27,7 @@ impl WorkspaceFile {
     pub async fn read_regular_file_bytes_bounded(&self, maximum_byte_count: u64) -> Result<Vec<u8>, FilesystemError> {
         let this = self.clone();
 
-        tokio::task::spawn_blocking(move || this.read_bounded_blocking(maximum_byte_count))
+        spawn_blocking(move || this.read_bounded_blocking(maximum_byte_count))
             .await
             .map_err(|source| self.operation_task_failed(source))?
     }
@@ -34,7 +36,7 @@ impl WorkspaceFile {
         let bytes = self.read_regular_file_bytes_bounded(maximum_byte_count).await?;
 
         String::from_utf8(bytes)
-            .map_err(|source| io_error(&self.relative_path.0, Error::new(ErrorKind::InvalidData, source)))
+            .map_err(|source| io_error(&self.relative_path.0, io::Error::new(ErrorKind::InvalidData, source)))
     }
 
     pub async fn write_regular_file_bytes(&self, contents: Vec<u8>) -> Result<(), FilesystemError> {
@@ -48,7 +50,7 @@ impl WorkspaceFile {
     pub async fn create_directory_all(&self) -> Result<(), FilesystemError> {
         let this = self.clone();
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let mut directory = this
                 .workspace_directory
                 .directory
@@ -87,7 +89,7 @@ impl WorkspaceFile {
     pub async fn remove_entry(&self) -> Result<(), FilesystemError> {
         let this = self.clone();
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let (parent, name) = this.open_parent()?;
             let metadata = parent
                 .symlink_metadata(&name)
@@ -117,7 +119,7 @@ impl WorkspaceFile {
         let source = self.clone();
         let destination = destination.clone();
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let (source_parent, source_name) = source.open_parent()?;
             let (destination_parent, destination_name) = destination.open_parent()?;
 
@@ -178,7 +180,7 @@ impl WorkspaceFile {
     async fn write_regular_file_bytes_with_mode(&self, contents: Vec<u8>, append: bool) -> Result<(), FilesystemError> {
         let this = self.clone();
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let (parent, name) = this.open_parent()?;
             let mut options = OpenOptions::new();
 
@@ -246,13 +248,13 @@ fn rename_entry_without_replacement(
     source_name: &OsString,
     destination_parent: &Dir,
     destination_name: &OsString,
-) -> std::io::Result<()> {
-    rustix::fs::renameat_with(
+) -> io::Result<()> {
+    renameat_with(
         source_parent,
         source_name,
         destination_parent,
         destination_name,
-        rustix::fs::RenameFlags::NOREPLACE,
+        RenameFlags::NOREPLACE,
     )
     .map_err(Into::into)
 }
@@ -263,7 +265,7 @@ fn rename_entry_without_replacement(
     source_name: &OsString,
     destination_parent: &Dir,
     destination_name: &OsString,
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     source_parent.hard_link(source_name, destination_parent, destination_name)?;
 
     if let Err(source_error) = source_parent.remove_file(source_name) {

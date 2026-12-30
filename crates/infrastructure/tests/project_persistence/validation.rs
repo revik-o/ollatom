@@ -1,6 +1,7 @@
 use super::*;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn project_entity_and_id_setters_validate_values_and_missing_targets() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let project_path = create_project_directory(&test_infrastructure, "setters");

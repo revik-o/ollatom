@@ -1,4 +1,6 @@
 use super::*;
+use crate::LlmMessageMetadata;
+use sqlx::{query, query_scalar};
 
 pub(crate) async fn add_message_from_llm(
     database_transaction: &mut Transaction<'static, Sqlite>,
@@ -90,7 +92,7 @@ pub(crate) async fn complete_llm_message(
 
     validate_in_progress_llm_message(&message)?;
 
-    let action_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_actions WHERE message_id = ?")
+    let action_count: i64 = query_scalar("SELECT COUNT(*) FROM llm_actions WHERE message_id = ?")
         .bind(message_id)
         .fetch_one(&mut **database_transaction)
         .await
@@ -145,7 +147,7 @@ pub(crate) async fn insert_llm_message(
     let created_at = OffsetDateTime::now_utc();
     let created_at_text = format_timestamp(created_at)?;
 
-    sqlx::query(
+    query(
         "INSERT INTO messages (id, chat_id, sequence_number, role, contents, user_revision_group_id, user_revision_number, llm_reply_to_user_message_id, llm_response_round_number, llm_message_state, validity, created_at, updated_at, deprecated_at) VALUES (?, ?, ?, 'llm', ?, NULL, NULL, ?, ?, ?, 'active', ?, NULL, NULL)",
     )
     .bind(message_id)
@@ -166,7 +168,7 @@ pub(crate) async fn insert_llm_message(
         sequence_number,
         contents: message_contents,
         attachments: Vec::new(),
-        role_metadata: MessageRoleMetadata::Llm(crate::LlmMessageMetadata {
+        role_metadata: MessageRoleMetadata::Llm(LlmMessageMetadata {
             llm_reply_to_user_message_id: user_message_id,
             llm_response_round_number: response_round_number,
             llm_message_state,
@@ -186,7 +188,7 @@ pub(crate) async fn update_llm_message_state(
 ) -> InfrastructureResult<()> {
     let updated_at_text = format_timestamp(OffsetDateTime::now_utc())?;
 
-    let result = sqlx::query("UPDATE messages SET contents = ?, llm_message_state = ?, updated_at = ? WHERE id = ? AND role = 'llm' AND validity = 'active' AND llm_message_state = 'in_progress'")
+    let result = query("UPDATE messages SET contents = ?, llm_message_state = ?, updated_at = ? WHERE id = ? AND role = 'llm' AND validity = 'active' AND llm_message_state = 'in_progress'")
         .bind(final_message_contents)
         .bind(llm_message_state_text(final_state))
         .bind(updated_at_text)

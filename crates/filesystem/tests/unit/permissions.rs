@@ -1,22 +1,31 @@
-use crate::permissions::*;
-use std::fs::File;
-use std::path::Path;
+use crate::file::create_file;
+use crate::permissions::{
+    open_or_create_owner_only_file, restrict_directory_to_current_user, windows_file_access, windows_file_attribute,
+};
+use std::{
+    fs::{self, File, OpenOptions},
+    os::windows::fs::OpenOptionsExt,
+    path::Path,
+};
+use tempfile::tempdir;
+use tokio::test as async_test;
+use windows_permissions::{
+    LocalBox, Sid,
+    constants::{AccessRights, AceFlags, AceType, SeObjectType, SecurityInformation},
+    utilities::current_process_sid,
+    wrappers::GetSecurityInfo,
+};
 
 const FILE_SHARE_DELETE: u32 = 0x0000_0004;
 
-use std::os::windows::fs::OpenOptionsExt;
-use windows_permissions::constants::{AccessRights, AceFlags, AceType, SeObjectType, SecurityInformation};
-use windows_permissions::wrappers::GetSecurityInfo;
-use windows_permissions::{LocalBox, Sid};
-
 #[test]
 fn private_directory_and_file_acl_grant_only_user_and_system() {
-    let temporary_directory = tempfile::tempdir().unwrap();
+    let temporary_directory = tempdir().unwrap();
     let private_directory = temporary_directory.path().join("private");
-    std::fs::create_dir(&private_directory).unwrap();
+    fs::create_dir(&private_directory).unwrap();
     restrict_directory_to_current_user(&private_directory).unwrap();
 
-    let mut directory_options = std::fs::OpenOptions::new();
+    let mut directory_options = OpenOptions::new();
     directory_options
         .read(true)
         .access_mode(windows_file_access::READ_CONTROL)
@@ -30,12 +39,10 @@ fn private_directory_and_file_acl_grant_only_user_and_system() {
     assert_private_acl(&private_file, false);
 }
 
-#[tokio::test]
+#[async_test]
 async fn created_and_atomically_replaced_files_keep_private_acl() {
-    let temporary_directory = tempfile::tempdir().unwrap();
-    let file_pointer = crate::file::create_file("private.txt", temporary_directory.path())
-        .await
-        .unwrap();
+    let temporary_directory = tempdir().unwrap();
+    let file_pointer = create_file("private.txt", temporary_directory.path()).await.unwrap();
     let file_path = temporary_directory.path().join("private.txt");
 
     let created_file = open_file_for_acl_verification(&file_path);
@@ -49,9 +56,7 @@ async fn created_and_atomically_replaced_files_keep_private_acl() {
 }
 
 fn open_file_for_acl_verification(file_path: &Path) -> File {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    let mut file_options = std::fs::OpenOptions::new();
+    let mut file_options = OpenOptions::new();
     file_options
         .read(true)
         .access_mode(windows_file_access::READ_CONTROL)
@@ -60,7 +65,7 @@ fn open_file_for_acl_verification(file_path: &Path) -> File {
 }
 
 fn assert_private_acl(file: &File, is_directory: bool) {
-    let current_user_sid = windows_permissions::utilities::current_process_sid().unwrap();
+    let current_user_sid = current_process_sid().unwrap();
     let system_sid: LocalBox<Sid> = "S-1-5-18".parse().unwrap();
     let descriptor = GetSecurityInfo(
         file,

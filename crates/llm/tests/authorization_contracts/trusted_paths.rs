@@ -1,6 +1,7 @@
 use super::*;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn explicit_denials_are_returned_to_the_model() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_protected_tool(
@@ -29,7 +30,7 @@ async fn explicit_denials_are_returned_to_the_model() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn trusted_folders_authorize_paths_beneath_the_trusted_root() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_protected_tool(
@@ -56,7 +57,7 @@ async fn trusted_folders_authorize_paths_beneath_the_trusted_root() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[async_test]
 async fn approval_callbacks_can_authorize_paths_outside_trusted_roots() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_protected_tool(

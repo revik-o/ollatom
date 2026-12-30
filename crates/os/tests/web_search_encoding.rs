@@ -2,8 +2,8 @@
 
 #[path = "../src/web_search/mod.rs"]
 mod web_search;
-pub use os::{BoundedHttpBodyError, read_bounded_response_bytes};
 
+pub use os::{BoundedHttpBodyError, read_bounded_response_bytes};
 use web_search::{WebSearchError, build_search_target_url, decode_response_body};
 
 #[test]

@@ -1,16 +1,18 @@
 use super::ModelRunState;
 use crate::{
-    content::NativeTool,
+    content::{NativeTool, NativeToolFunction},
     content_history::native_messages_from_history,
+    metadata_values::{NativeCapabilities, parse_unsigned_integer},
+    models::select_model_entry,
     provider::OllamaProvider,
     request::{
         RequestOptions, build_options, context_input_limit, model_parameter_context_length, validate_model_features,
     },
     run_request::{ConversationHistory, optimize_context_if_needed},
 };
-use llm::{ControlledFutureOutcome, LlmError, ProviderRunHost, ProviderRunRequest, RunEvent, StopToken};
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use llm::{ControlledFutureOutcome, LlmError, ModelId, ProviderRunHost, ProviderRunRequest, RunEvent, StopToken};
+use serde_json::json;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 pub(crate) async fn prepare_model_run(
     provider: &OllamaProvider,
@@ -23,17 +25,12 @@ pub(crate) async fn prepare_model_run(
             &request.model,
             false,
             stop,
-            request
-                .options
-                .transport
-                .connect_timeout_ms
-                .map(std::time::Duration::from_millis),
+            request.options.transport.connect_timeout_ms.map(Duration::from_millis),
         )
         .await?;
 
     validate_model_features(&model_details, request)?;
-    let model_supports_images =
-        crate::metadata_values::NativeCapabilities::from_model(&model_details).contains("vision");
+    let model_supports_images = NativeCapabilities::from_model(&model_details).contains("vision");
     host.set_model_supports_images(model_supports_images);
 
     let RequestOptions {
@@ -62,7 +59,7 @@ pub(crate) async fn prepare_model_run(
         && runtime_context_length.is_none()
         && let Some(limit) = input_token_limit
     {
-        native_options.insert("num_ctx".into(), serde_json::json!(limit));
+        native_options.insert("num_ctx".into(), json!(limit));
     }
 
     let mut conversation_history = ConversationHistory::from_request(request);
@@ -115,9 +112,7 @@ async fn running_context_length(
         ControlledFutureOutcome::Completed(Err(_)) | ControlledFutureOutcome::TimedOut => return Ok(None),
     };
 
-    let mut running_model = crate::models::select_model_entry(&running_models, &request.model)
-        .ok()
-        .flatten();
+    let mut running_model = select_model_entry(&running_models, &request.model).ok().flatten();
 
     if running_model.is_none()
         && !request
@@ -126,20 +121,13 @@ async fn running_context_length(
             .rsplit('/')
             .next()
             .is_some_and(|name| name.contains(':'))
-        && let Ok(normalized_model) = llm::ModelId::new(format!("{}:latest", request.model.as_str()))
+        && let Ok(normalized_model) = ModelId::new(format!("{}:latest", request.model.as_str()))
     {
-        running_model = crate::models::select_model_entry(&running_models, &normalized_model)
-            .ok()
-            .flatten();
+        running_model = select_model_entry(&running_models, &normalized_model).ok().flatten();
     }
 
     Ok(running_model
-        .and_then(|model| {
-            model
-                .raw_value()
-                .get("context_length")
-                .and_then(crate::metadata_values::parse_unsigned_integer)
-        })
+        .and_then(|model| model.raw_value().get("context_length").and_then(parse_unsigned_integer))
         .filter(|size| *size > 0))
 }
 
@@ -149,7 +137,7 @@ fn build_native_tools(request: &ProviderRunRequest) -> Vec<NativeTool> {
         .iter()
         .map(|tool| NativeTool {
             r#type: "function".into(),
-            function: crate::content::NativeToolFunction {
+            function: NativeToolFunction {
                 name: tool.name.clone(),
                 description: tool.description.clone(),
                 parameters: tool.input_schema.clone(),

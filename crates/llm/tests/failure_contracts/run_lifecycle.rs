@@ -1,6 +1,10 @@
 use super::*;
+use common::tool::EchoTool;
+use serde_json::json;
+use tokio::spawn;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn fluent_string_inputs_reject_invalid_provider_and_model_identifiers() {
     let runtime = LlmRuntime::builder().build().unwrap();
     assert!(matches!(
@@ -19,7 +23,7 @@ async fn fluent_string_inputs_reject_invalid_provider_and_model_identifiers() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn cancelling_before_first_poll_never_invokes_the_provider() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -36,7 +40,7 @@ async fn cancelling_before_first_poll_never_invokes_the_provider() {
     assert!(provider.recorded_requests.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[async_test]
 async fn cancellation_preserves_streamed_partial_output_and_usage() {
     let provider = ScriptedProvider::new(BuiltInProvider::Claude, ProviderBehavior::StreamUntilCancellation);
     let runtime = LlmRuntime::builder()
@@ -50,7 +54,7 @@ async fn cancellation_preserves_streamed_partial_output_and_usage() {
         .expect("run should start");
     let stop_handle = run.stop_handle();
     let mut events = run.take_event_stream().unwrap();
-    let run_task = tokio::spawn(run);
+    let run_task = spawn(run);
     while let Some(event) = events.next().await {
         if matches!(event.event(), Some(RunEvent::ResponseDelta(_))) {
             stop_handle.stop();
@@ -69,7 +73,7 @@ async fn cancellation_preserves_streamed_partial_output_and_usage() {
     assert_eq!(partial_response.usage.source, UsageSource::ApiReported);
 }
 
-#[tokio::test]
+#[async_test]
 async fn provider_response_identity_is_validated() {
     let provider = ScriptedProvider::new(BuiltInProvider::Gemini, ProviderBehavior::ReturnWrongIdentity);
     let runtime = LlmRuntime::builder()
@@ -91,12 +95,12 @@ async fn provider_response_identity_is_validated() {
     assert_eq!(failed_run.partial_response.provider.as_str(), "gemini");
 }
 
-#[tokio::test]
+#[async_test]
 async fn failed_run_preserves_partial_streams_usage_and_completed_tool_records() {
     let call = ToolCall {
         id: "call-1".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({"value": "side effect"}),
+        arguments: json!({"value": "side effect"}),
     };
     let provider = ScriptedProvider::new(
         BuiltInProvider::Gemini,
@@ -105,7 +109,7 @@ async fn failed_run_preserves_partial_streams_usage_and_completed_tool_records()
     let executions = Arc::new(AtomicUsize::new(0));
     let mut tools = ToolRegistry::new();
     tools
-        .register(common::tool::EchoTool {
+        .register(EchoTool {
             execution_count: executions.clone(),
         })
         .unwrap();
@@ -141,12 +145,12 @@ async fn failed_run_preserves_partial_streams_usage_and_completed_tool_records()
     assert_eq!(executions.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[async_test]
 async fn finished_event_retry_preserves_sequence_without_repeating_tool_effect() {
     let call = ToolCall {
         id: "call-retry".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({"value": "once"}),
+        arguments: json!({"value": "once"}),
     };
     let provider = ScriptedProvider::new(
         BuiltInProvider::Gemini,
@@ -155,7 +159,7 @@ async fn finished_event_retry_preserves_sequence_without_repeating_tool_effect()
     let executions = Arc::new(AtomicUsize::new(0));
     let mut tools = ToolRegistry::new();
     tools
-        .register(common::tool::EchoTool {
+        .register(EchoTool {
             execution_count: executions.clone(),
         })
         .unwrap();

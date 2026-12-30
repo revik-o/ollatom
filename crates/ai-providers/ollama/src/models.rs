@@ -3,15 +3,17 @@ use super::{
     metadata_values::{model_matches_scope, native_model_is_remote},
     provider::OllamaProvider,
 };
+use crate::metadata_values::NativeCapabilities;
 use llm::{LlmError, ModelId, ModelInfo, ModelScope, TransportOptions};
 use std::collections::{BTreeSet, HashMap};
+use tokio::try_join;
 
 pub(super) async fn list(
     provider: &OllamaProvider,
     scope: ModelScope,
     transport: &TransportOptions,
 ) -> Result<Vec<ModelInfo>, LlmError> {
-    let (model_tags, running_models) = tokio::try_join!(
+    let (model_tags, running_models) = try_join!(
         provider.fetch_model_tags(transport),
         provider.fetch_running_models(transport),
     )?;
@@ -70,7 +72,7 @@ pub(super) async fn info(
     selected_model: ModelId,
     transport: &TransportOptions,
 ) -> Result<ModelInfo, LlmError> {
-    let (model_details, model_tags, running_models) = tokio::try_join!(
+    let (model_details, model_tags, running_models) = try_join!(
         provider.fetch_model_details(&selected_model, false, transport),
         provider.fetch_model_tags(transport),
         provider.fetch_running_models(transport),
@@ -190,6 +192,6 @@ fn append_unlisted_running_models(
 }
 
 pub(crate) fn native_model_supports_chat(model: &NativeModelListEntry) -> bool {
-    let capabilities = crate::metadata_values::NativeCapabilities::from_model(&model.raw_value());
+    let capabilities = NativeCapabilities::from_model(&model.raw_value());
     !capabilities.reported() || capabilities.contains("completion")
 }

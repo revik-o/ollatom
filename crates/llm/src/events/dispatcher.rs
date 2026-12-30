@@ -2,13 +2,14 @@ use super::{
     CALLBACK_QUEUE_CAPACITY, EventCallback, EventCallbacks, RunEvent, RunEventDeliveryFailure, RunEventSink,
     RunEventStream, RunId, SequencedEvent, StreamedOutput, ToolEvent,
 };
-use crate::{AssistantRound, LlmError};
+use crate::{AssistantRound, LlmError, Usage, event_queue::EventQueue};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, OnceCell, mpsc};
-use tokio::time::Instant;
-
-use crate::event_queue::EventQueue;
+use tokio::{
+    spawn,
+    sync::{Mutex, OnceCell, mpsc},
+    time::Instant,
+};
 
 mod deadline;
 
@@ -70,7 +71,7 @@ impl DispatchState {
                 self.streamed
                     .record_round_completion(*round, *finish_reason, tool_calls, usage);
 
-                if self.streamed.usage == crate::Usage::default() {
+                if self.streamed.usage == Usage::default() {
                     self.streamed.usage = usage.clone();
                 }
             }
@@ -188,7 +189,7 @@ impl EventDispatcher {
         };
 
         state.pending_delivery = Some(sequenced_event.clone());
-        
+
         if let Some(event_sink) = &self.event_sink
             && let Err(error) = self
                 .persist_before_deadline(
@@ -226,7 +227,7 @@ impl EventDispatcher {
                     .map(|callback| {
                         let (callback_sender, mut callback_receiver) = mpsc::channel(CALLBACK_QUEUE_CAPACITY);
 
-                        tokio::spawn(async move {
+                        spawn(async move {
                             while let Some(callback_event) = callback_receiver.recv().await {
                                 callback(callback_event).await;
                             }

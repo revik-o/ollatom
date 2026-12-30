@@ -1,5 +1,7 @@
 use super::host::{CompletedToolCall, RunHost};
-use crate::{LlmError, RunEvent, ToolCall, ToolEvent, ToolFailure, ToolOutput};
+use crate::{LlmError, RunEvent, ToolCall, ToolEvent, ToolExecutionRecord, ToolFailure, ToolOutput, Usage};
+use serde_json::Value;
+use std::mem;
 
 impl RunHost {
     pub(super) async fn flush_pending_finished_events(&self) -> Result<(), LlmError> {
@@ -106,7 +108,7 @@ impl RunHost {
             },
         );
 
-        host_state.tool_records.push(crate::ToolExecutionRecord {
+        host_state.tool_records.push(ToolExecutionRecord {
             name: tool_call.name.clone(),
             output: tool_output.clone(),
         });
@@ -154,15 +156,15 @@ impl RunHost {
         Ok(())
     }
 
-    pub(super) async fn take_child_usage(&self) -> Vec<crate::Usage> {
-        std::mem::take(&mut self.state.lock().await.child_usage)
+    pub(super) async fn take_child_usage(&self) -> Vec<Usage> {
+        mem::take(&mut self.state.lock().await.child_usage)
     }
 
-    pub(super) async fn take_tool_records(&self) -> Vec<crate::ToolExecutionRecord> {
-        std::mem::take(&mut self.state.lock().await.tool_records)
+    pub(super) async fn take_tool_records(&self) -> Vec<ToolExecutionRecord> {
+        mem::take(&mut self.state.lock().await.tool_records)
     }
 }
 
-fn cached_call_matches(tool_call: &ToolCall, cached_tool_name: &str, cached_arguments: &serde_json::Value) -> bool {
+fn cached_call_matches(tool_call: &ToolCall, cached_tool_name: &str, cached_arguments: &Value) -> bool {
     cached_tool_name == tool_call.name && cached_arguments == &tool_call.arguments
 }

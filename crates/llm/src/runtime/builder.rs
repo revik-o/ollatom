@@ -1,7 +1,8 @@
 use super::interactions::InteractionHub;
 use super::{LlmRuntime, ProviderRegistration, RuntimeState};
 use crate::{
-    IntoModelId, LlmError, LlmProvider, ModelId, RunEventSink, SubagentProfileRegistry, SubagentRunner, ToolRegistry,
+    IntoModelId, LlmError, LlmProvider, ModelId, RunEventSink, SubagentProfileRegistry, SubagentRunner, ToolAuthorizer,
+    ToolRegistry,
 };
 use std::{
     collections::BTreeMap,
@@ -16,7 +17,7 @@ pub struct LlmRuntimeBuilder {
     event_sink: Option<Arc<dyn RunEventSink>>,
     profiles: SubagentProfileRegistry,
     subagent_runner: Option<Arc<dyn SubagentRunner>>,
-    authorizer: Option<Arc<dyn crate::ToolAuthorizer>>,
+    authorizer: Option<Arc<dyn ToolAuthorizer>>,
     validation_error: Option<LlmError>,
 }
 
@@ -62,7 +63,7 @@ impl LlmRuntimeBuilder {
         self
     }
 
-    pub fn tool_authorizer(mut self, tool_authorizer: Arc<dyn crate::ToolAuthorizer>) -> Self {
+    pub fn tool_authorizer(mut self, tool_authorizer: Arc<dyn ToolAuthorizer>) -> Self {
         self.authorizer = Some(tool_authorizer);
         self
     }

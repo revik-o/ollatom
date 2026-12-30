@@ -3,10 +3,13 @@ mod support;
 use infrastructure::{Infrastructure, InfrastructureErrorKind, ProjectInitializationParameters};
 use std::fs;
 #[cfg(unix)]
+use std::fs::Permissions;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use tempfile::{TempDir, tempdir};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn initializes_database_at_explicit_absolute_file_path() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("ollatom.sqlite3");
@@ -19,7 +22,7 @@ async fn initializes_database_at_explicit_absolute_file_path() {
     drop(infrastructure);
 }
 
-#[tokio::test]
+#[async_test]
 async fn initializes_database_when_filename_contains_url_delimiters() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("database?name#x.sqlite3");
@@ -29,7 +32,7 @@ async fn initializes_database_when_filename_contains_url_delimiters() {
     assert!(database_file_path.is_file());
 }
 
-#[tokio::test]
+#[async_test]
 async fn rejects_relative_database_file_path() {
     let initialization_error = Infrastructure::init("ollatom.sqlite3").await.unwrap_err();
 
@@ -39,7 +42,7 @@ async fn rejects_relative_database_file_path() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn creates_missing_private_database_parent_directory() {
     let directory = tempdir().unwrap();
     let parent = directory.path().join("missing/data");
@@ -50,7 +53,7 @@ async fn creates_missing_private_database_parent_directory() {
     database.close().await;
 }
 
-#[tokio::test]
+#[async_test]
 async fn rejects_directory_database_file_path() {
     let temporary_directory = create_private_temporary_directory();
     let initialization_error = Infrastructure::init(temporary_directory.path()).await.unwrap_err();
@@ -61,7 +64,7 @@ async fn rejects_directory_database_file_path() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn reopens_existing_database_without_reapplying_migrations() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("ollatom.sqlite3");
@@ -74,7 +77,7 @@ async fn reopens_existing_database_without_reapplying_migrations() {
     drop(reopened_infrastructure);
 }
 
-#[tokio::test]
+#[async_test]
 async fn data_survives_closing_and_reopening_the_database() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("ollatom.sqlite3");
@@ -107,7 +110,7 @@ async fn data_survives_closing_and_reopening_the_database() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn failed_initialization_preserves_existing_database_file() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("invalid.sqlite3");
@@ -119,7 +122,7 @@ async fn failed_initialization_preserves_existing_database_file() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn creates_database_file_with_owner_only_permissions() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("private.sqlite3");
@@ -134,12 +137,12 @@ async fn creates_database_file_with_owner_only_permissions() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn hardens_database_directory_before_creating_database_files() {
     let temporary_directory = create_private_temporary_directory();
     let database_directory_path = temporary_directory.path().join("insecure");
     fs::create_dir(&database_directory_path).unwrap();
-    fs::set_permissions(&database_directory_path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&database_directory_path, Permissions::from_mode(0o755)).unwrap();
     let database_file_path = database_directory_path.join("database.sqlite3");
 
     let infrastructure = Infrastructure::init(&database_file_path).await.unwrap();
@@ -150,7 +153,7 @@ async fn hardens_database_directory_before_creating_database_files() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn refuses_database_symlinks_without_modifying_the_target() {
     let temporary_directory = create_private_temporary_directory();
     let target_file_path = temporary_directory.path().join("target.sqlite3");
@@ -169,7 +172,7 @@ async fn refuses_database_symlinks_without_modifying_the_target() {
 }
 
 #[cfg(not(unix))]
-#[tokio::test]
+#[async_test]
 async fn rejects_database_initialization_without_private_acl_support() {
     let temporary_directory = create_private_temporary_directory();
     let database_file_path = temporary_directory.path().join("database.sqlite3");
@@ -186,6 +189,6 @@ async fn rejects_database_initialization_without_private_acl_support() {
 fn create_private_temporary_directory() -> TempDir {
     let temporary_directory = tempdir().unwrap();
     #[cfg(unix)]
-    fs::set_permissions(temporary_directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(temporary_directory.path(), Permissions::from_mode(0o700)).unwrap();
     temporary_directory
 }

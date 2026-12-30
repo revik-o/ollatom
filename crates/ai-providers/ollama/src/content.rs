@@ -1,4 +1,7 @@
-use super::content_media::{AttachmentBudget, add_media, infer_media_type, read_attachment};
+use super::{
+    content_history::tool_output_content,
+    content_media::{AttachmentBudget, add_media, infer_media_type, read_attachment},
+};
 use llm::{ContentBlock, ConversationRole, LlmError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -145,7 +148,7 @@ fn append_content_block(
                 || LlmError::InvalidRequest(format!("tool result {} has no unmatched call", call_identifier)),
             )?);
 
-            native_message.content = super::content_history::tool_output_content(output)?;
+            native_message.content = tool_output_content(output)?;
         }
         ContentBlock::ReasoningSummary { text }
             if conversion.role == ConversationRole::Assistant && !conversion.omit_thinking =>

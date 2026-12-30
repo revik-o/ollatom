@@ -1,10 +1,14 @@
 use super::*;
+use llm::{LlmRuntime, ModelId, ProviderId, ReasoningMode};
+use serde_json::{Value, from_str};
+use std::sync::Arc;
+use tokio::test as async_test;
 
 #[test]
 fn default_configuration_uses_ollama_endpoint_and_identity() {
     let provider = OllamaProvider::new();
     assert_eq!(provider.endpoint().as_str(), format!("{DEFAULT_OLLAMA_ENDPOINT}/"));
-    assert_eq!(provider.id(), &llm::ProviderId::from(BuiltInProvider::Ollama));
+    assert_eq!(provider.id(), &ProviderId::from(BuiltInProvider::Ollama));
 }
 
 #[test]
@@ -50,7 +54,7 @@ fn provider_capabilities_are_conservative() {
     assert!(!capabilities.generation_options.contains_key("top_k"));
 }
 
-#[tokio::test]
+#[async_test]
 async fn unauthorized_daemon_reports_a_reachable_endpoint_and_failed_authentication() {
     let scripted_server = ScriptedServer::start(vec![ScriptedResponse::json(
         401,
@@ -74,7 +78,7 @@ async fn unauthorized_daemon_reports_a_reachable_endpoint_and_failed_authenticat
     assert!(!format!("{provider:?}").contains("secret-token"));
 }
 
-#[tokio::test]
+#[async_test]
 async fn malformed_version_reports_an_unknown_service_on_a_reachable_endpoint() {
     let scripted_server = ScriptedServer::start(vec![ScriptedResponse::json(200, "OK", json!({"unexpected": true}))]);
     let provider = OllamaProvider::builder()
@@ -91,7 +95,7 @@ async fn malformed_version_reports_an_unknown_service_on_a_reachable_endpoint() 
     scripted_server.finish();
 }
 
-#[tokio::test]
+#[async_test]
 async fn missing_model_report_preserves_the_exact_requested_identifier() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(200, "OK", json!({"version": "test"})),
@@ -101,7 +105,7 @@ async fn missing_model_report_preserves_the_exact_requested_identifier() {
         .endpoint(scripted_server.endpoint())
         .build()
         .unwrap();
-    let requested_model = llm::ModelId::new("custom-alias").unwrap();
+    let requested_model = ModelId::new("custom-alias").unwrap();
 
     let transport = TransportOptions::default();
     let report = provider.availability(Some(&requested_model), &transport).await.unwrap();
@@ -112,12 +116,12 @@ async fn missing_model_report_preserves_the_exact_requested_identifier() {
     let requests = scripted_server.finish();
     assert_eq!(requests[1].request_line, "POST /api/show HTTP/1.1");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap()["model"],
+        from_str::<Value>(&requests[1].body).unwrap()["model"],
         json!("custom-alias")
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn public_options_map_to_the_native_ollama_fields() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(
@@ -138,8 +142,8 @@ async fn public_options_map_to_the_native_ollama_fields() {
         .endpoint(scripted_server.endpoint())
         .build()
         .unwrap();
-    let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "test-model")
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
         .build()
         .unwrap();
     let options = LlmOptions {
@@ -159,7 +163,7 @@ async fn public_options_map_to_the_native_ollama_fields() {
     let outcome = runtime
         .request(BuiltInProvider::Ollama)
         .options(options)
-        .reasoning(llm::ReasoningMode::Enabled)
+        .reasoning(ReasoningMode::Enabled)
         .user_message("hello")
         .send()
         .unwrap()
@@ -169,7 +173,7 @@ async fn public_options_map_to_the_native_ollama_fields() {
     assert!(matches!(outcome, LlmRunOutcome::Completed(_)));
     let requests = scripted_server.finish();
     assert_eq!(requests[1].request_line, "POST /api/chat HTTP/1.1");
-    let request_body = serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap();
+    let request_body = from_str::<Value>(&requests[1].body).unwrap();
     assert_eq!(request_body["options"]["top_k"], json!(41));
     assert_eq!(request_body["keep_alive"], json!(45));
     assert_eq!(request_body["think"], json!(true));

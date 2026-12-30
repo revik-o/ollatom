@@ -1,9 +1,9 @@
 use super::RequestBuilder;
-use crate::{InteractionReply, InteractionRequest, RunEvent, SequencedEvent};
+use crate::{EventCallbacks, InteractionReply, InteractionRequest, RunEvent, SequencedEvent, ToolEvent, Usage};
 use std::{future::Future, sync::Arc};
 
 impl<State> RequestBuilder<State> {
-    pub fn event_callbacks(mut self, callbacks: crate::EventCallbacks) -> Self {
+    pub fn event_callbacks(mut self, callbacks: EventCallbacks) -> Self {
         self.data.callbacks = callbacks;
         self
     }
@@ -50,7 +50,7 @@ impl<State> RequestBuilder<State> {
 
     pub fn on_tool_event<Callback, CallbackFuture>(self, callback: Callback) -> Self
     where
-        Callback: Fn(crate::ToolEvent) -> CallbackFuture + Send + Sync + 'static,
+        Callback: Fn(ToolEvent) -> CallbackFuture + Send + Sync + 'static,
         CallbackFuture: Future<Output = ()> + Send + 'static,
     {
         self.on_event_payload(
@@ -78,7 +78,7 @@ impl<State> RequestBuilder<State> {
 
     pub fn on_usage<Callback, CallbackFuture>(self, callback: Callback) -> Self
     where
-        Callback: Fn(crate::Usage) -> CallbackFuture + Send + Sync + 'static,
+        Callback: Fn(Usage) -> CallbackFuture + Send + Sync + 'static,
         CallbackFuture: Future<Output = ()> + Send + 'static,
     {
         self.on_event_payload(

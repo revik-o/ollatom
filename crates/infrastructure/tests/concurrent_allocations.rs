@@ -4,10 +4,10 @@ use infrastructure::{LlmActionInput, MessageRoleMetadata};
 use std::sync::Arc;
 use std::time::Duration;
 use support::{create_initialized_test_infrastructure, create_project_with_chat};
-use tokio::sync::Barrier;
-use tokio::task::JoinSet;
+use tokio::test as async_test;
+use tokio::{sync::Barrier, task::JoinSet, time::timeout};
 
-#[tokio::test]
+#[async_test]
 async fn concurrent_user_messages_receive_unique_active_sequences() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -33,7 +33,7 @@ async fn concurrent_user_messages_receive_unique_active_sequences() {
     }
 
     let mut sequence_numbers = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
+    timeout(Duration::from_secs(20), async {
         while let Some(result) = writers.join_next().await {
             sequence_numbers.push(result.unwrap().unwrap());
         }
@@ -48,7 +48,7 @@ async fn concurrent_user_messages_receive_unique_active_sequences() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn concurrent_llm_messages_receive_unique_response_rounds() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -92,7 +92,7 @@ async fn concurrent_llm_messages_receive_unique_response_rounds() {
     }
 
     let mut response_round_numbers = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
+    timeout(Duration::from_secs(20), async {
         while let Some(result) = writers.join_next().await {
             response_round_numbers.push(result.unwrap().unwrap());
         }

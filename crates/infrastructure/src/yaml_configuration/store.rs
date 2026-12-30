@@ -1,11 +1,3 @@
-use filesystem::{CommitCompletion, FilePointer};
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::marker::PhantomData;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use tokio::sync::Mutex as AsyncMutex;
-
 pub(crate) mod commit;
 mod coordinator;
 mod factory;
@@ -19,6 +11,13 @@ pub use factory::{
     open_or_create_yaml_configuration_store as create_json_configuration_store,
 };
 pub use filesystem::AtomicCommitStatus as ConfigurationCommitStatus;
+use filesystem::{CommitCompletion, FilePointer};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::marker::PhantomData;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::sync::Mutex as AsyncMutex;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ConfigurationCommitIdentifier(u64);

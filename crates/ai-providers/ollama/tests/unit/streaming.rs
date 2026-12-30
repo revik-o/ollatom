@@ -1,4 +1,5 @@
 use crate::streaming::NativeChatFrame;
+use serde_json::from_str;
 
 #[test]
 fn native_chat_frame_rejects_malformed_consumed_fields() {
@@ -13,13 +14,13 @@ fn native_chat_frame_rejects_malformed_consumed_fields() {
         r#"{"done":true,"eval_count":"5"}"#,
         r#"{"error":null}"#,
     ] {
-        assert!(serde_json::from_str::<NativeChatFrame>(frame).is_err(), "{frame}");
+        assert!(from_str::<NativeChatFrame>(frame).is_err(), "{frame}");
     }
 }
 
 #[test]
 fn native_chat_frame_accepts_complete_and_error_frames() {
-    let complete_frame = serde_json::from_str::<NativeChatFrame>(
+    let complete_frame = from_str::<NativeChatFrame>(
             r#"{"message":{"content":"done","thinking":"reasoning"},"done":true,"done_reason":"stop","prompt_eval_count":7,"eval_count":2}"#,
         )
         .unwrap();
@@ -27,6 +28,6 @@ fn native_chat_frame_accepts_complete_and_error_frames() {
     assert_eq!(complete_frame.message.content, "done");
     assert_eq!(complete_frame.prompt_eval_count, Some(7));
 
-    let error_frame = serde_json::from_str::<NativeChatFrame>(r#"{"error":{"message":"daemon error"}}"#).unwrap();
+    let error_frame = from_str::<NativeChatFrame>(r#"{"error":{"message":"daemon error"}}"#).unwrap();
     assert!(error_frame.error.is_some());
 }

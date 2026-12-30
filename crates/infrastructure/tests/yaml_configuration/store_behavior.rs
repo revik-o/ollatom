@@ -1,6 +1,8 @@
 use super::*;
+use tokio::join;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn creates_and_reads_nested_configuration_parameters() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -26,7 +28,7 @@ async fn creates_and_reads_nested_configuration_parameters() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn opens_existing_configuration_without_removing_values() {
     let temporary_directory = tempdir().unwrap();
     let first_store = open_json_store(temporary_directory.path()).await;
@@ -61,7 +63,7 @@ async fn opens_existing_configuration_without_removing_values() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn serializes_concurrent_configuration_commits() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -78,7 +80,7 @@ async fn serializes_concurrent_configuration_commits() {
         .commit()
         .unwrap();
 
-    let (first_status, second_status) = tokio::join!(first_handle.wait(), second_handle.wait());
+    let (first_status, second_status) = join!(first_handle.wait(), second_handle.wait());
     assert_eq!(first_status, ConfigurationCommitStatus::Succeeded);
     assert_eq!(second_status, ConfigurationCommitStatus::Succeeded);
     assert!(
@@ -97,7 +99,7 @@ async fn serializes_concurrent_configuration_commits() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn serializes_commits_from_independently_opened_stores() {
     let temporary_directory = tempdir().unwrap();
     let first_store = open_json_store(temporary_directory.path()).await;
@@ -114,7 +116,7 @@ async fn serializes_commits_from_independently_opened_stores() {
         .unwrap()
         .commit()
         .unwrap();
-    let (first_status, second_status) = tokio::join!(first_handle.wait(), second_handle.wait());
+    let (first_status, second_status) = join!(first_handle.wait(), second_handle.wait());
     assert_eq!(first_status, ConfigurationCommitStatus::Succeeded);
     assert_eq!(second_status, ConfigurationCommitStatus::Succeeded);
 
@@ -128,7 +130,7 @@ async fn serializes_commits_from_independently_opened_stores() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn reads_changes_written_through_an_independent_store() {
     let temporary_directory = tempdir().unwrap();
     let first_store = open_json_store(temporary_directory.path()).await;
@@ -148,7 +150,7 @@ async fn reads_changes_written_through_an_independent_store() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn reads_and_writes_typed_yaml_configuration() {
     let temporary_directory = tempdir().unwrap();
     let configuration_file = create_typed_yaml_file::<TestConfiguration>("application.yaml", temporary_directory.path())
@@ -165,7 +167,7 @@ async fn reads_and_writes_typed_yaml_configuration() {
     assert_eq!(actual_configuration, expected_configuration);
 }
 
-#[tokio::test]
+#[async_test]
 async fn typed_yaml_supports_scalar_and_sequence_roots() {
     let temporary_directory = tempdir().unwrap();
     let scalar_file = create_typed_yaml_file::<u32>("scalar.yaml", temporary_directory.path())
@@ -182,7 +184,7 @@ async fn typed_yaml_supports_scalar_and_sequence_roots() {
     assert_eq!(sequence_file.read().await.unwrap(), expected_sequence);
 }
 
-#[tokio::test]
+#[async_test]
 async fn typed_yaml_preserves_complex_keys_and_non_finite_numbers() {
     let temporary_directory = tempdir().unwrap();
     let complex_key_file = create_typed_yaml_file::<BTreeMap<BTreeMap<String, u32>, String>>(

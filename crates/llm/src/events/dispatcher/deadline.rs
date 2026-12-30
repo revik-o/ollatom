@@ -2,8 +2,10 @@ use super::{DispatchState, EventDispatcher, RunEventSink, SequencedEvent};
 use crate::LlmError;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::MutexGuard;
-use tokio::time::Instant;
+use tokio::{
+    sync::MutexGuard,
+    time::{Instant, timeout as with_timeout},
+};
 
 impl EventDispatcher {
     pub(super) fn event_delivery_deadline(&self, event_is_terminal: bool) -> Option<Instant> {
@@ -26,7 +28,7 @@ impl EventDispatcher {
             return Err(self.event_delivery_timeout_error(event_is_terminal, "waiting for dispatcher state"));
         }
 
-        tokio::time::timeout(timeout, self.state.lock())
+        with_timeout(timeout, self.state.lock())
             .await
             .map_err(|_| self.event_delivery_timeout_error(event_is_terminal, "waiting for dispatcher state"))
     }
@@ -44,7 +46,7 @@ impl EventDispatcher {
             return Err(self.event_delivery_timeout_error(event_is_terminal, "persisting a run event"));
         }
 
-        match tokio::time::timeout(timeout, event_sink.persist(event)).await {
+        match with_timeout(timeout, event_sink.persist(event)).await {
             Ok(result) => result,
             Err(_) => Err(self.event_delivery_timeout_error(event_is_terminal, "persisting a run event")),
         }

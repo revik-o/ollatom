@@ -1,5 +1,6 @@
 use crate::{LocalOptionPhase, ModelId, ProviderId, ReasoningLevel, ReasoningMode};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +168,7 @@ pub struct ModelInfo {
     pub owner: NormalizedValue<String>,
     pub capabilities: ProviderCapabilities,
     #[serde(default)]
-    pub provider_metadata: BTreeMap<String, serde_json::Value>,
+    pub provider_metadata: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

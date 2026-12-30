@@ -1,8 +1,10 @@
-use lol_html::{RewriteStrSettings, doc_text, element, rewrite_str};
+use super::WebSearchError;
+use html_escape::decode_html_entities;
+use lol_html::{EndTagHandler, RewriteStrSettings, doc_text, element, rewrite_str};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub(super) fn extract_plain_text(source: &str) -> Result<String, super::WebSearchError> {
+pub(super) fn extract_plain_text(source: &str) -> Result<String, WebSearchError> {
     let collected_text = Rc::new(RefCell::new(String::new()));
     let element_text = collected_text.clone();
     let content_text = collected_text.clone();
@@ -19,7 +21,7 @@ pub(super) fn extract_plain_text(source: &str) -> Result<String, super::WebSearc
                 if matches!(tag_name.as_str(), "script" | "style" | "template") {
                     element_excluded_depth.set(element_excluded_depth.get().saturating_add(1));
                     let end_tag_excluded_depth = element_excluded_depth.clone();
-                    let handler: lol_html::EndTagHandler<'static> = Box::new(move |_| {
+                    let handler: EndTagHandler<'static> = Box::new(move |_| {
                         end_tag_excluded_depth.set(end_tag_excluded_depth.get().saturating_sub(1));
                         Ok(())
                     });
@@ -30,7 +32,7 @@ pub(super) fn extract_plain_text(source: &str) -> Result<String, super::WebSearc
 
                     if !matches!(tag_name.as_str(), "br" | "hr") {
                         let output = element_text.clone();
-                        let handler: lol_html::EndTagHandler<'static> = Box::new(move |_| {
+                        let handler: EndTagHandler<'static> = Box::new(move |_| {
                             output.borrow_mut().push(' ');
                             Ok(())
                         });
@@ -47,9 +49,9 @@ pub(super) fn extract_plain_text(source: &str) -> Result<String, super::WebSearc
                 Ok(())
             })),
     )
-    .map_err(|error| super::WebSearchError::ResponseBody(error.to_string()))?;
+    .map_err(|error| WebSearchError::ResponseBody(error.to_string()))?;
     let output = collected_text.borrow();
-    Ok(html_escape::decode_html_entities(output.as_str())
+    Ok(decode_html_entities(output.as_str())
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" "))

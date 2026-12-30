@@ -1,8 +1,8 @@
 use application::{FileSearchResult, WorkspaceSearch};
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{State, command};
 
-#[tauri::command]
+#[command]
 pub(crate) async fn search_workspace_files(
     search: State<'_, WorkspaceSearch>,
     query: String,

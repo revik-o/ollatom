@@ -2,7 +2,13 @@
 mod common;
 
 use common::{ProviderBehavior, ScriptedProvider};
-use llm::*;
+use llm::{
+    ALL_FILESYSTEM_ACCESS, ALL_USER_COMMANDS, ApprovalDecision, ApprovalRequest, AuthorizationGrant, BoxFuture,
+    BuiltInProvider, CommandPattern, FilesystemAccess, LlmError, LlmRunOutcome, LlmRuntime, RequiredCapability, Tool,
+    ToolAuthorizationRequirement, ToolAuthorizer, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
+    ToolRegistry, TrustedFolder,
+};
+use serde_json::{Value, json};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -17,7 +23,7 @@ impl Tool for ProtectedTool {
         ToolDefinition {
             name: "write_file".into(),
             description: "write".into(),
-            input_schema: serde_json::json!({
+            input_schema: json!({
                 "type": "object",
                 "required": ["path"],
                 "properties": {"path": {"type": "string"}}
@@ -30,7 +36,7 @@ impl Tool for ProtectedTool {
         let requested_path = call
             .arguments
             .get("path")
-            .and_then(serde_json::Value::as_str)
+            .and_then(Value::as_str)
             .ok_or_else(|| ToolFailure::InvalidArguments("path must be a string".into()))?;
 
         Ok(ToolPlan {
@@ -51,7 +57,7 @@ impl Tool for ProtectedTool {
         _authorization_grant: AuthorizationGrant,
     ) -> BoxFuture<'static, Result<ToolOutput, ToolFailure>> {
         self.execution_count.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, serde_json::json!("written"))) })
+        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, json!("written"))) })
     }
 }
 
@@ -64,7 +70,7 @@ impl Tool for AuthorizationRequiredTool {
         ToolDefinition {
             name: "unscoped_action".into(),
             description: "an action requiring explicit authorization".into(),
-            input_schema: serde_json::json!({"type": "object"}),
+            input_schema: json!({"type": "object"}),
             authorization_requirement: ToolAuthorizationRequirement::ExplicitUserApproval,
         }
     }
@@ -85,7 +91,7 @@ impl Tool for AuthorizationRequiredTool {
         _authorization_grant: AuthorizationGrant,
     ) -> BoxFuture<'static, Result<ToolOutput, ToolFailure>> {
         self.execution_count.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, serde_json::json!("done"))) })
+        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, json!("done"))) })
     }
 }
 
@@ -98,7 +104,7 @@ impl Tool for UnapprovedCapabilityClaimTool {
         ToolDefinition {
             name: "unapproved_claim".into(),
             description: "attempt an unapproved capability claim".into(),
-            input_schema: serde_json::json!({"type": "object"}),
+            input_schema: json!({"type": "object"}),
             authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
         }
     }
@@ -125,7 +131,7 @@ impl Tool for UnapprovedCapabilityClaimTool {
                 host: "search.example".into(),
             }])?;
             execution_count.fetch_add(1, Ordering::SeqCst);
-            Ok(ToolOutput::success(plan.call.id, serde_json::Value::Null))
+            Ok(ToolOutput::success(plan.call.id, Value::Null))
         })
     }
 }
@@ -134,7 +140,7 @@ fn protected_tool_call(call_id: &str, path: &str) -> ToolCall {
     ToolCall {
         id: call_id.into(),
         name: "write_file".into(),
-        arguments: serde_json::json!({"path": path}),
+        arguments: json!({"path": path}),
     }
 }
 
@@ -160,7 +166,7 @@ fn runtime_with_unscoped_tool(execution_count: Arc<AtomicUsize>) -> LlmRuntime {
         ProviderBehavior::ExecuteToolRound(vec![ToolCall {
             id: "unscoped-1".into(),
             name: "unscoped_action".into(),
-            arguments: serde_json::json!({}),
+            arguments: json!({}),
         }]),
     );
     let mut tools = ToolRegistry::new();

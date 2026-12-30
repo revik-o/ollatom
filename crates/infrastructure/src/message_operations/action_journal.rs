@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::{query, query_scalar, sqlite::SqliteRow};
 
 pub(crate) async fn add_llm_action_to_message(
     database_transaction: &mut Transaction<'static, Sqlite>,
@@ -39,7 +40,7 @@ pub(crate) async fn append_llm_action_status_event(
     llm_action_id: LlmActionId,
     status_event_input: LlmActionStatusEventInput,
 ) -> InfrastructureResult<LlmActionStatusEvent> {
-    let latest_event_row = sqlx::query(
+    let latest_event_row = query(
         "SELECT sequence_number, status FROM action_status_events WHERE llm_action_id = ? ORDER BY sequence_number DESC LIMIT 1",
     )
     .bind(llm_action_id)
@@ -61,7 +62,7 @@ pub(crate) async fn append_llm_action_status_event(
         }
         None => {
             let initial_status_text: Option<String> =
-                sqlx::query_scalar("SELECT initial_status FROM llm_actions WHERE id = ?")
+                query_scalar("SELECT initial_status FROM llm_actions WHERE id = ?")
                     .bind(llm_action_id)
                     .fetch_optional(&mut **database_transaction)
                     .await
@@ -113,7 +114,7 @@ pub(crate) async fn insert_action_status_event(
     let occurred_at_text = format_timestamp(occurred_at)?;
     let payload_json = status_event_input.payload.as_ref().map(serialize_json).transpose()?;
 
-    sqlx::query(
+    query(
         "INSERT INTO action_status_events (id, llm_action_id, sequence_number, status, payload_json, occurred_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(status_event_id)
@@ -154,7 +155,7 @@ pub(crate) async fn ensure_all_actions_are_terminal(
     database_transaction: &mut Transaction<'static, Sqlite>,
     message_id: MessageId,
 ) -> InfrastructureResult<()> {
-    let unfinished_action_count: i64 = sqlx::query_scalar(concat!(
+    let unfinished_action_count: i64 = query_scalar(concat!(
         "SELECT COUNT(*) FROM llm_actions AS action WHERE action.message_id = ? AND ",
         latest_action_status!(),
         "",
@@ -179,7 +180,7 @@ pub(crate) async fn cancel_unfinished_actions(
     database_transaction: &mut Transaction<'static, Sqlite>,
     message_id: MessageId,
 ) -> InfrastructureResult<()> {
-    let action_rows = sqlx::query(concat!(
+    let action_rows = query(concat!(
         "SELECT action.id, ",
         latest_action_sequence!(),
         " AS latest_sequence_number, ",
@@ -201,7 +202,7 @@ pub(crate) async fn cancel_unfinished_actions_in_active_suffix(
     chat_id: ChatId,
     first_sequence_number: u32,
 ) -> InfrastructureResult<()> {
-    let action_rows = sqlx::query(
+    let action_rows = query(
         concat!("SELECT action.id, ", latest_action_sequence!(), " AS latest_sequence_number, ", latest_action_status!(), " AS status FROM messages AS message JOIN llm_actions AS action ON action.message_id = message.id WHERE message.chat_id = ? AND message.sequence_number >= ? AND message.validity = 'active' AND message.role = 'llm' AND message.llm_message_state = 'in_progress' AND status", unfinished_action_filter!(), ""),
     )
     .bind(chat_id)
@@ -215,7 +216,7 @@ pub(crate) async fn cancel_unfinished_actions_in_active_suffix(
 
 async fn cancel_action_rows(
     database_transaction: &mut Transaction<'static, Sqlite>,
-    action_rows: Vec<sqlx::sqlite::SqliteRow>,
+    action_rows: Vec<SqliteRow>,
 ) -> InfrastructureResult<()> {
     for action_row in action_rows {
         let status_text: String = action_row

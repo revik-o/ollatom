@@ -1,16 +1,17 @@
 use os::{CommandError, execute_command};
-
 #[cfg(any(unix, windows))]
 use os::{CommandInvocation, SandboxNetworkPolicy, execute_sandboxed_command, prepare_sandboxed_command};
-
 #[cfg(windows)]
 use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, time::Duration};
-
 #[cfg(unix)]
 use std::{collections::BTreeMap, ffi::OsString, process::Command as ProcessCommand, sync::OnceLock, time::Duration};
+#[cfg(unix)]
+use std::{io::ErrorKind, path::Path};
+#[cfg(unix)]
+use tokio::time::{sleep, timeout as with_timeout};
 
 #[cfg(unix)]
-async fn file_appears_within(file_path: &std::path::Path, timeout: Duration) -> bool {
+async fn file_appears_within(file_path: &Path, timeout: Duration) -> bool {
     wait_for_condition(timeout, || file_path.exists()).await
 }
 
@@ -19,12 +20,12 @@ async fn wait_for_condition<Condition>(timeout: Duration, mut condition: Conditi
 where
     Condition: FnMut() -> bool,
 {
-    tokio::time::timeout(timeout, async {
+    with_timeout(timeout, async {
         loop {
             if condition() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            sleep(Duration::from_millis(10)).await;
         }
     })
     .await
@@ -41,7 +42,7 @@ fn sandbox_backend_can_launch() -> bool {
             process.args(["--unshare-all", "--proc", "/proc", "--dev", "/dev"]);
 
             for directory in ["/usr", "/bin", "/lib", "/lib64"] {
-                if std::path::Path::new(directory).is_dir() {
+                if Path::new(directory).is_dir() {
                     process.args(["--ro-bind", directory, directory]);
                 }
             }
@@ -63,7 +64,7 @@ fn sandbox_backend_can_launch() -> bool {
                 );
                 true
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
                 eprintln!("sandbox backend is unavailable: {error}");
                 false
             }

@@ -1,7 +1,7 @@
 use crate::{
-    AskUserRequest, AssistantRound, ContextOptimizationOutcome, ContextOptimizationRequest, FinishReason,
-    InvokeSubagentRequest, LlmError, ProviderRunHost, QuestionAnswer, RunEvent, StopToken, SubagentOutcome, ToolCall,
-    ToolOutput, Usage,
+    AskUserRequest, AssistantRound, BoxFuture, ContextOptimizationOutcome, ContextOptimizationRequest, FinishReason,
+    InvokeSubagentRequest, LlmError, LlmResponse, ProviderRunHost, QuestionAnswer, RunEvent, StopToken, SubagentOutcome,
+    ToolCall, ToolOutput, Usage,
 };
 use tokio::sync::Mutex;
 
@@ -20,7 +20,7 @@ impl ContextOptimizationProviderHost {
         }
     }
 
-    pub(super) async fn complete_response(&self, context_optimization_response: &mut crate::LlmResponse) {
+    pub(super) async fn complete_response(&self, context_optimization_response: &mut LlmResponse) {
         let streamed_round = self.streamed_round.lock().await.clone();
         let latest_usage = self.latest_usage.lock().await.clone();
 
@@ -73,7 +73,7 @@ impl ContextOptimizationProviderHost {
 }
 
 impl ProviderRunHost for ContextOptimizationProviderHost {
-    fn emit(&self, event: RunEvent) -> crate::BoxFuture<'_, Result<(), LlmError>> {
+    fn emit(&self, event: RunEvent) -> BoxFuture<'_, Result<(), LlmError>> {
         Box::pin(async move {
             if self.stop_token.is_stopped() {
                 return Err(LlmError::Cancelled);
@@ -122,7 +122,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
         })
     }
 
-    fn begin_round(&self, provider_round: u16) -> crate::BoxFuture<'_, Result<(), LlmError>> {
+    fn begin_round(&self, provider_round: u16) -> BoxFuture<'_, Result<(), LlmError>> {
         Box::pin(async move {
             if self.stop_token.is_stopped() {
                 return Err(LlmError::Cancelled);
@@ -149,7 +149,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
         &self,
         _provider_round: u16,
         tool_calls: Vec<ToolCall>,
-    ) -> crate::BoxFuture<'_, Result<Vec<ToolOutput>, LlmError>> {
+    ) -> BoxFuture<'_, Result<Vec<ToolOutput>, LlmError>> {
         Box::pin(async move {
             let finish_reason = self.streamed_round.lock().await.finish_reason;
             Err(LlmError::ProviderProtocol(format!(
@@ -159,10 +159,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
         })
     }
 
-    fn ask_user(
-        &self,
-        _ask_user_request: AskUserRequest,
-    ) -> crate::BoxFuture<'_, Result<Vec<QuestionAnswer>, LlmError>> {
+    fn ask_user(&self, _ask_user_request: AskUserRequest) -> BoxFuture<'_, Result<Vec<QuestionAnswer>, LlmError>> {
         Box::pin(async {
             Err(LlmError::ToolProtocol(
                 "context optimization cannot ask the user".into(),
@@ -173,7 +170,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
     fn invoke_subagent(
         &self,
         _invoke_subagent_request: InvokeSubagentRequest,
-    ) -> crate::BoxFuture<'_, Result<SubagentOutcome, LlmError>> {
+    ) -> BoxFuture<'_, Result<SubagentOutcome, LlmError>> {
         Box::pin(async {
             Err(LlmError::ToolProtocol(
                 "context optimization cannot invoke a subagent".into(),
@@ -184,7 +181,7 @@ impl ProviderRunHost for ContextOptimizationProviderHost {
     fn optimize_context(
         &self,
         context_optimization_request: ContextOptimizationRequest,
-    ) -> crate::BoxFuture<'_, Result<ContextOptimizationOutcome, LlmError>> {
+    ) -> BoxFuture<'_, Result<ContextOptimizationOutcome, LlmError>> {
         Box::pin(async move {
             Ok(ContextOptimizationOutcome {
                 model_visible_history: context_optimization_request.history.clone(),

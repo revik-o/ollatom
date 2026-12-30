@@ -2,6 +2,7 @@ use super::{BasicToolConfiguration, FilesystemBasicTool, filesystem_listing, fil
 use crate::{
     AuthorizationGrant, BoxFuture, FilesystemAccess, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
 };
+use filesystem::WorkspaceCapability;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -91,7 +92,7 @@ impl Tool for FilesystemTool {
                     self.configuration.root_directory().to_owned(),
                     FilesystemAccess::Read,
                 )],
-                Some(filesystem::WorkspaceCapability::Directory(
+                Some(WorkspaceCapability::Directory(
                     self.configuration.workspace_directory().clone(),
                 )),
             ),
@@ -103,7 +104,7 @@ impl Tool for FilesystemTool {
                         self.configuration.root_directory().join(file.relative_path().as_path()),
                         FilesystemAccess::Read,
                     )],
-                    Some(filesystem::WorkspaceCapability::File(file)),
+                    Some(WorkspaceCapability::File(file)),
                 )
             }
             FilesystemBasicTool::WriteFile => {
@@ -114,7 +115,7 @@ impl Tool for FilesystemTool {
                         self.configuration.root_directory().join(file.relative_path().as_path()),
                         FilesystemAccess::Modify,
                     )],
-                    Some(filesystem::WorkspaceCapability::File(file)),
+                    Some(WorkspaceCapability::File(file)),
                 )
             }
             FilesystemBasicTool::EditFile => {
@@ -125,7 +126,7 @@ impl Tool for FilesystemTool {
                         tool_support::filesystem_capability(path.clone(), FilesystemAccess::Read),
                         tool_support::filesystem_capability(path, FilesystemAccess::Modify),
                     ],
-                    Some(filesystem::WorkspaceCapability::File(file)),
+                    Some(WorkspaceCapability::File(file)),
                 )
             }
             FilesystemBasicTool::CreateDirectory => {
@@ -136,7 +137,7 @@ impl Tool for FilesystemTool {
                         self.configuration.root_directory().join(file.relative_path().as_path()),
                         FilesystemAccess::Create,
                     )],
-                    Some(filesystem::WorkspaceCapability::File(file)),
+                    Some(WorkspaceCapability::File(file)),
                 )
             }
             FilesystemBasicTool::RenamePath => {
@@ -160,7 +161,7 @@ impl Tool for FilesystemTool {
                             FilesystemAccess::Create,
                         ),
                     ],
-                    Some(filesystem::WorkspaceCapability::Rename { source, destination }),
+                    Some(WorkspaceCapability::Rename { source, destination }),
                 )
             }
             FilesystemBasicTool::DeletePath => {
@@ -171,7 +172,7 @@ impl Tool for FilesystemTool {
                         self.configuration.root_directory().join(file.relative_path().as_path()),
                         FilesystemAccess::Delete,
                     )],
-                    Some(filesystem::WorkspaceCapability::File(file)),
+                    Some(WorkspaceCapability::File(file)),
                 )
             }
         };

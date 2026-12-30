@@ -1,6 +1,7 @@
 use super::*;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn typed_chat_repository_updates_and_deletes_chats() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -31,7 +32,7 @@ async fn typed_chat_repository_updates_and_deletes_chats() {
     assert_eq!(deleted_chat.id, chat.id);
 }
 
-#[tokio::test]
+#[async_test]
 async fn typed_message_repository_persists_revisions_and_actions() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -128,7 +129,7 @@ async fn typed_message_repository_persists_revisions_and_actions() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn failed_typed_transaction_rolls_back_prior_mutations() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -156,7 +157,7 @@ async fn failed_typed_transaction_rolls_back_prior_mutations() {
     assert_eq!(replacement.sequence_number, 1);
 }
 
-#[tokio::test]
+#[async_test]
 async fn explicit_transaction_commit_and_rollback_have_distinct_effects() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -176,7 +177,7 @@ async fn explicit_transaction_commit_and_rollback_have_distinct_effects() {
     assert_eq!(committed_message.sequence_number, 1);
 }
 
-#[tokio::test]
+#[async_test]
 async fn typed_action_journal_enforces_transitions_before_completion() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;
@@ -216,7 +217,7 @@ async fn typed_action_journal_enforces_transitions_before_completion() {
     assert_eq!(metadata.llm_message_state, LlmMessageState::Completed);
 }
 
-#[tokio::test]
+#[async_test]
 async fn editing_a_user_message_cancels_its_unfinished_llm_reply() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let (_, chat) = create_project_with_chat(&test_infrastructure.infrastructure).await;

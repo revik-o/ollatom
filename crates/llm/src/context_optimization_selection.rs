@@ -1,4 +1,4 @@
-use crate::{ContentBlock, ConversationMessage};
+use crate::{ContentBlock, ConversationMessage, ConversationRole};
 
 const RECENT_MODEL_VISIBLE_MESSAGE_COUNT: usize = 6;
 const RECENT_TOOL_ROUND_COUNT: usize = 2;
@@ -17,7 +17,7 @@ pub(crate) fn recent_history_start_index(history: &[ConversationMessage], minimu
     while start_index > minimum_start_index
         && history
             .get(start_index)
-            .is_some_and(|message| message.role == crate::ConversationRole::Tool)
+            .is_some_and(|message| message.role == ConversationRole::Tool)
     {
         start_index = start_index.saturating_sub(1);
     }

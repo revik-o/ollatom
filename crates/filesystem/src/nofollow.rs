@@ -1,13 +1,21 @@
 #[cfg(windows)]
 use crate::permissions::{windows_file_access, windows_file_attribute};
-use std::path::Path;
+#[cfg(unix)]
+use nix::fcntl::OFlag;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    path::Path,
+};
 
-pub fn open_file_nofollow_read(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn open_file_nofollow_read(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt;
-
-        std::fs::OpenOptions::new()
+        OpenOptions::new()
             .read(true)
             .share_mode(windows_file_access::FILE_SHARE_READ)
             .custom_flags(windows_file_attribute::OPEN_REPARSE_POINT)
@@ -16,25 +24,22 @@ pub fn open_file_nofollow_read(path: &Path) -> std::io::Result<std::fs::File> {
 
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
+        OpenOptions::new()
             .read(true)
-            .custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_NONBLOCK).bits())
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
             .open(path)
     }
 
     #[cfg(not(any(unix, windows)))]
     {
-        std::fs::File::open(path)
+        File::open(path)
     }
 }
 
-pub fn open_directory_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn open_directory_nofollow(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt;
-
-        std::fs::OpenOptions::new()
+        OpenOptions::new()
             .access_mode(0)
             .share_mode(windows_file_access::FILE_SHARE_READ | windows_file_access::FILE_SHARE_WRITE)
             .custom_flags(windows_file_attribute::BACKUP_SEMANTICS | windows_file_attribute::OPEN_REPARSE_POINT)
@@ -43,15 +48,14 @@ pub fn open_directory_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
 
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
+        OpenOptions::new()
             .read(true)
-            .custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_DIRECTORY).bits())
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY).bits())
             .open(path)
     }
 
     #[cfg(not(any(unix, windows)))]
     {
-        std::fs::File::open(path)
+        File::open(path)
     }
 }

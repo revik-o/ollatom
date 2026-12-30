@@ -1,12 +1,12 @@
 use super::{availability, metadata::provider_capabilities, models, provider::OllamaProvider, run};
 use llm::{
     AvailabilityReport, BoxFuture, LlmError, LlmProvider, ModelId, ModelInfo, ModelScope, ProviderCapabilities,
-    ProviderRunHost, ProviderRunOutcome, ProviderRunRequest, StopToken, TransportOptions,
+    ProviderId, ProviderRunHost, ProviderRunOutcome, ProviderRunRequest, StopToken, TransportOptions,
 };
 use std::sync::Arc;
 
 impl LlmProvider for OllamaProvider {
-    fn id(&self) -> &llm::ProviderId {
+    fn id(&self) -> &ProviderId {
         &self.provider_identifier
     }
 

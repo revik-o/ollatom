@@ -1,4 +1,8 @@
-use crate::{ALL_FILESYSTEM_ACCESS, ALL_USER_COMMANDS, FilesystemAccess, RequiredCapability, RunPolicy};
+use crate::{
+    ALL_FILESYSTEM_ACCESS, ALL_USER_COMMANDS, FilesystemAccess, RequiredCapability, RunPolicy,
+    policy_matching::{folder_permits, normalize_command},
+};
+use std::path::Path;
 
 impl RunPolicy {
     pub(crate) fn permits(&self, capability: &RequiredCapability) -> bool {
@@ -27,14 +31,14 @@ impl RunPolicy {
         }
     }
 
-    fn has_trusted_folder_access(&self, path: &std::path::Path, access: FilesystemAccess) -> bool {
+    fn has_trusted_folder_access(&self, path: &Path, access: FilesystemAccess) -> bool {
         self.trusted_folders()
             .iter()
-            .any(|trusted_folder| crate::policy_matching::folder_permits(trusted_folder, path, access))
+            .any(|trusted_folder| folder_permits(trusted_folder, path, access))
     }
 
     fn has_trusted_command_access(&self, program: &str, arguments: &[String]) -> bool {
-        let normalized_command = crate::policy_matching::normalize_command(program, arguments);
+        let normalized_command = normalize_command(program, arguments);
 
         self.trusted_commands()
             .iter()

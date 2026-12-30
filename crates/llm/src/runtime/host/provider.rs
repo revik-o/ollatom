@@ -1,17 +1,19 @@
 use super::RunHost;
 use crate::{
-    AskUserRequest, ContextOptimizationOutcome, ContextOptimizationRequest, InteractionReply, InteractionRequest,
-    InvokeSubagentRequest, LlmError, ProviderRunHost, QuestionAnswer, RunEvent, SubagentOutcome, ToolCall, ToolOutput,
-    Usage,
+    AskUserRequest, BoxFuture, ContextOptimizationOutcome, ContextOptimizationRequest, InteractionReply,
+    InteractionRequest, InvokeSubagentRequest, LlmError, ProviderRunHost, QuestionAnswer, RunEvent, SubagentOutcome,
+    ToolCall, ToolOutput, Usage,
+    builtins::{ASK_USER_TOOL_NAME, INVOKE_SUBAGENT_TOOL_NAME},
 };
+use std::sync::atomic::Ordering;
 
 impl ProviderRunHost for RunHost {
     fn set_model_supports_images(&self, model_supports_images: bool) {
         self.model_supports_images
-            .store(model_supports_images, std::sync::atomic::Ordering::Release);
+            .store(model_supports_images, Ordering::Release);
     }
 
-    fn emit(&self, event: RunEvent) -> crate::BoxFuture<'_, Result<(), LlmError>> {
+    fn emit(&self, event: RunEvent) -> BoxFuture<'_, Result<(), LlmError>> {
         Box::pin(async move {
             self.ensure_active()?;
 
@@ -35,7 +37,7 @@ impl ProviderRunHost for RunHost {
         })
     }
 
-    fn begin_round(&self, round: u16) -> crate::BoxFuture<'_, Result<(), LlmError>> {
+    fn begin_round(&self, round: u16) -> BoxFuture<'_, Result<(), LlmError>> {
         Box::pin(async move {
             let _round_transition_guard = self.execution.lock().await;
 
@@ -71,7 +73,7 @@ impl ProviderRunHost for RunHost {
         &self,
         round: u16,
         tool_calls: Vec<ToolCall>,
-    ) -> crate::BoxFuture<'_, Result<Vec<ToolOutput>, LlmError>> {
+    ) -> BoxFuture<'_, Result<Vec<ToolOutput>, LlmError>> {
         Box::pin(async move {
             self.ensure_active()?;
             let _tool_execution_guard = self.execution.lock().await;
@@ -100,10 +102,10 @@ impl ProviderRunHost for RunHost {
         })
     }
 
-    fn ask_user(&self, request: AskUserRequest) -> crate::BoxFuture<'_, Result<Vec<QuestionAnswer>, LlmError>> {
+    fn ask_user(&self, request: AskUserRequest) -> BoxFuture<'_, Result<Vec<QuestionAnswer>, LlmError>> {
         Box::pin(async move {
             self.ensure_active()?;
-            if !self.is_tool_selected(crate::builtins::ASK_USER_TOOL_NAME) {
+            if !self.is_tool_selected(ASK_USER_TOOL_NAME) {
                 return Err(LlmError::ProviderProtocol(
                     "ask_user was not advertised for this run".into(),
                 ));
@@ -128,13 +130,10 @@ impl ProviderRunHost for RunHost {
             Ok(question_answers)
         })
     }
-    fn invoke_subagent(
-        &self,
-        request: InvokeSubagentRequest,
-    ) -> crate::BoxFuture<'_, Result<SubagentOutcome, LlmError>> {
+    fn invoke_subagent(&self, request: InvokeSubagentRequest) -> BoxFuture<'_, Result<SubagentOutcome, LlmError>> {
         Box::pin(async move {
             self.ensure_active()?;
-            if !self.is_tool_selected(crate::builtins::INVOKE_SUBAGENT_TOOL_NAME) {
+            if !self.is_tool_selected(INVOKE_SUBAGENT_TOOL_NAME) {
                 return Err(LlmError::ProviderProtocol(
                     "invoke_subagent was not advertised for this run".into(),
                 ));
@@ -149,7 +148,7 @@ impl ProviderRunHost for RunHost {
     fn optimize_context(
         &self,
         context_optimization_request: ContextOptimizationRequest,
-    ) -> crate::BoxFuture<'_, Result<ContextOptimizationOutcome, LlmError>> {
+    ) -> BoxFuture<'_, Result<ContextOptimizationOutcome, LlmError>> {
         Box::pin(async move {
             let _context_optimization_execution_guard = self.execution.lock().await;
             self.ensure_active()?;

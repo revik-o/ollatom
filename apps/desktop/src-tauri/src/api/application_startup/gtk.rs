@@ -1,8 +1,9 @@
 use super::*;
+#[cfg(target_os = "linux")]
+use ::gtk::prelude::{GtkSettingsExt, WidgetExt};
 
 #[cfg(target_os = "linux")]
 pub(super) fn gtk_window_controls(window: &WebviewWindow) -> GtkWindowControls {
-    use ::gtk::prelude::{GtkSettingsExt, WidgetExt};
     let layout = window
         .gtk_window()
         .ok()
@@ -23,8 +24,6 @@ pub(super) fn window_controls_side(left_count: usize) -> WindowControlsSide {
 
 #[cfg(target_os = "linux")]
 pub(super) fn install_gtk_layout_listener(window: &WebviewWindow, handle: AppHandle) {
-    use ::gtk::prelude::{GtkSettingsExt, WidgetExt};
-
     let gtk_settings = window.gtk_window().ok().and_then(|window| window.settings());
 
     let Some(settings) = gtk_settings else {

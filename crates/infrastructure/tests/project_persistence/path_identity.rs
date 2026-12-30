@@ -1,6 +1,13 @@
 use super::*;
+#[cfg(unix)]
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::{ffi::OsStringExt, fs::symlink},
+};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn project_aliases_resolve_to_one_physical_identity() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let first_path = create_project_directory(&test_infrastructure, "case-sensitive");
@@ -56,7 +63,7 @@ async fn project_aliases_resolve_to_one_physical_identity() {
     #[cfg(unix)]
     {
         let symlink_alias = test_infrastructure.temporary_directory.path().join("project-symlink");
-        std::os::unix::fs::symlink(&first_path, &symlink_alias).unwrap();
+        symlink(&first_path, &symlink_alias).unwrap();
         assert_eq!(
             test_infrastructure
                 .infrastructure
@@ -70,7 +77,7 @@ async fn project_aliases_resolve_to_one_physical_identity() {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn project_path_updates_reject_different_directories() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let project_path = create_project_directory(&test_infrastructure, "stable");
@@ -98,7 +105,7 @@ async fn project_path_updates_reject_different_directories() {
     assert_eq!(update_error.kind(), InfrastructureErrorKind::InvalidProjectPath);
 }
 
-#[tokio::test]
+#[async_test]
 async fn missing_project_directories_are_rejected() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let missing_path = test_infrastructure.temporary_directory.path().join("missing-project");
@@ -116,16 +123,14 @@ async fn missing_project_directories_are_rejected() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn canonical_project_paths_must_be_utf8() {
-    use std::os::unix::ffi::OsStringExt;
-
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let non_utf8_path = test_infrastructure
         .temporary_directory
         .path()
-        .join(std::ffi::OsString::from_vec(vec![b'p', 0xff]));
-    std::fs::create_dir(&non_utf8_path).unwrap();
+        .join(OsString::from_vec(vec![b'p', 0xff]));
+    fs::create_dir(&non_utf8_path).unwrap();
     let error = test_infrastructure
         .infrastructure
         .execute_db_actions(async |transaction| {
@@ -139,7 +144,7 @@ async fn canonical_project_paths_must_be_utf8() {
     assert_eq!(error.kind(), InfrastructureErrorKind::InvalidProjectPath);
 }
 
-#[tokio::test]
+#[async_test]
 async fn empty_and_missing_project_updates_preserve_state() {
     let test_infrastructure = create_initialized_test_infrastructure().await;
     let project_path = create_project_directory(&test_infrastructure, "unchanged");

@@ -1,5 +1,12 @@
-use crate::api::application_startup::*;
-use ::application::AppContext;
+use crate::api::application_startup::{
+    BackdropKind, LogicalRect, StartupSnapshot, StartupState, WindowChromeMetrics, WindowChromeMode, WindowControlsSide,
+    is_valid_interactive_region,
+};
+use ::application::{APPLICATION_DATABASE_FILE_NAME, AppContext};
+use std::{future, sync::Arc, time::Duration};
+use tempfile::tempdir;
+use tokio::test as async_test;
+use tokio::{pin, select, time::timeout};
 
 fn startup() -> StartupState {
     StartupState::new(StartupSnapshot {
@@ -24,37 +31,34 @@ fn startup() -> StartupState {
     })
 }
 
-#[tokio::test]
+#[async_test]
 async fn readiness_before_and_after_initialization() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = tempdir().unwrap();
     let state = startup();
     let first = state.resources();
     let second = state.resources();
-    tokio::pin!(first, second);
-    tokio::select! {
+    pin!(first, second);
+    select! {
         biased;
         _ = &mut first => panic!("first request returned before initialization"),
         _ = &mut second => panic!("second request returned before initialization"),
-        () = std::future::ready(()) => {}
+        () = future::ready(()) => {}
     }
     let context = AppContext::initialize(directory.path(), &directory.path().join("data"))
         .await
         .unwrap();
     state.complete_resources(Ok(context));
-    let ready = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    let ready = timeout(Duration::from_secs(2), async {
         let context = first.await.unwrap();
-        assert!(std::sync::Arc::ptr_eq(&context, &second.await.unwrap()));
-        assert!(std::sync::Arc::ptr_eq(&context, &state.resources().await.unwrap()));
+        assert!(Arc::ptr_eq(&context, &second.await.unwrap()));
+        assert!(Arc::ptr_eq(&context, &state.resources().await.unwrap()));
         context
     })
     .await
     .unwrap();
     assert_eq!(
         ready.infrastructure.database_file_path(),
-        directory
-            .path()
-            .join("data")
-            .join(::application::APPLICATION_DATABASE_FILE_NAME)
+        directory.path().join("data").join(APPLICATION_DATABASE_FILE_NAME)
     );
     ready
         .configuration
@@ -76,7 +80,7 @@ async fn readiness_before_and_after_initialization() {
     ready.infrastructure.close().await;
 }
 
-#[tokio::test]
+#[async_test]
 async fn initialization_error_is_retained_without_subscribers() {
     let state = startup();
     state.complete_resources(Err("failed".into()));

@@ -1,7 +1,13 @@
 #[path = "../common/mod.rs"]
 mod common;
+
 use common::{ProviderBehavior, ScriptedProvider, tool::EchoTool};
-use llm::*;
+use llm::{
+    AuthorizationGrant, BoxFuture, BuiltInProvider, ContentBlock, ConversationRole, FailedRun, LlmError, LlmRunOutcome,
+    LlmRuntime, RunLimits, Tool, ToolAttachment, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure,
+    ToolOutput, ToolPlan, ToolRegistry, append_tool_round_to_history,
+};
+use serde_json::json;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -16,7 +22,7 @@ impl Tool for NamedEchoTool {
         ToolDefinition {
             name: self.name.into(),
             description: "named echo".into(),
-            input_schema: serde_json::json!({
+            input_schema: json!({
                 "type": "object",
                 "properties": {"value": {"type": "string"}},
                 "required": ["value"]

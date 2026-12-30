@@ -1,10 +1,13 @@
 use super::*;
+use crate::builtins::built_in_tool_definition;
+use jsonschema::Validator;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 struct RegisteredTool {
     definition: ToolDefinition,
-    compiled_input_schema: Arc<jsonschema::Validator>,
+    compiled_input_schema: Arc<Validator>,
     implementation: Arc<dyn Tool>,
 }
 
@@ -25,9 +28,7 @@ impl ToolRegistry {
         let definition = tool.definition();
         let compiled_input_schema = definition.compile_input_schema()?;
 
-        if self.tools.contains_key(&definition.name)
-            || crate::builtins::built_in_tool_definition(&definition.name).is_some()
-        {
+        if self.tools.contains_key(&definition.name) || built_in_tool_definition(&definition.name).is_some() {
             return Err(LlmError::InvalidToolDefinition(format!(
                 "duplicate tool {}",
                 definition.name
@@ -66,7 +67,7 @@ impl ToolRegistry {
             .map(|registered_tool| registered_tool.implementation.clone())
     }
 
-    pub(crate) fn validate_arguments(&self, name: &str, arguments: &serde_json::Value) -> Result<(), ToolFailure> {
+    pub(crate) fn validate_arguments(&self, name: &str, arguments: &Value) -> Result<(), ToolFailure> {
         let registered_tool = self
             .tools
             .get(name)

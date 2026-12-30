@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::query;
 
 pub(crate) async fn insert_attachments(
     database_transaction: &mut Transaction<'static, Sqlite>,
@@ -26,7 +27,7 @@ pub(crate) async fn insert_attachments(
             )
         })?;
 
-        sqlx::query(
+        query(
             "INSERT INTO attachments (id, message_id, position, file_name, media_type, byte_length, content_sha256, storage_reference, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(attachment_id)

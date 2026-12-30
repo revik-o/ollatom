@@ -1,6 +1,8 @@
 use super::*;
+use tokio::spawn;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn ask_user_rejects_the_wrong_reply_type() {
     let provider = ScriptedProvider::new(BuiltInProvider::Claude, ProviderBehavior::RequestUserInput);
     let runtime = LlmRuntime::builder()
@@ -23,7 +25,7 @@ async fn ask_user_rejects_the_wrong_reply_type() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn ask_user_waiting_is_cancellable() {
     let provider = ScriptedProvider::new(BuiltInProvider::Gemini, ProviderBehavior::RequestUserInput);
     let runtime = LlmRuntime::builder()
@@ -38,7 +40,7 @@ async fn ask_user_waiting_is_cancellable() {
         .expect("run should start");
     let stop_handle = run.stop_handle();
     let mut events = run.take_event_stream().unwrap();
-    let run_task = tokio::spawn(run);
+    let run_task = spawn(run);
     while let Some(event) = events.next().await {
         if matches!(event.event(), Some(RunEvent::InteractionRequested(_))) {
             stop_handle.stop();

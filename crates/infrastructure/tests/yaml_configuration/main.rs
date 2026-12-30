@@ -4,9 +4,9 @@ use infrastructure::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::{collections::BTreeMap, path::Path};
 use tempfile::tempdir;
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -15,7 +15,7 @@ struct TestConfiguration {
     name: String,
 }
 
-async fn open_json_store(directory: &std::path::Path) -> JsonConfigurationStore {
+async fn open_json_store(directory: &Path) -> JsonConfigurationStore {
     create_json_configuration_store("application.yaml", directory)
         .await
         .unwrap()

@@ -1,12 +1,16 @@
 use super::host::RunHost;
-use crate::{LlmError, ProviderRunHost, ToolCall, ToolFailure, ToolOutput};
+use crate::{
+    LlmError, ProviderRunHost, ToolCall, ToolFailure, ToolOutput,
+    builtins::{ASK_USER_TOOL_NAME, INVOKE_SUBAGENT_TOOL_NAME, parse_ask_user_request, parse_invoke_subagent_request},
+};
+use serde_json::to_value;
 
 impl RunHost {
     pub(super) async fn execute_builtin_tool(&self, tool_call: ToolCall) -> Result<ToolOutput, LlmError> {
         self.ensure_active()?;
         let output_content = match tool_call.name.as_str() {
-            crate::builtins::ASK_USER_TOOL_NAME => {
-                let request = match crate::builtins::parse_ask_user_request(tool_call.arguments.clone()) {
+            ASK_USER_TOOL_NAME => {
+                let request = match parse_ask_user_request(tool_call.arguments.clone()) {
                     Ok(request) => request,
                     Err(error) => {
                         return self
@@ -18,11 +22,10 @@ impl RunHost {
                 self.emit_tool_planned(&tool_call).await?;
                 self.ensure_active()?;
                 self.emit_tool_started(&tool_call).await?;
-                serde_json::to_value(self.ask_user(request).await?)
-                    .map_err(|error| LlmError::ProviderProtocol(error.to_string()))?
+                to_value(self.ask_user(request).await?).map_err(|error| LlmError::ProviderProtocol(error.to_string()))?
             }
-            crate::builtins::INVOKE_SUBAGENT_TOOL_NAME => {
-                let request = match crate::builtins::parse_invoke_subagent_request(tool_call.arguments.clone()) {
+            INVOKE_SUBAGENT_TOOL_NAME => {
+                let request = match parse_invoke_subagent_request(tool_call.arguments.clone()) {
                     Ok(request) => request,
                     Err(error) => {
                         return self
@@ -52,7 +55,7 @@ impl RunHost {
                     Err(error) => return Err(error),
                 };
 
-                serde_json::to_value(outcome).map_err(|error| LlmError::ProviderProtocol(error.to_string()))?
+                to_value(outcome).map_err(|error| LlmError::ProviderProtocol(error.to_string()))?
             }
             _ => {
                 return Err(LlmError::ToolProtocol(format!(

@@ -1,12 +1,16 @@
 #[allow(dead_code)]
 mod support;
 
-use llm::{CapabilitySupport, LlmProvider, ModelCapability, TransportOptions};
+use llm::{
+    CapabilitySupport, GranularReasoningDefault, LlmProvider, ModelCapability, ModelId, NormalizedValue,
+    ReasoningControlCapabilities, ReasoningLevel, TransportOptions,
+};
 use ollama::OllamaProvider;
 use serde_json::json;
 use support::{ScriptedResponse, ScriptedServer};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn model_information_preserves_alias_and_complete_native_metadata() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(
@@ -52,7 +56,7 @@ async fn model_information_preserves_alias_and_complete_native_metadata() {
         .endpoint(scripted_server.endpoint())
         .build()
         .unwrap();
-    let requested_model = llm::ModelId::new("custom-alias").unwrap();
+    let requested_model = ModelId::new("custom-alias").unwrap();
 
     let transport = TransportOptions::default();
     let model_information = provider.model_info(&requested_model, &transport).await.unwrap();
@@ -73,10 +77,8 @@ async fn model_information_preserves_alias_and_complete_native_metadata() {
     scripted_server.finish();
 }
 
-#[tokio::test]
+#[async_test]
 async fn discovery_reports_exact_reasoning_controls_and_provenance() {
-    use llm::{GranularReasoningDefault, NormalizedValue, ReasoningControlCapabilities, ReasoningLevel};
-
     for (model_details, expected_reasoning, expected_support) in [
         (
             json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": true}}),
@@ -163,7 +165,7 @@ async fn discovery_reports_exact_reasoning_controls_and_provenance() {
             .build()
             .unwrap();
         let model_information = provider
-            .model_info(&llm::ModelId::new("test-model").unwrap(), &TransportOptions::default())
+            .model_info(&ModelId::new("test-model").unwrap(), &TransportOptions::default())
             .await
             .unwrap();
         assert_eq!(model_information.capabilities.reasoning, expected_reasoning);

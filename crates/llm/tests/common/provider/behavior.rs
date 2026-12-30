@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::to_string as to_json_string;
 
 pub(super) async fn execute_behavior(
     behavior: ProviderBehavior,
@@ -25,7 +26,7 @@ pub(super) async fn execute_behavior(
         ProviderBehavior::RequestUserInput => request_user_input(&request, host).await,
         ProviderBehavior::ExecuteToolRound(tool_calls) => {
             let tool_outputs = host.execute_tool_round(1, tool_calls).await?;
-            let response_text = serde_json::to_string(&tool_outputs).unwrap();
+            let response_text = to_json_string(&tool_outputs).unwrap();
 
             Ok(ProviderRunOutcome::Completed(completed_response(
                 &request,
@@ -35,7 +36,7 @@ pub(super) async fn execute_behavior(
         ProviderBehavior::RetryToolRoundAfterFinishedFailure(tool_call) => {
             match host.execute_tool_round(1, vec![tool_call.clone()]).await {
                 Ok(tool_outputs) => {
-                    let response_text = serde_json::to_string(&tool_outputs).unwrap();
+                    let response_text = to_json_string(&tool_outputs).unwrap();
                     Ok(ProviderRunOutcome::Completed(completed_response(
                         &request,
                         &response_text,
@@ -44,7 +45,7 @@ pub(super) async fn execute_behavior(
                 Err(LlmError::EventSink(_)) => {
                     host.begin_round(2).await?;
                     let tool_outputs = host.execute_tool_round(2, vec![tool_call]).await?;
-                    let response_text = serde_json::to_string(&tool_outputs).unwrap();
+                    let response_text = to_json_string(&tool_outputs).unwrap();
                     Ok(ProviderRunOutcome::Completed(completed_response(
                         &request,
                         &response_text,
@@ -138,7 +139,7 @@ async fn request_user_input(
             }],
         })
         .await?;
-    let response_text = serde_json::to_string(&answers).unwrap();
+    let response_text = to_json_string(&answers).unwrap();
 
     Ok(ProviderRunOutcome::Completed(completed_response(
         request,

@@ -1,6 +1,6 @@
 use crate::InfrastructureResult;
 use crate::database::{database_operation_error, format_timestamp, validate_usage_percentage};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, Transaction, query};
 use time::OffsetDateTime;
 
 #[derive(Clone, Copy)]
@@ -59,7 +59,7 @@ pub(crate) async fn set_boolean_entity_value(
     entity_id: Vec<u8>,
 ) -> InfrastructureResult<bool> {
     let updated_at = format_timestamp(OffsetDateTime::now_utc())?;
-    let query_result = sqlx::query(setting.update_statement())
+    let query_result = query(setting.update_statement())
         .bind(column_value)
         .bind(updated_at)
         .bind(entity_id)
@@ -79,7 +79,7 @@ pub(crate) async fn set_usage_entity_value(
     validate_usage_percentage(setting.field_name(), column_value)?;
 
     let updated_at = format_timestamp(OffsetDateTime::now_utc())?;
-    let query_result = sqlx::query(setting.update_statement())
+    let query_result = query(setting.update_statement())
         .bind(i64::from(column_value))
         .bind(updated_at)
         .bind(entity_id)

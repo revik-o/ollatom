@@ -1,5 +1,5 @@
 use super::LlmRuntime;
-use crate::{IntoProviderId, LlmError, RequestBuilder};
+use crate::{IntoProviderId, LlmError, MissingUserMessage, RequestBuilder};
 use std::sync::{Arc, OnceLock};
 
 static GLOBAL_RUNTIME: OnceLock<LlmRuntime> = OnceLock::new();
@@ -13,7 +13,7 @@ impl Llm {
             .map_err(|_| LlmError::GlobalRuntimeAlreadyInstalled)
     }
 
-    pub fn init<P: IntoProviderId>(provider: P) -> RequestBuilder<crate::MissingUserMessage> {
+    pub fn init<P: IntoProviderId>(provider: P) -> RequestBuilder<MissingUserMessage> {
         RequestBuilder::new(GLOBAL_RUNTIME.get().cloned(), provider)
     }
 }

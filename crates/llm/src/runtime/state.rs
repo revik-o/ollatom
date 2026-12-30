@@ -1,9 +1,9 @@
 use super::builder::LlmRuntimeBuilder;
 use super::interactions::InteractionHub;
 use crate::{
-    InteractionId, InteractionReply, IntoProviderId, LlmError, LlmProvider, ModelId, ProviderId, RequestBuilder,
-    RunEventSink, StopHandle, SubagentProfileRegistry, ToolRegistry, ids::allocate_monotonic_identifier,
-    subagent::SharedSubagentRunner,
+    InteractionId, InteractionReply, IntoProviderId, LlmError, LlmProvider, MissingUserMessage, ModelId, ProviderId,
+    RequestBuilder, RunEventSink, RunId, StopHandle, SubagentProfileRegistry, ToolAuthorizer, ToolRegistry,
+    ids::allocate_monotonic_identifier, subagent::SharedSubagentRunner,
 };
 use std::{
     collections::BTreeMap,
@@ -22,9 +22,9 @@ pub(crate) struct RuntimeState {
     pub interactions: Arc<InteractionHub>,
     pub profiles: Arc<SubagentProfileRegistry>,
     pub subagent_runner: Option<SharedSubagentRunner>,
-    pub authorizer: Option<Arc<dyn crate::ToolAuthorizer>>,
+    pub authorizer: Option<Arc<dyn ToolAuthorizer>>,
     pub next_run_identifier: AtomicU64,
-    pub active: Mutex<BTreeMap<crate::RunId, StopHandle>>,
+    pub active: Mutex<BTreeMap<RunId, StopHandle>>,
 }
 
 #[derive(Clone)]
@@ -37,7 +37,7 @@ impl LlmRuntime {
         LlmRuntimeBuilder::new()
     }
 
-    pub fn request<P: IntoProviderId>(&self, provider: P) -> RequestBuilder<crate::MissingUserMessage> {
+    pub fn request<P: IntoProviderId>(&self, provider: P) -> RequestBuilder<MissingUserMessage> {
         RequestBuilder::new(Some(self.clone()), provider)
     }
 
@@ -45,7 +45,7 @@ impl LlmRuntime {
         self.inner.providers.keys()
     }
 
-    pub fn cancel(&self, run_id: impl Into<crate::RunId>) -> bool {
+    pub fn cancel(&self, run_id: impl Into<RunId>) -> bool {
         let run_identifier = run_id.into();
         self.inner.active.lock().ok().is_some_and(|active_runs| {
             active_runs.get(&run_identifier).is_some_and(|stop_handle| {
@@ -59,14 +59,14 @@ impl LlmRuntime {
         self.inner.interactions.resolve_interaction(interaction_id, reply)
     }
 
-    pub(crate) fn next_run_identifier(&self) -> Result<crate::RunId, LlmError> {
-        Ok(crate::RunId(allocate_monotonic_identifier(
+    pub(crate) fn next_run_identifier(&self) -> Result<RunId, LlmError> {
+        Ok(RunId(allocate_monotonic_identifier(
             &self.inner.next_run_identifier,
             "run",
         )?))
     }
 
-    pub(crate) fn register_run(&self, run_id: crate::RunId, stop_handle: StopHandle) -> Result<(), LlmError> {
+    pub(crate) fn register_run(&self, run_id: RunId, stop_handle: StopHandle) -> Result<(), LlmError> {
         self.inner
             .active
             .lock()
@@ -76,7 +76,7 @@ impl LlmRuntime {
         Ok(())
     }
 
-    pub(crate) fn unregister_run(&self, run_id: crate::RunId) {
+    pub(crate) fn unregister_run(&self, run_id: RunId) {
         if let Ok(mut active) = self.inner.active.lock() {
             active.remove(&run_id);
         }

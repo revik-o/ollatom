@@ -1,4 +1,4 @@
-use crate::event_queue::*;
+use crate::event_queue::{EventQueue, MAXIMUM_QUEUE_BYTES, MAXIMUM_QUEUE_ITEMS};
 use crate::{RunEvent, RunEventDeliveryFailure, RunId, RunStreamItem, SequencedEvent};
 use std::sync::atomic::Ordering;
 

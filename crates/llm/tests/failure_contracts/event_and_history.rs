@@ -1,20 +1,24 @@
 use super::*;
+use serde_json::json;
+use std::{future, time::Duration};
+use tokio::test as async_test;
+use tokio::time::timeout;
 
-#[tokio::test]
+#[async_test]
 async fn conversation_tool_results_must_consume_unique_historical_calls() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::Complete);
-    
+
     let runtime = LlmRuntime::builder()
         .provider_with_default(provider.clone(), "model")
         .build()
         .unwrap();
-    
+
     let tool_call = ToolCall {
         id: "call-1".into(),
         name: "echo".into(),
-        arguments: serde_json::json!({"value": "one"}),
+        arguments: json!({"value": "one"}),
     };
-    
+
     let assistant_call = ConversationMessage {
         role: ConversationRole::Assistant,
         content: vec![ContentBlock::ToolCall {
@@ -25,7 +29,7 @@ async fn conversation_tool_results_must_consume_unique_historical_calls() {
     let tool_result = ConversationMessage {
         role: ConversationRole::Tool,
         content: vec![ContentBlock::ToolResult {
-            output: ToolOutput::success("call-1", serde_json::json!("one")),
+            output: ToolOutput::success("call-1", json!("one")),
         }],
     };
 
@@ -62,7 +66,7 @@ async fn conversation_tool_results_must_consume_unique_historical_calls() {
     assert!(provider.recorded_requests.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[async_test]
 async fn empty_user_messages_and_history_entries_are_rejected() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -92,7 +96,7 @@ async fn empty_user_messages_and_history_entries_are_rejected() {
     assert!(provider.recorded_requests.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[async_test]
 async fn durable_sink_failure_closes_the_event_stream() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -115,16 +119,14 @@ async fn durable_sink_failure_closes_the_event_stream() {
             ..
         }))
     ));
-    
-    let next_event = tokio::time::timeout(std::time::Duration::from_secs(1), events.next())
-        .await
-        .unwrap();
-    
+
+    let next_event = timeout(Duration::from_secs(1), events.next()).await.unwrap();
+
     assert!(matches!(next_event, Some(RunStreamItem::DeliveryFailed(_))));
     assert!(events.next().await.is_none());
 }
 
-#[tokio::test]
+#[async_test]
 async fn event_sink_wait_is_bounded_by_the_configured_delivery_timeout() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -136,8 +138,8 @@ async fn event_sink_wait_is_bounded_by_the_configured_delivery_timeout() {
 
     options.transport.event_delivery_timeout_ms = Some(5);
 
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+    let outcome = timeout(
+        Duration::from_secs(1),
         runtime
             .request("chatgpt")
             .options(options)
@@ -159,7 +161,7 @@ async fn event_sink_wait_is_bounded_by_the_configured_delivery_timeout() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn zero_event_delivery_timeout_is_rejected_before_provider_startup() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::Complete);
 
@@ -167,9 +169,9 @@ async fn zero_event_delivery_timeout_is_rejected_before_provider_startup() {
         .provider_with_default(provider.clone(), "model")
         .build()
         .unwrap();
-    
+
     let mut options = LlmOptions::default();
-    
+
     options.transport.event_delivery_timeout_ms = Some(0);
 
     assert!(matches!(
@@ -185,7 +187,7 @@ async fn zero_event_delivery_timeout_is_rejected_before_provider_startup() {
     assert!(provider.recorded_requests.lock().unwrap().is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[async_test(start_paused = true)]
 async fn terminal_event_persistence_has_a_separate_bounded_deadline() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -198,8 +200,8 @@ async fn terminal_event_persistence_has_a_separate_bounded_deadline() {
     options.transport.overall_timeout_ms = Some(50);
     options.transport.event_delivery_timeout_ms = Some(100);
 
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+    let outcome = timeout(
+        Duration::from_secs(1),
         runtime
             .request("chatgpt")
             .options(options)
@@ -219,7 +221,7 @@ async fn terminal_event_persistence_has_a_separate_bounded_deadline() {
     assert!(!failed_run.terminal_event_delivered);
 }
 
-#[tokio::test(start_paused = true)]
+#[async_test(start_paused = true)]
 async fn overall_timeout_delivers_terminal_failure_to_sink_and_stream() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::WaitForCancellation);
     let event_sink = Arc::new(FailFirstFinishedSink::default());
@@ -228,9 +230,9 @@ async fn overall_timeout_delivers_terminal_failure_to_sink_and_stream() {
         .event_sink(event_sink.clone())
         .build()
         .unwrap();
-    
+
     let mut options = LlmOptions::default();
-    
+
     options.transport.overall_timeout_ms = Some(50);
 
     let mut run = runtime
@@ -248,22 +250,22 @@ async fn overall_timeout_delivers_terminal_failure_to_sink_and_stream() {
     assert!(failed_run.terminal_event_delivered);
 
     let expected_terminal_event = RunEvent::Failed(failed_run.error.to_string());
-    
+
     assert_eq!(
         event_sink.persisted_events.lock().unwrap().last().unwrap().event,
         expected_terminal_event
     );
-    
+
     let mut last_event = None;
-    
+
     while let Some(stream_item) = event_stream.next().await {
         last_event = stream_item.into_event();
     }
-    
+
     assert_eq!(last_event, Some(expected_terminal_event));
 }
 
-#[tokio::test(start_paused = true)]
+#[async_test(start_paused = true)]
 async fn terminal_delivery_retries_pending_event_after_overall_deadline() {
     #[derive(Default)]
     struct DelayedResponseSink {
@@ -277,14 +279,14 @@ async fn terminal_delivery_retries_pending_event_after_overall_deadline() {
                 if matches!(&sequenced_event.event, RunEvent::ResponseDelta(_))
                     && self.response_attempt_count.fetch_add(1, Ordering::SeqCst) == 0
                 {
-                    std::future::pending::<()>().await;
+                    future::pending::<()>().await;
                 }
                 self.persisted_events.lock().unwrap().push(sequenced_event);
                 Ok(())
             })
         }
     }
-    
+
     let event_sink = Arc::new(DelayedResponseSink::default());
     let runtime = LlmRuntime::builder()
         .provider_with_default(
@@ -298,35 +300,35 @@ async fn terminal_delivery_retries_pending_event_after_overall_deadline() {
 
     options.transport.overall_timeout_ms = Some(50);
     options.transport.event_delivery_timeout_ms = Some(200);
-    
+
     let mut run = runtime
         .request("chatgpt")
         .options(options)
         .user_message("timeout")
         .send()
         .unwrap();
-    
+
     let mut event_stream = run.take_event_stream().unwrap();
     let LlmRunOutcome::Failed(failed_run) = run.await.unwrap() else {
         panic!("expected failure");
     };
-    
+
     assert!(matches!(&failed_run.error, LlmError::Timeout(_)));
     assert!(failed_run.terminal_event_delivered);
     assert_eq!(event_sink.response_attempt_count.load(Ordering::SeqCst), 2);
-    
+
     let terminal_event = RunEvent::Failed(failed_run.error.to_string());
-    
+
     assert_eq!(
         event_sink.persisted_events.lock().unwrap().last().unwrap().event,
         terminal_event
     );
-    
+
     let mut last_event = None;
-    
+
     while let Some(stream_item) = event_stream.next().await {
         last_event = stream_item.into_event();
     }
-    
+
     assert_eq!(last_event, Some(terminal_event));
 }

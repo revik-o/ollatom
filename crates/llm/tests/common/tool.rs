@@ -1,4 +1,8 @@
-use llm::*;
+use llm::{
+    AuthorizationGrant, BoxFuture, Tool, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure,
+    ToolOutput, ToolPlan,
+};
+use serde_json::json;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -13,7 +17,7 @@ impl Tool for EchoTool {
         ToolDefinition {
             name: "echo".into(),
             description: "echo".into(),
-            input_schema: serde_json::json!({
+            input_schema: json!({
                 "type": "object",
                 "properties": {"value": {"type": "string"}},
                 "required": ["value"]

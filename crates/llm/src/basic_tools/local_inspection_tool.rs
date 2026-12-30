@@ -1,8 +1,10 @@
 use super::{CommandBasicTool, tool_support};
 use crate::{
-    AuthorizationGrant, BoxFuture, RequiredCapability, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
+    AuthorizationGrant, BoxFuture, RequiredCapability, Tool, ToolAttachment, ToolCall, ToolDefinition, ToolFailure,
+    ToolOutput, ToolPlan,
 };
-use serde_json::json;
+use os::{LocalInspectionOptions, inspect_local_url, local_inspection_port};
+use serde_json::{json, to_value};
 use std::time::Duration;
 
 pub(super) struct LocalInspectionTool {
@@ -36,7 +38,7 @@ impl Tool for LocalInspectionTool {
             .as_str()
             .ok_or_else(|| ToolFailure::InvalidArguments("url must be a string".into()))?;
         let local_port =
-            os::local_inspection_port(local_url).map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
+            local_inspection_port(local_url).map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
         Ok(tool_support::create_tool_plan(
             tool_call,
             tool_call.arguments.clone(),
@@ -54,8 +56,8 @@ impl Tool for LocalInspectionTool {
             let local_url = tool_plan.normalized_arguments["url"]
                 .as_str()
                 .ok_or_else(|| ToolFailure::InvalidArguments("url must be a string".into()))?;
-            let local_port = os::local_inspection_port(local_url)
-                .map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
+            let local_port =
+                local_inspection_port(local_url).map_err(|error| ToolFailure::InvalidArguments(error.to_string()))?;
 
             authorization_grant.claim_capabilities(&[RequiredCapability::LocalNetwork { port: local_port }])?;
 
@@ -66,7 +68,7 @@ impl Tool for LocalInspectionTool {
             }
 
             let wait_milliseconds = tool_plan.normalized_arguments["wait_ms"].as_u64().unwrap_or(1000);
-            let mut inspection_options = os::LocalInspectionOptions::new()
+            let mut inspection_options = LocalInspectionOptions::new()
                 .wait_milliseconds(wait_milliseconds)
                 .capture_screenshot(authorization_grant.model_supports_images());
 
@@ -74,7 +76,7 @@ impl Tool for LocalInspectionTool {
                 inspection_options = inspection_options.click_text(click_text);
             }
 
-            let local_inspection = os::inspect_local_url(
+            let local_inspection = inspect_local_url(
                 local_url,
                 &authorization_grant.authorized_local_ports,
                 inspection_options,
@@ -82,18 +84,18 @@ impl Tool for LocalInspectionTool {
             .await
             .map_err(|error| ToolFailure::Execution(error.to_string()))?;
 
-            let content = serde_json::to_value(local_inspection.inspection)
-                .map_err(|error| ToolFailure::Execution(error.to_string()))?;
+            let content =
+                to_value(local_inspection.inspection).map_err(|error| ToolFailure::Execution(error.to_string()))?;
             let attachments = local_inspection
                 .screenshot
                 .into_iter()
-                .map(|screenshot| crate::ToolAttachment {
+                .map(|screenshot| ToolAttachment {
                     media_type: "image/jpeg".into(),
                     filename: Some("screenshot.jpg".into()),
                     data: screenshot,
                 })
                 .collect();
-                
+
             Ok(ToolOutput::success_with_attachments(
                 tool_plan.call.id,
                 content,

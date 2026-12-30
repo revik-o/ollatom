@@ -1,8 +1,20 @@
 use super::host::RunHost;
 use crate::{
-    ControlledFutureOutcome, LlmError, RequiredCapability, RunEvent, ToolCall, ToolEvent, ToolFailure, ToolOutput,
-    ToolPlan,
+    CommandBasicTool, ControlledFutureOutcome, FilesystemAccess, LlmError, RequiredCapability, RunEvent, ToolCall,
+    ToolEvent, ToolFailure, ToolOutput, ToolPlan,
+    builtins::built_in_tool_definition,
+    cancellation::{StopOnDrop, stop_pair},
+    policy_matching::normalize_command,
 };
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use tokio::time::{Instant, timeout as with_timeout};
+
 impl RunHost {
     pub(super) async fn validate_tool_round(&self, round: u16, tool_calls: &[ToolCall]) -> Result<(), LlmError> {
         self.ensure_active()?;
@@ -31,7 +43,7 @@ impl RunHost {
                 .iter()
                 .filter(|call| !host_state.completed_calls.contains_key(&call.id))
                 .map(|call| call.id.as_str())
-                .collect::<std::collections::BTreeSet<_>>()
+                .collect::<BTreeSet<_>>()
                 .len(),
         )
         .map_err(|_| LlmError::LoopLimit("total tool calls".into()))?;
@@ -51,7 +63,7 @@ impl RunHost {
     }
 
     pub(super) async fn preflight_tool_round(&self, tool_calls: &[ToolCall]) -> Result<(), LlmError> {
-        let mut calls_by_id = std::collections::BTreeMap::new();
+        let mut calls_by_id = BTreeMap::new();
         for tool_call in tool_calls {
             self.ensure_active()?;
             if let Some(previous) = calls_by_id.insert(&tool_call.id, tool_call)
@@ -67,7 +79,7 @@ impl RunHost {
                 continue;
             }
 
-            if crate::builtins::built_in_tool_definition(&tool_call.name).is_some() {
+            if built_in_tool_definition(&tool_call.name).is_some() {
                 if !self.is_tool_selected(&tool_call.name) {
                     return Err(LlmError::ToolProtocol(format!("unadvertised tool {}", tool_call.name)));
                 }
@@ -100,14 +112,14 @@ impl RunHost {
             return Err(LlmError::ToolProtocol(format!("unadvertised tool {}", tool_call.name)));
         }
 
-        if crate::builtins::built_in_tool_definition(&tool_call.name).is_some() {
+        if built_in_tool_definition(&tool_call.name).is_some() {
             return self.execute_builtin_tool(tool_call).await;
         }
 
         let Some(tool) = self.tools.get(&tool_call.name) else {
             return Err(LlmError::ToolProtocol(format!("unknown tool {}", tool_call.name)));
         };
-        
+
         let argument_validation = self.tools.validate_arguments(&tool_call.name, &tool_call.arguments);
 
         if let Err(failure) = argument_validation {
@@ -128,8 +140,8 @@ impl RunHost {
 
         self.emit_tool_planned(&tool_call).await?;
 
-        let (tool_token, tool_stop) = crate::cancellation::stop_pair();
-        let tool_stop = crate::cancellation::StopOnDrop::new(tool_stop);
+        let (tool_token, tool_stop) = stop_pair();
+        let tool_stop = StopOnDrop::new(tool_stop);
         let authorization_grant = match self.authorize(&tool_plan, tool_token).await? {
             Some(authorization_grant) => authorization_grant,
             None => {
@@ -144,14 +156,14 @@ impl RunHost {
 
         let requested_timeout = tool_plan
             .timeout
-            .unwrap_or_else(|| std::time::Duration::from_millis(self.limits.tool_timeout_ms));
+            .unwrap_or_else(|| Duration::from_millis(self.limits.tool_timeout_ms));
 
         let timeout = self
             .overall_deadline
-            .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             .map_or(requested_timeout, |remaining| requested_timeout.min(remaining));
 
-        let is_command = tool_call.name == crate::CommandBasicTool::ExecuteCommand.as_str();
+        let is_command = tool_call.name == CommandBasicTool::ExecuteCommand.as_str();
         let _command_execution_guard = CommandExecutionGuard::new(&self.command_execution_active, is_command);
         let mutation_path = if matches!(tool_call.name.as_str(), "write_file" | "edit_file") {
             tool_plan
@@ -160,7 +172,7 @@ impl RunHost {
                 .find_map(|capability| match capability {
                     RequiredCapability::Filesystem {
                         path,
-                        access: crate::FilesystemAccess::Modify,
+                        access: FilesystemAccess::Modify,
                     } => Some(path.clone()),
                     _ => None,
                 })
@@ -178,7 +190,7 @@ impl RunHost {
                 tool_stop.stop();
 
                 if is_command {
-                    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
+                    let _ = with_timeout(Duration::from_secs(8), &mut execution_future).await;
                 }
 
                 let _ = self
@@ -195,13 +207,10 @@ impl RunHost {
                 tool_stop.stop();
 
                 if is_command {
-                    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), &mut execution_future).await;
+                    let _ = with_timeout(Duration::from_secs(8), &mut execution_future).await;
                 }
 
-                if self
-                    .overall_deadline
-                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-                {
+                if self.overall_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                     return Err(LlmError::Timeout("LLM run exceeded its overall deadline".into()));
                 }
 
@@ -234,7 +243,7 @@ impl RunHost {
                 if let Some(warning) = warning {
                     let existing_warning = content["warning"].as_str().unwrap_or_default();
 
-                    content["warning"] = serde_json::Value::String(if existing_warning.is_empty() {
+                    content["warning"] = Value::String(if existing_warning.is_empty() {
                         warning.clone()
                     } else {
                         format!("{existing_warning} {warning}")
@@ -252,20 +261,20 @@ impl RunHost {
         if let Some(message) = loop_limit {
             return Err(LlmError::LoopLimit(message));
         }
-        
+
         Ok(output)
     }
 }
 
 struct CommandExecutionGuard<'a> {
-    active: &'a std::sync::atomic::AtomicBool,
+    active: &'a AtomicBool,
     is_command: bool,
 }
 
 impl<'a> CommandExecutionGuard<'a> {
-    fn new(active: &'a std::sync::atomic::AtomicBool, is_command: bool) -> Self {
+    fn new(active: &'a AtomicBool, is_command: bool) -> Self {
         if is_command {
-            active.store(true, std::sync::atomic::Ordering::Release);
+            active.store(true, Ordering::Release);
         }
 
         Self { active, is_command }
@@ -275,7 +284,7 @@ impl<'a> CommandExecutionGuard<'a> {
 impl Drop for CommandExecutionGuard<'_> {
     fn drop(&mut self) {
         if self.is_command {
-            self.active.store(false, std::sync::atomic::Ordering::Release);
+            self.active.store(false, Ordering::Release);
         }
     }
 }
@@ -284,10 +293,7 @@ impl RunHost {
     fn denied_tool_failure(&self, plan: &ToolPlan) -> ToolFailure {
         for capability in &plan.required_capabilities {
             if let RequiredCapability::Command { program, arguments } = capability {
-                let mut message = format!(
-                    "not authorized: command {}",
-                    crate::policy_matching::normalize_command(program, arguments)
-                );
+                let mut message = format!("not authorized: command {}", normalize_command(program, arguments));
 
                 if program.contains(char::is_whitespace)
                     || arguments
@@ -305,11 +311,14 @@ impl RunHost {
                     .collect::<Vec<_>>();
 
                 if !alternative_tools.is_empty() {
-                    message.push_str(". Do not retry denied shell commands; use dedicated tools instead (available tools: ");
+                    message.push_str(
+                        ". Do not retry denied shell commands; use dedicated tools instead (available tools: ",
+                    );
                     message.push_str(&alternative_tools.join(", "));
                     message.push(')');
                 } else {
-                    message.push_str(". Do not retry denied commands; only explicitly authorized commands are permitted");
+                    message
+                        .push_str(". Do not retry denied commands; only explicitly authorized commands are permitted");
                 }
 
                 return ToolFailure::Denied(message);
@@ -322,14 +331,14 @@ impl RunHost {
 
 #[derive(Default)]
 pub(super) struct FileMutationHistory {
-    states: std::collections::BTreeMap<std::path::PathBuf, std::collections::BTreeSet<u64>>,
-    repeated_states: std::collections::BTreeMap<std::path::PathBuf, u16>,
-    last_path: Option<std::path::PathBuf>,
+    states: BTreeMap<PathBuf, BTreeSet<u64>>,
+    repeated_states: BTreeMap<PathBuf, u16>,
+    last_path: Option<PathBuf>,
     consecutive_mutations: u16,
 }
 
 impl FileMutationHistory {
-    fn record(&mut self, path: std::path::PathBuf, hash: u64) -> (Option<String>, bool) {
+    fn record(&mut self, path: PathBuf, hash: u64) -> (Option<String>, bool) {
         if self.last_path.as_ref() == Some(&path) {
             self.consecutive_mutations = self.consecutive_mutations.saturating_add(1);
         } else {
@@ -339,11 +348,11 @@ impl FileMutationHistory {
 
         let repeated = !self.states.entry(path.clone()).or_default().insert(hash);
         let repetitions = self.repeated_states.entry(path.clone()).or_default();
-        
+
         if repeated {
             *repetitions = repetitions.saturating_add(1);
         }
-        
+
         let exceeded = *repetitions >= 3 || self.consecutive_mutations >= 6;
         let warning = if repeated || self.consecutive_mutations >= 3 {
             let reason = if repeated {

@@ -1,3 +1,6 @@
+mod capabilities;
+mod reasoning;
+
 use super::{
     metadata_normalization::{
         normalized_context_window, normalized_display_name, normalized_maximum_output_tokens, normalized_model_state,
@@ -5,17 +8,12 @@ use super::{
     },
     metadata_values::{NativeCapabilities, parse_parameter_value},
 };
+pub(super) use capabilities::provider_capabilities;
 use llm::{CapabilitySupport, ModelCapability, ModelId, ModelInfo, ProviderId, ReasoningControlCapabilities};
+pub(crate) use reasoning::extract_reasoning_capabilities;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-
-mod capabilities;
-mod reasoning;
-
-pub(crate) use reasoning::extract_reasoning_capabilities;
-
-pub(super) use capabilities::provider_capabilities;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct NativeModelListResponse {

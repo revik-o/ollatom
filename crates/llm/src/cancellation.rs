@@ -1,5 +1,9 @@
-use std::{future::Future, time::Duration};
-use tokio::sync::watch;
+use crate::LlmError;
+use std::{
+    future::{self, Future},
+    time::Duration,
+};
+use tokio::{pin, select, sync::watch, time::sleep};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlledFutureOutcome<OutputValue> {
@@ -69,27 +73,24 @@ impl StopToken {
     {
         let deadline = async {
             match timeout {
-                Some(duration) => tokio::time::sleep(duration).await,
-                None => std::future::pending::<()>().await,
+                Some(duration) => sleep(duration).await,
+                None => future::pending::<()>().await,
             }
         };
 
-        tokio::pin!(operation);
+        pin!(operation);
 
-        tokio::select! {
+        select! {
             biased;
             () = self.cancelled() => ControlledFutureOutcome::Cancelled,
             () = deadline => ControlledFutureOutcome::TimedOut,
             output = &mut operation => ControlledFutureOutcome::Completed(output),
         }
     }
-    pub(crate) async fn await_unless_stopped<T>(
-        &self,
-        operation: impl Future<Output = T>,
-    ) -> Result<T, crate::LlmError> {
+    pub(crate) async fn await_unless_stopped<T>(&self, operation: impl Future<Output = T>) -> Result<T, LlmError> {
         match self.run_until_cancelled(operation).await {
             ControlledFutureOutcome::Completed(value) => Ok(value),
-            ControlledFutureOutcome::Cancelled => Err(crate::LlmError::Cancelled),
+            ControlledFutureOutcome::Cancelled => Err(LlmError::Cancelled),
             ControlledFutureOutcome::TimedOut => unreachable!(),
         }
     }

@@ -1,4 +1,8 @@
 use super::*;
+use llm::{LlmError, LlmRuntime};
+use std::sync::Arc;
+use tokio::test as async_test;
+use tokio::time::timeout;
 
 fn frame(content: &str, done: bool) -> String {
     format!(
@@ -17,13 +21,13 @@ async fn run_response(response: ScriptedResponse, idle_timeout_ms: Option<u64>) 
         response,
     ]);
     let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
-    let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "test-model")
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
         .build()
         .unwrap();
     let mut options = LlmOptions::default();
     options.transport.stream_idle_timeout_ms = idle_timeout_ms;
-    let outcome = tokio::time::timeout(
+    let outcome = timeout(
         Duration::from_secs(5),
         runtime
             .request(BuiltInProvider::Ollama)
@@ -43,10 +47,10 @@ fn require_idle_timeout(outcome: LlmRunOutcome) {
     let LlmRunOutcome::Failed(failed) = outcome else {
         panic!("expected idle timeout")
     };
-    assert!(matches!(failed.error, llm::LlmError::Timeout(message) if message.contains("stream idle timeout")));
+    assert!(matches!(failed.error, LlmError::Timeout(message) if message.contains("stream idle timeout")));
 }
 
-#[tokio::test]
+#[async_test]
 async fn idle_timeout_bounds_wait_for_response_headers() {
     require_idle_timeout(
         run_response(
@@ -57,7 +61,7 @@ async fn idle_timeout_bounds_wait_for_response_headers() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn idle_timeout_bounds_wait_for_first_body_chunk() {
     require_idle_timeout(
         run_response(
@@ -68,7 +72,7 @@ async fn idle_timeout_bounds_wait_for_first_body_chunk() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn idle_timeout_resets_on_chunks_and_preserves_partial_output_on_stall() {
     let outcome = run_response(
         ScriptedResponse::delayed_stream(vec![
@@ -85,7 +89,7 @@ async fn idle_timeout_resets_on_chunks_and_preserves_partial_output_on_stall() {
     require_idle_timeout(outcome);
 }
 
-#[tokio::test]
+#[async_test]
 async fn active_stream_can_exceed_one_idle_timeout_period() {
     let outcome = run_response(
         ScriptedResponse::delayed_stream(vec![
@@ -103,7 +107,7 @@ async fn active_stream_can_exceed_one_idle_timeout_period() {
     assert_eq!(response.assistant_rounds[0].text, "onetwothreedone");
 }
 
-#[tokio::test]
+#[async_test]
 async fn idle_timeout_is_optional() {
     let outcome = run_response(
         ScriptedResponse::stream(frame("done", true)).delayed_headers(Duration::from_millis(300)),

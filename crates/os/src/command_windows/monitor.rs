@@ -1,7 +1,8 @@
 use super::super::{
     CommandError, CommandOutcome, OutputDestination, SandboxedCommandAuthorization, TerminalOutputBuffer,
     monitor::{PlatformProcess, monitor_process},
-    spawn_output_reader,
+    open_authorized_executable, open_authorized_workspace, spawn_output_reader, validate_pinned_executable_path,
+    validate_pinned_workspace_path,
 };
 use super::{WorkspacePackageAccess, environment};
 use rappct::launch::{JobLimits, LaunchOptions, StdioConfig, launch_in_container_with_io};
@@ -10,7 +11,13 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
 };
-use tokio::sync::{mpsc, watch};
+use subc_jobobject::resume_main_thread;
+use tempfile::Builder;
+use tokio::{
+    fs::File as AsyncFile,
+    sync::{mpsc, watch},
+    task::spawn_blocking,
+};
 
 struct WindowsProcess<Guard, Wait> {
     job_guard: Option<Guard>,
@@ -40,10 +47,10 @@ pub(super) async fn monitor_command(
     terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_receiver: watch::Receiver<bool>,
 ) -> Result<CommandOutcome, CommandError> {
-    let pinned_workspace = super::super::open_authorized_workspace(&authorization)?;
-    let pinned_executable = super::super::open_authorized_executable(&authorization)?;
+    let pinned_workspace = open_authorized_workspace(&authorization)?;
+    let pinned_executable = open_authorized_executable(&authorization)?;
 
-    let temporary_directory = tempfile::Builder::new()
+    let temporary_directory = Builder::new()
         .prefix(".ollatom-command-")
         .tempdir_in(&authorization.filesystem_policy.workspace_directory)
         .map_err(|error| CommandError::Spawn(error.to_string()))?;
@@ -53,8 +60,8 @@ pub(super) async fn monitor_command(
         authorization.network_policy,
     )?;
 
-    super::super::validate_pinned_workspace_path(&authorization, &pinned_workspace)?;
-    super::super::validate_pinned_executable_path(&authorization, &pinned_executable)?;
+    validate_pinned_workspace_path(&authorization, &pinned_workspace)?;
+    validate_pinned_executable_path(&authorization, &pinned_executable)?;
 
     let command_line =
         environment::build_windows_command_line(&authorization.executable_path, &authorization.arguments)?;
@@ -91,7 +98,7 @@ pub(super) async fn monitor_command(
 
     let process_identifier = launched_process.pid;
 
-    tokio::task::spawn_blocking(move || subc_jobobject::resume_main_thread(process_identifier))
+    spawn_blocking(move || resume_main_thread(process_identifier))
         .await
         .map_err(|error| CommandError::Spawn(error.to_string()))?
         .map_err(|error| CommandError::Spawn(error.to_string()))?;
@@ -106,18 +113,18 @@ pub(super) async fn monitor_command(
         .take()
         .ok_or_else(|| CommandError::Output("standard error pipe was unavailable".into()))?;
 
-    let process_wait = tokio::task::spawn_blocking(move || launched_process.wait(None));
+    let process_wait = spawn_blocking(move || launched_process.wait(None));
 
     let (output_sender, output_receiver) = mpsc::channel(64);
 
     let standard_output_reader = spawn_output_reader(
-        tokio::fs::File::from_std(standard_output),
+        AsyncFile::from_std(standard_output),
         OutputDestination::StandardOutput,
         output_sender.clone(),
     );
 
     let standard_error_reader = spawn_output_reader(
-        tokio::fs::File::from_std(standard_error),
+        AsyncFile::from_std(standard_error),
         OutputDestination::StandardError,
         output_sender,
     );

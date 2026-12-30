@@ -1,7 +1,7 @@
-use super::{BasicToolConfiguration, tool_support};
+use super::{BasicToolConfiguration, CommandBasicTool, tool_support};
 use crate::{
-    AuthorizationGrant, BoxFuture, FilesystemAccess, RequiredCapability, Tool, ToolCall, ToolDefinition, ToolFailure,
-    ToolOutput, ToolPlan,
+    AuthorizationGrant, BoxFuture, ControlledFutureOutcome, FilesystemAccess, RequiredCapability, Tool, ToolCall,
+    ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
 };
 use os::execute_command_in_directory_with_arguments_and_options;
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ impl CommandExecutionTool {
         Self {
             configuration,
             definition: tool_support::create_tool_definition(
-                super::CommandBasicTool::ExecuteCommand.as_str(),
+                CommandBasicTool::ExecuteCommand.as_str(),
                 "Run a non-interactive command in the configured working directory. Pass each argument as a separate array element without repeating program (for example, program: npm, arguments: [run, build]).",
                 json!({
                     "program": {"type": "string", "minLength": 1, "description": "Executable name or path only, such as npm."},
@@ -86,15 +86,15 @@ impl Tool for CommandExecutionTool {
                 .run_until_cancelled(&mut command_entity)
                 .await
             {
-                crate::ControlledFutureOutcome::Cancelled => {
+                ControlledFutureOutcome::Cancelled => {
                     let _ = command_entity
                         .terminate_and_wait()
                         .await
                         .map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     Err(ToolFailure::Cancelled("command cancelled".into()))
                 }
-                crate::ControlledFutureOutcome::TimedOut => unreachable!(),
-                crate::ControlledFutureOutcome::Completed(command_result) => {
+                ControlledFutureOutcome::TimedOut => unreachable!(),
+                ControlledFutureOutcome::Completed(command_result) => {
                     let command_outcome = command_result.map_err(|error| ToolFailure::Execution(error.to_string()))?;
                     let logs = &command_outcome.terminal_logs;
                     let budget = configuration.maximum_command_output_bytes;
@@ -107,7 +107,7 @@ impl Tool for CommandExecutionTool {
                     Ok(ToolOutput::success(
                         tool_plan.call.id,
                         json!({
-                            "tool": super::CommandBasicTool::ExecuteCommand.as_str(),
+                            "tool": CommandBasicTool::ExecuteCommand.as_str(),
                             "result": {
                                 "command": command_outcome.command,
                                 "exit_code": command_outcome.exit_code,

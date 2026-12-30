@@ -1,7 +1,8 @@
 use llm::{
-    AuthorizationGrant, BoxFuture, LlmError, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
-    ToolRegistry,
+    AuthorizationGrant, BoxFuture, LlmError, Tool, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure,
+    ToolOutput, ToolPlan, ToolRegistry,
 };
+use serde_json::{Value, json};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -10,8 +11,8 @@ use std::sync::{
 #[test]
 fn malformed_tool_schemas_are_rejected() {
     for input_schema in [
-        serde_json::json!({"type":"not-a-json-schema-type"}),
-        serde_json::json!({
+        json!({"type":"not-a-json-schema-type"}),
+        json!({
             "type": "string",
             "minLength": "thousand",
             "maxLength": false,
@@ -22,7 +23,7 @@ fn malformed_tool_schemas_are_rejected() {
             name: "bad".into(),
             description: "bad".into(),
             input_schema,
-            authorization_requirement: llm::ToolAuthorizationRequirement::CapabilityPolicy,
+            authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
         };
         assert!(matches!(
             malformed_definition.validate(),
@@ -36,8 +37,8 @@ fn schema_references_are_rejected_without_retrieval() {
     let definition = ToolDefinition {
         name: "referenced".into(),
         description: "bad".into(),
-        input_schema: serde_json::json!({"$ref":"https://example.invalid/schema.json"}),
-        authorization_requirement: llm::ToolAuthorizationRequirement::CapabilityPolicy,
+        input_schema: json!({"$ref":"https://example.invalid/schema.json"}),
+        authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
     };
 
     assert!(matches!(
@@ -56,8 +57,8 @@ impl Tool for ChangingDefinitionTool {
         ToolDefinition {
             name: "changing".into(),
             description: format!("definition {call}"),
-            input_schema: serde_json::json!({"type":"object"}),
-            authorization_requirement: llm::ToolAuthorizationRequirement::CapabilityPolicy,
+            input_schema: json!({"type":"object"}),
+            authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
         }
     }
 
@@ -76,7 +77,7 @@ impl Tool for ChangingDefinitionTool {
         plan: ToolPlan,
         _grant: AuthorizationGrant,
     ) -> BoxFuture<'static, Result<ToolOutput, ToolFailure>> {
-        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, serde_json::Value::Null)) })
+        Box::pin(async move { Ok(ToolOutput::success(plan.call.id, Value::Null)) })
     }
 }
 

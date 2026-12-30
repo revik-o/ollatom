@@ -1,6 +1,8 @@
 use super::{
     metadata::ModelInformationSources,
-    metadata_values::{first_string, first_unsigned_integer, model_info_value},
+    metadata_values::{
+        derive_owner_from_model_id, first_string, first_unsigned_integer, model_info_value, parse_unsigned_integer,
+    },
 };
 use llm::{ModelId, ModelState, NormalizedValue};
 
@@ -38,7 +40,7 @@ pub(super) fn extract_context_length(sources: &ModelInformationSources<'_>) -> O
         sources
             .architecture_information
             .and_then(|value| model_info_value(value, "context_length"))
-            .and_then(super::metadata_values::parse_unsigned_integer)
+            .and_then(parse_unsigned_integer)
     })
 }
 
@@ -54,7 +56,7 @@ pub(super) fn normalized_maximum_output_tokens(sources: &ModelInformationSources
         sources
             .architecture_information
             .and_then(|value| model_info_value(value, "max_output_tokens"))
-            .and_then(super::metadata_values::parse_unsigned_integer)
+            .and_then(parse_unsigned_integer)
     })
     .and_then(|value| u32::try_from(value).ok());
 
@@ -84,7 +86,7 @@ pub(super) fn normalized_owner(
 
     match reported_owner {
         Some(owner) => NormalizedValue::api_reported(owner),
-        None => match super::metadata_values::derive_owner_from_model_id(model_identifier.as_str()) {
+        None => match derive_owner_from_model_id(model_identifier.as_str()) {
             Some(owner) => NormalizedValue::inferred(owner),
             None => NormalizedValue::unknown(),
         },

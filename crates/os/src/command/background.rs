@@ -1,6 +1,15 @@
 use super::*;
-use std::{collections::BTreeSet, time::Duration};
-use tokio::time::Instant;
+use std::{
+    collections::BTreeSet,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    time::Duration,
+};
+use tokio::sync::oneshot::error::TryRecvError;
+use tokio::{
+    net::TcpStream,
+    time::{Instant, sleep_until, timeout_at},
+};
+use url::Url;
 
 pub(super) const MAXIMUM_BACKGROUND_OUTPUT_BYTES: usize = 64 * 1024;
 const READINESS_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -60,8 +69,8 @@ impl BackgroundProcessHandle {
                     self.command_handle.take();
                     self.completed_outcome = Some(command_outcome?);
                 }
-                Err(oneshot::error::TryRecvError::Empty) => {}
-                Err(oneshot::error::TryRecvError::Closed) => return Err(CommandError::CompletionDisconnected),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Closed) => return Err(CommandError::CompletionDisconnected),
             }
         }
 
@@ -77,7 +86,7 @@ impl BackgroundProcessHandle {
         let detected_local_urls = detected_urls(&terminal_logs);
         let detected_local_ports = detected_local_urls
             .iter()
-            .filter_map(|local_url| url::Url::parse(local_url).ok()?.port())
+            .filter_map(|local_url| Url::parse(local_url).ok()?.port())
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -111,7 +120,7 @@ impl BackgroundProcessHandle {
             }
 
             for detected_url in &process_snapshot.detected_local_urls {
-                let Ok(local_url) = url::Url::parse(detected_url) else {
+                let Ok(local_url) = Url::parse(detected_url) else {
                     continue;
                 };
 
@@ -123,21 +132,15 @@ impl BackgroundProcessHandle {
                     continue;
                 }
 
-                let local_addresses: &[std::net::IpAddr] = match local_url.host_str() {
-                    Some("[::1]") => &[std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)],
-                    Some("localhost") => &[
-                        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-                        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
-                    ],
-                    _ => &[std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)],
+                let local_addresses: &[IpAddr] = match local_url.host_str() {
+                    Some("[::1]") => &[IpAddr::V6(Ipv6Addr::LOCALHOST)],
+                    Some("localhost") => &[IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)],
+                    _ => &[IpAddr::V4(Ipv4Addr::LOCALHOST)],
                 };
 
                 for local_address in local_addresses {
-                    let connection_result = tokio::time::timeout_at(
-                        readiness_deadline,
-                        tokio::net::TcpStream::connect((*local_address, local_port)),
-                    )
-                    .await;
+                    let connection_result =
+                        timeout_at(readiness_deadline, TcpStream::connect((*local_address, local_port))).await;
 
                     if matches!(connection_result, Ok(Ok(_))) {
                         return self.snapshot();
@@ -148,8 +151,8 @@ impl BackgroundProcessHandle {
             let next_poll = Instant::now()
                 .checked_add(READINESS_POLL_INTERVAL)
                 .unwrap_or(readiness_deadline);
-            
-            tokio::time::sleep_until(next_poll.min(readiness_deadline)).await;
+
+            sleep_until(next_poll.min(readiness_deadline)).await;
         }
     }
 
@@ -183,7 +186,7 @@ fn detected_urls(terminal_logs: &TerminalLogs) -> Vec<String> {
                 continue;
             };
             let candidate_url = output_word[url_start..].trim_end_matches([',', ')', ';']);
-            let Ok(mut parsed_url) = url::Url::parse(candidate_url) else {
+            let Ok(mut parsed_url) = Url::parse(candidate_url) else {
                 continue;
             };
 

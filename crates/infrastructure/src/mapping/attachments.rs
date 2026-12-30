@@ -1,6 +1,7 @@
 use super::columns::{read_column, read_nonnegative_u64, read_u32};
 use crate::database::parse_timestamp;
 use crate::{Attachment, InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
+use serde_json::from_str;
 use sqlx::sqlite::SqliteRow;
 
 pub(crate) fn map_attachment_row(database_row: &SqliteRow) -> InfrastructureResult<Attachment> {
@@ -16,7 +17,7 @@ pub(crate) fn map_attachment_row(database_row: &SqliteRow) -> InfrastructureResu
         byte_length,
         content_sha256: read_column(database_row, "content_sha256")?,
         storage_reference: read_column(database_row, "storage_reference")?,
-        metadata: serde_json::from_str(metadata_json).map_err(|source| {
+        metadata: from_str(metadata_json).map_err(|source| {
             InfrastructureError::from_database_error(
                 InfrastructureErrorKind::CorruptDatabaseValue,
                 "failed to deserialize attachment metadata",

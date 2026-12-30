@@ -1,10 +1,10 @@
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
-use sqlx::error::ErrorKind;
+use sqlx::{Error as SqliteError, error::ErrorKind};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-pub(crate) fn database_operation_error(operation: &str, source: sqlx::Error) -> InfrastructureError {
+pub(crate) fn database_operation_error(operation: &str, source: SqliteError) -> InfrastructureError {
     let error_kind = match &source {
-        sqlx::Error::Database(database_error) if database_error.code().as_deref() == Some("1811") => {
+        SqliteError::Database(database_error) if database_error.code().as_deref() == Some("1811") => {
             match database_error.message() {
                 "invalid action status transition" | "action status event sequence must be contiguous" => {
                     InfrastructureErrorKind::InvalidLlmActionStatusTransition
@@ -20,7 +20,7 @@ pub(crate) fn database_operation_error(operation: &str, source: sqlx::Error) -> 
                 _ => InfrastructureErrorKind::DatabaseConstraintViolation,
             }
         }
-        sqlx::Error::Database(database_error)
+        SqliteError::Database(database_error)
             if matches!(
                 database_error.kind(),
                 ErrorKind::UniqueViolation

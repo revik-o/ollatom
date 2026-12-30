@@ -1,4 +1,6 @@
 use crate::WorkspaceDirectory;
+#[cfg(feature = "serde")]
+use serde::Serialize;
 use std::{
     borrow::Cow,
     collections::{BTreeSet, BinaryHeap},
@@ -42,7 +44,7 @@ impl Default for FileSearchOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "camelCase"))]
 pub struct FileSearchResult {
     pub name: String,
     pub absolute_path: PathBuf,

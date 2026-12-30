@@ -1,7 +1,7 @@
 use crate::{BenchmarkResult, DEFAULT_MODEL_IDENTIFIER};
-use llm::{BasicToolDomains, LlmOptions};
+use llm::{BasicToolDomains, CommandPattern, LlmOptions, ModelId, SamplingProfile};
 use os::{SandboxNetworkPolicy, SandboxedCommandOptions};
-use std::{ffi::OsString, path::PathBuf};
+use std::{collections::BTreeSet, env, ffi::OsString, path::PathBuf, thread};
 
 pub const HELP: &str =
     "Usage: ollama-benchmark --workspace DIR --prompt FILE --system-prompt FILE --log FILE [--model ID]
@@ -50,7 +50,7 @@ pub struct StageConfiguration {
     pub domains: BasicToolDomains,
     pub read_only_files: bool,
     pub enable_live_verification: bool,
-    pub authorized_local_ports: std::collections::BTreeSet<u16>,
+    pub authorized_local_ports: BTreeSet<u16>,
     pub command_patterns: Vec<String>,
     pub command_options: SandboxedCommandOptions,
     pub excluded_directories: Vec<String>,
@@ -74,7 +74,7 @@ impl StageConfiguration {
         let mut options = LlmOptions::default();
 
         options.context.optimization = true;
-        options.generation.profile = llm::SamplingProfile::Precise;
+        options.generation.profile = SamplingProfile::Precise;
         options.transport.overall_timeout_ms = Some(1_200_000);
 
         let mut max_rounds = 32;
@@ -96,7 +96,7 @@ impl StageConfiguration {
         let mut read_only_files = false;
         let mut enable_live_verification = false;
         let mut json_stdout = false;
-        let mut authorized_local_ports = std::collections::BTreeSet::new();
+        let mut authorized_local_ports = BTreeSet::new();
 
         while let Some(argument) = arguments.next() {
             let flag = argument.into_string().map_err(|_| "option names must be UTF-8")?;
@@ -148,16 +148,16 @@ impl StageConfiguration {
                     if percentage == 0 || percentage > 100 {
                         return Err("--cpu-usage-percent must be between 1 and 100".into());
                     }
-                    
+
                     options.local.threads = threads_for_cpu_usage_percentage(percentage);
                 }
                 "--gpu-usage-percent" => {
                     let percentage: u8 = utf8_value(value, &flag)?.parse()?;
-                    
+
                     if percentage > 100 {
                         return Err("--gpu-usage-percent must be between 0 and 100".into());
                     }
-                    
+
                     options.local.gpu_usage_percentage = Some(percentage);
                 }
                 "--max-rounds" => {
@@ -195,7 +195,7 @@ impl StageConfiguration {
                 }
                 "--allow-command" => {
                     let pattern = utf8_value(value, &flag)?;
-                    llm::CommandPattern::new(&pattern)?;
+                    CommandPattern::new(&pattern)?;
                     command_patterns.push(pattern);
                 }
                 "--executable-search-directory" => command_options = command_options.executable_search_directory(value),
@@ -272,7 +272,7 @@ impl StageConfiguration {
 }
 
 fn threads_for_cpu_usage_percentage(percentage: u8) -> Option<u32> {
-    let available_threads = std::thread::available_parallelism().ok()?.get();
+    let available_threads = thread::available_parallelism().ok()?.get();
     let scaled_threads = available_threads
         .saturating_mul(usize::from(percentage))
         .checked_div(100)?
@@ -287,7 +287,7 @@ fn utf8_value(value: OsString, option: &str) -> BenchmarkResult<String> {
 }
 
 fn normalize_model(value: Option<&str>) -> BenchmarkResult<String> {
-    let environment_model = std::env::var("OLLAMA_BENCHMARK_MODEL").ok();
+    let environment_model = env::var("OLLAMA_BENCHMARK_MODEL").ok();
 
     let model = value
         .or(environment_model.as_deref())
@@ -301,5 +301,5 @@ fn normalize_model(value: Option<&str>) -> BenchmarkResult<String> {
         format!("{model}:latest")
     };
 
-    Ok(llm::ModelId::new(model)?.as_str().to_owned())
+    Ok(ModelId::new(model)?.as_str().to_owned())
 }

@@ -1,20 +1,21 @@
-use super::provider::OllamaProvider;
-use reqwest::{Client, Method, Response, StatusCode, redirect::Policy};
-use serde::Deserialize;
-use serde_json::Value;
-use std::time::Duration;
-use url::Url;
-
 mod body;
 mod discovery;
+
+use super::provider::OllamaProvider;
 use body::read_bounded_json_body;
+use llm::{ControlledFutureOutcome, LlmError, ModelId, StopToken};
+use reqwest::{Client, Error as RequestError, Method, RequestBuilder, Response, StatusCode, redirect::Policy};
+use serde::Deserialize;
+use serde_json::{Value, from_slice};
+use std::time::Duration;
+use url::Url;
 
 const MAXIMUM_JSON_RESPONSE_BYTE_COUNT: usize = 8 * 1024 * 1024;
 const MAXIMUM_CACHED_CLIENT_COUNT: usize = 16;
 const AUTHENTICATION_FAILURE_MESSAGE: &str = "Ollama authentication failed";
 
 impl OllamaProvider {
-    pub(super) fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, llm::LlmError> {
+    pub(super) fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, LlmError> {
         self.request_with_client(&self.client, method, path)
     }
 
@@ -23,12 +24,12 @@ impl OllamaProvider {
         method: Method,
         path: &str,
         timeout: Duration,
-    ) -> Result<reqwest::RequestBuilder, llm::LlmError> {
+    ) -> Result<RequestBuilder, LlmError> {
         let client = {
             let mut clients_by_connection_timeout = self
                 .clients_by_connection_timeout
                 .lock()
-                .map_err(|_| llm::LlmError::Provider("Ollama client cache lock failed".into()))?;
+                .map_err(|_| LlmError::Provider("Ollama client cache lock failed".into()))?;
 
             if let Some(client) = clients_by_connection_timeout.get(&timeout) {
                 client.clone()
@@ -37,7 +38,7 @@ impl OllamaProvider {
                     .connect_timeout(timeout)
                     .redirect(Policy::none())
                     .build()
-                    .map_err(|error| llm::LlmError::InvalidRequest(error.to_string()))?;
+                    .map_err(|error| LlmError::InvalidRequest(error.to_string()))?;
 
                 if clients_by_connection_timeout.len() >= MAXIMUM_CACHED_CLIENT_COUNT
                     && let Some(oldest_timeout) = clients_by_connection_timeout.keys().next().copied()
@@ -53,16 +54,11 @@ impl OllamaProvider {
         self.request_with_client(&client, method, path)
     }
 
-    fn request_with_client(
-        &self,
-        client: &Client,
-        method: Method,
-        path: &str,
-    ) -> Result<reqwest::RequestBuilder, llm::LlmError> {
+    fn request_with_client(&self, client: &Client, method: Method, path: &str) -> Result<RequestBuilder, LlmError> {
         let url = self
             .endpoint
             .join(path)
-            .map_err(|error| llm::LlmError::InvalidRequest(error.to_string()))?;
+            .map_err(|error| LlmError::InvalidRequest(error.to_string()))?;
         let request_builder = client.request(method, url);
 
         Ok(if let Some(bearer_token) = &self.bearer_token {
@@ -74,10 +70,10 @@ impl OllamaProvider {
 
     pub(super) async fn send_request(
         &self,
-        request: reqwest::RequestBuilder,
-        stop: Option<&llm::StopToken>,
+        request: RequestBuilder,
+        stop: Option<&StopToken>,
         request_timeout: Option<Duration>,
-    ) -> Result<Response, llm::LlmError> {
+    ) -> Result<Response, LlmError> {
         let request = if let Some(duration) = request_timeout {
             request.timeout(duration)
         } else {
@@ -88,9 +84,9 @@ impl OllamaProvider {
 
         if let Some(stop_token) = stop {
             match stop_token.run_until_cancelled(send_request_future).await {
-                llm::ControlledFutureOutcome::Cancelled => Err(llm::LlmError::Cancelled),
-                llm::ControlledFutureOutcome::TimedOut => unreachable!(),
-                llm::ControlledFutureOutcome::Completed(result) => result.map_err(network_error),
+                ControlledFutureOutcome::Cancelled => Err(LlmError::Cancelled),
+                ControlledFutureOutcome::TimedOut => unreachable!(),
+                ControlledFutureOutcome::Completed(result) => result.map_err(network_error),
             }
         } else {
             send_request_future.await.map_err(network_error)
@@ -99,16 +95,16 @@ impl OllamaProvider {
 
     pub(super) async fn read_json<T: for<'de> Deserialize<'de>>(
         response: Response,
-        requested_model: Option<&llm::ModelId>,
-    ) -> Result<T, llm::LlmError> {
+        requested_model: Option<&ModelId>,
+    ) -> Result<T, LlmError> {
         Self::read_json_with_stop(response, requested_model, None).await
     }
 
     pub(super) async fn read_json_with_stop<T: for<'de> Deserialize<'de>>(
         response: Response,
-        requested_model: Option<&llm::ModelId>,
-        stop: Option<&llm::StopToken>,
-    ) -> Result<T, llm::LlmError> {
+        requested_model: Option<&ModelId>,
+        stop: Option<&StopToken>,
+    ) -> Result<T, LlmError> {
         let status = response.status();
 
         if !status.is_success() {
@@ -117,12 +113,11 @@ impl OllamaProvider {
 
         let response_body = read_bounded_json_body(response, stop).await?;
 
-        serde_json::from_slice(&response_body)
-            .map_err(|_| llm::LlmError::ProviderProtocol("invalid Ollama response".into()))
+        from_slice(&response_body).map_err(|_| LlmError::ProviderProtocol("invalid Ollama response".into()))
     }
 }
 
-pub(super) fn normalize_endpoint(endpoint: String) -> Result<Url, llm::LlmError> {
+pub(super) fn normalize_endpoint(endpoint: String) -> Result<Url, LlmError> {
     let endpoint_with_scheme = if endpoint.contains("://") {
         endpoint
     } else {
@@ -130,18 +125,18 @@ pub(super) fn normalize_endpoint(endpoint: String) -> Result<Url, llm::LlmError>
     };
 
     let mut normalized_endpoint = Url::parse(&endpoint_with_scheme)
-        .map_err(|error| llm::LlmError::InvalidRequest(format!("invalid Ollama endpoint: {error}")))?;
+        .map_err(|error| LlmError::InvalidRequest(format!("invalid Ollama endpoint: {error}")))?;
 
     if !matches!(normalized_endpoint.scheme(), "http" | "https") {
-        return Err(llm::LlmError::InvalidRequest("endpoint must use http or https".into()));
+        return Err(LlmError::InvalidRequest("endpoint must use http or https".into()));
     }
 
     if normalized_endpoint.host_str().is_none() {
-        return Err(llm::LlmError::InvalidRequest("endpoint must include a host".into()));
+        return Err(LlmError::InvalidRequest("endpoint must include a host".into()));
     }
 
     if !normalized_endpoint.username().is_empty() || normalized_endpoint.password().is_some() {
-        return Err(llm::LlmError::InvalidRequest(
+        return Err(LlmError::InvalidRequest(
             "endpoint credentials must be supplied as a bearer token".into(),
         ));
     }
@@ -159,40 +154,40 @@ fn ensure_trailing_path_separator(endpoint: &mut Url) {
     }
 }
 
-pub(super) fn response_error(status: StatusCode, model: Option<&llm::ModelId>) -> llm::LlmError {
+pub(super) fn response_error(status: StatusCode, model: Option<&ModelId>) -> LlmError {
     if status == StatusCode::NOT_FOUND
         && let Some(model) = model
     {
-        return llm::LlmError::ModelNotFound(model.clone());
+        return LlmError::ModelNotFound(model.clone());
     }
 
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return llm::LlmError::Unavailable(AUTHENTICATION_FAILURE_MESSAGE.into());
+        return LlmError::Unavailable(AUTHENTICATION_FAILURE_MESSAGE.into());
     }
 
-    llm::LlmError::Provider(format!("Ollama returned HTTP {status}"))
+    LlmError::Provider(format!("Ollama returned HTTP {status}"))
 }
 
-pub(super) fn is_authentication_failure(error: &llm::LlmError) -> bool {
+pub(super) fn is_authentication_failure(error: &LlmError) -> bool {
     matches!(
         error,
-        llm::LlmError::Unavailable(message) if message == AUTHENTICATION_FAILURE_MESSAGE
+        LlmError::Unavailable(message) if message == AUTHENTICATION_FAILURE_MESSAGE
     )
 }
 
-pub(super) fn network_error(error: reqwest::Error) -> llm::LlmError {
+pub(super) fn network_error(error: RequestError) -> LlmError {
     if error.is_timeout() {
-        llm::LlmError::Timeout("Ollama request timed out".into())
+        LlmError::Timeout("Ollama request timed out".into())
     } else {
-        llm::LlmError::Unavailable("Ollama daemon is unreachable".into())
+        LlmError::Unavailable("Ollama daemon is unreachable".into())
     }
 }
 
-fn protocol_error(_: reqwest::Error) -> llm::LlmError {
-    llm::LlmError::ProviderProtocol("invalid Ollama response".into())
+fn protocol_error(_: RequestError) -> LlmError {
+    LlmError::ProviderProtocol("invalid Ollama response".into())
 }
 
-pub(super) fn validate_model_details_response(model_details: Value) -> Result<Value, llm::LlmError> {
+pub(super) fn validate_model_details_response(model_details: Value) -> Result<Value, LlmError> {
     let recognized_fields = [
         "capabilities",
         "details",
@@ -210,6 +205,6 @@ pub(super) fn validate_model_details_response(model_details: Value) -> Result<Va
     }) {
         Ok(model_details)
     } else {
-        Err(llm::LlmError::ProviderProtocol("invalid Ollama model response".into()))
+        Err(LlmError::ProviderProtocol("invalid Ollama model response".into()))
     }
 }

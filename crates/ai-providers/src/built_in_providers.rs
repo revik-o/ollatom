@@ -1,3 +1,4 @@
+use crate::ollama::OllamaProvider;
 use llm::{
     IntoModelId, IntoProviderId, LlmError, LlmProvider, LlmRuntime, LlmRuntimeBuilder, ModelId, ProviderId,
     RunEventSink, SubagentProfileRegistry, SubagentRunner, ToolAuthorizer, ToolRegistry,
@@ -40,7 +41,7 @@ pub struct BuiltInProvidersBuilder {
 
 impl BuiltInProviders {
     pub fn defaults() -> Result<BuiltInProvidersBuilder, LlmError> {
-        let ollama = crate::ollama::OllamaProvider::builder().build()?;
+        let ollama = OllamaProvider::builder().build()?;
         Ok(Self::builder().provider(Arc::new(ollama)))
     }
 

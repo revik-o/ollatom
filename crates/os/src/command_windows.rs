@@ -1,21 +1,21 @@
-use super::{CommandError, SandboxNetworkPolicy};
-use rappct::{
-    AppContainerProfile, KnownCapability, SecurityCapabilitiesBuilder,
-    acl::{AccessMask, ResourcePath, grant_to_package},
-};
-use std::os::windows::process::CommandExt;
-use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-};
-use uuid::Uuid;
-
 #[path = "command_windows/environment.rs"]
 pub(crate) mod environment;
 #[path = "command_windows/monitor.rs"]
 mod monitor;
 
+use super::{CommandError, SandboxNetworkPolicy};
 pub(super) use monitor::monitor_command;
+use rappct::{
+    AppContainerProfile, KnownCapability, SecurityCapabilities, SecurityCapabilitiesBuilder,
+    acl::{AccessMask, ResourcePath, grant_to_package},
+};
+use std::{
+    fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
+};
+use uuid::Uuid;
 
 const FILE_EXECUTE_ACCESS: u32 = 0x0000_0020;
 const FILE_DELETE_CHILD_ACCESS: u32 = 0x0000_0040;
@@ -26,8 +26,8 @@ pub(super) fn ensure_sandbox_backend_available() -> Result<(), CommandError> {
     let system_root = environment::system_root_directory()?;
     let executable_path = system_root.join("System32").join("icacls.exe");
 
-    let executable_metadata = std::fs::symlink_metadata(&executable_path)
-        .map_err(|error| CommandError::SandboxUnavailable(error.to_string()))?;
+    let executable_metadata =
+        fs::symlink_metadata(&executable_path).map_err(|error| CommandError::SandboxUnavailable(error.to_string()))?;
 
     if executable_metadata.file_type().is_symlink() || !executable_metadata.is_file() {
         return Err(CommandError::SandboxUnavailable(
@@ -51,8 +51,8 @@ impl WorkspacePackageAccess {
         workspace_directory: &Path,
         additional_read_only_directories: &[PathBuf],
         network_policy: SandboxNetworkPolicy,
-    ) -> Result<(Self, rappct::SecurityCapabilities), CommandError> {
-        let unique_profile_name = format!("ollatom.command.{}.{}", std::process::id(), Uuid::new_v4());
+    ) -> Result<(Self, SecurityCapabilities), CommandError> {
+        let unique_profile_name = format!("ollatom.command.{}.{}", process::id(), Uuid::new_v4());
 
         let package_profile = AppContainerProfile::ensure(
             &unique_profile_name,

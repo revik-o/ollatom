@@ -1,4 +1,6 @@
 use super::*;
+use crate::run_context::emit_provider_round_finished;
+use serde_json::from_slice;
 
 pub(crate) async fn stream_round(
     response: Response,
@@ -121,7 +123,7 @@ pub(crate) async fn stream_round(
     if round_stream_state.finish_reason == FinishReason::Length {
         round_stream_state.tool_calls.clear();
     } else if !round_stream_state.tool_calls.is_empty() && round_stream_state.finish_reason != FinishReason::ToolCalls {
-        crate::run_context::emit_provider_round_finished(host, assistant_round).await?;
+        emit_provider_round_finished(host, assistant_round).await?;
         return Err(LlmError::ProviderProtocol(format!(
             "Ollama returned incomplete tool calls (done_reason: {:?})",
             round_stream_state.done_reason
@@ -142,7 +144,7 @@ async fn process_frame_bytes(
     aggregate_usage: &mut Usage,
     round_stream_state: &mut RoundStreamState,
 ) -> Result<(), LlmError> {
-    let frame = serde_json::from_slice::<NativeChatFrame>(frame_bytes)
+    let frame = from_slice::<NativeChatFrame>(frame_bytes)
         .map_err(|_| LlmError::ProviderProtocol("invalid Ollama NDJSON frame".into()))?;
 
     process_frame(&frame, host, assistant_round, aggregate_usage, round_stream_state).await

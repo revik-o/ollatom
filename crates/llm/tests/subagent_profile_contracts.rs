@@ -1,8 +1,14 @@
 mod common;
 
 use common::{ProviderBehavior, ScriptedProvider};
-use llm::*;
+use llm::{
+    ALL_FILESYSTEM_ACCESS, ALL_USER_COMMANDS, AllowedPermissions, ApprovalDecision, BoxFuture, BuiltInProvider,
+    ConversationMessage, GenerationOptions, InvokeSubagentRequest, LlmError, LlmOptions, LlmRunOutcome, LlmRuntime,
+    ModelId, ProviderId, ReasoningLevel, ReasoningMode, ReasoningOptions, RunPolicy, StopToken, SubagentOutcome,
+    SubagentProfile, SubagentProfileId, SubagentProfileRegistry, SubagentRunner, Usage,
+};
 use std::sync::Arc;
+use tokio::test as async_test;
 
 struct ProfileInspectingRunner;
 
@@ -66,7 +72,7 @@ fn reviewer_profile() -> SubagentProfile {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn named_subagent_profiles_are_fixed_and_usage_is_aggregated() {
     let profile_id = SubagentProfileId::new("reviewer").unwrap();
     let mut profile_registry = SubagentProfileRegistry::default();
@@ -90,7 +96,7 @@ async fn named_subagent_profiles_are_fixed_and_usage_is_aggregated() {
     let LlmRunOutcome::Completed(response) = runtime
         .request("chatgpt")
         .tools(["invoke_subagent"])
-        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
+        .on_approval_request(|_| async { ApprovalDecision::AllowOnce })
         .allowed(ALL_FILESYSTEM_ACCESS | ALL_USER_COMMANDS)
         .user_message("delegate")
         .send()

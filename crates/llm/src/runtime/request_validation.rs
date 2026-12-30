@@ -1,5 +1,8 @@
 use super::LlmRuntime;
-use crate::{LlmError, ToolDefinition};
+use crate::{
+    LlmError, RunLimits, ToolDefinition,
+    builtins::{INVOKE_SUBAGENT_TOOL_NAME, built_in_tool_definition},
+};
 use std::collections::BTreeSet;
 
 pub(super) fn validate_policy(definitions: &[ToolDefinition], has_approval_path: bool) -> Result<(), LlmError> {
@@ -23,8 +26,8 @@ pub(super) fn resolve_selected_tool_definitions(
     names
         .iter()
         .map(|name| {
-            if let Some(definition) = crate::builtins::built_in_tool_definition(name) {
-                let is_subagent_tool = name == crate::builtins::INVOKE_SUBAGENT_TOOL_NAME;
+            if let Some(definition) = built_in_tool_definition(name) {
+                let is_subagent_tool = name == INVOKE_SUBAGENT_TOOL_NAME;
                 let subagents_are_unconfigured =
                     runtime.inner.profiles.is_empty() || runtime.inner.subagent_runner.is_none();
 
@@ -42,7 +45,7 @@ pub(super) fn resolve_selected_tool_definitions(
         .collect()
 }
 
-pub(super) fn validate_tool_limits(names: &BTreeSet<String>, limits: crate::RunLimits) -> Result<(), LlmError> {
+pub(super) fn validate_tool_limits(names: &BTreeSet<String>, limits: RunLimits) -> Result<(), LlmError> {
     let tools_are_selected = !names.is_empty();
     let tool_calls_are_disabled = limits.total_tool_calls == 0 || limits.tool_calls_per_round == 0;
 
@@ -52,7 +55,7 @@ pub(super) fn validate_tool_limits(names: &BTreeSet<String>, limits: crate::RunL
         ));
     }
 
-    let subagent_tool_is_selected = names.contains(crate::builtins::INVOKE_SUBAGENT_TOOL_NAME);
+    let subagent_tool_is_selected = names.contains(INVOKE_SUBAGENT_TOOL_NAME);
     let subagents_are_disabled = limits.child_subagents == 0 || limits.subagent_depth == 0;
 
     if subagent_tool_is_selected && subagents_are_disabled {

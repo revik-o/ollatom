@@ -1,4 +1,8 @@
+use super::output::snapshot_logs;
 use super::*;
+use shlex::try_quote;
+use std::iter;
+use tokio::{runtime::Handle, spawn};
 
 pub fn execute_sandboxed_command(authorization: SandboxedCommandAuthorization) -> Result<CommandEntity, CommandError> {
     start_sandboxed_command(authorization, false)
@@ -8,7 +12,7 @@ pub(super) fn start_sandboxed_command(
     authorization: SandboxedCommandAuthorization,
     background_process: bool,
 ) -> Result<CommandHandle, CommandError> {
-    tokio::runtime::Handle::try_current().map_err(|_| CommandError::MissingRuntime)?;
+    Handle::try_current().map_err(|_| CommandError::MissingRuntime)?;
     validate_authorization_identity(&authorization)?;
 
     let command_text = format_command_display(&authorization.executable_path, &authorization.arguments);
@@ -22,7 +26,7 @@ pub(super) fn start_sandboxed_command(
     let (completion_sender, completion_receiver) = oneshot::channel();
     let monitor_terminal_logs = terminal_logs.clone();
 
-    let monitor_task = tokio::spawn(async move {
+    let monitor_task = spawn(async move {
         let result = monitor_command(
             command_text,
             authorization,
@@ -50,7 +54,7 @@ impl CommandHandle {
     }
 
     pub fn terminal_logs(&self) -> TerminalLogs {
-        super::output::snapshot_logs(&self.terminal_logs)
+        snapshot_logs(&self.terminal_logs)
     }
 
     pub async fn terminate_and_wait(self) -> Result<CommandOutcome, CommandError> {
@@ -93,11 +97,11 @@ impl Future for CommandHandle {
 }
 
 fn format_command_display(executable: &Path, arguments: &[OsString]) -> String {
-    std::iter::once(executable.as_os_str())
+    iter::once(executable.as_os_str())
         .chain(arguments.iter().map(OsString::as_os_str))
         .map(|part| {
             let text = part.to_string_lossy();
-            shlex::try_quote(&text).map_or_else(|_| format!("{part:?}"), |quoted| quoted.into_owned())
+            try_quote(&text).map_or_else(|_| format!("{part:?}"), |quoted| quoted.into_owned())
         })
         .collect::<Vec<_>>()
         .join(" ")

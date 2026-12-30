@@ -1,12 +1,12 @@
 use super::streaming::{NativeChatFrame, RoundStreamState};
-use llm::{AssistantRound, Usage, UsageSource};
+use llm::{AssistantRound, FinishReason, LlmError, Usage, UsageSource};
 
 pub(super) fn record_completed_frame_usage(
     completed_frame: &NativeChatFrame,
     aggregate_usage: &mut Usage,
     assistant_round: &mut AssistantRound,
     round_stream_state: &mut RoundStreamState,
-) -> Result<(), llm::LlmError> {
+) -> Result<(), LlmError> {
     let round_input_tokens = completed_frame.prompt_eval_count;
     let round_output_tokens = completed_frame.eval_count;
     let round_reasoning_tokens = completed_frame.reasoning_tokens;
@@ -33,18 +33,18 @@ pub(super) fn record_completed_frame_usage(
     Ok(())
 }
 
-fn usage_overflow_error(scope: &str) -> llm::LlmError {
-    llm::LlmError::ProviderProtocol(format!("{scope} token usage exceeds the supported range"))
+fn usage_overflow_error(scope: &str) -> LlmError {
+    LlmError::ProviderProtocol(format!("{scope} token usage exceeds the supported range"))
 }
 
-pub(super) fn finish_reason_from_native(value: Option<&str>) -> llm::FinishReason {
+pub(super) fn finish_reason_from_native(value: Option<&str>) -> FinishReason {
     match value {
-        Some("length" | "limit") => llm::FinishReason::Length,
-        Some("tool_calls" | "tool_call") => llm::FinishReason::ToolCalls,
-        Some("content_filter") => llm::FinishReason::ContentFilter,
-        Some("error") => llm::FinishReason::Error,
-        Some("cancelled") => llm::FinishReason::Cancelled,
-        Some("stop") | None => llm::FinishReason::Stop,
-        Some(_) => llm::FinishReason::Unknown,
+        Some("length" | "limit") => FinishReason::Length,
+        Some("tool_calls" | "tool_call") => FinishReason::ToolCalls,
+        Some("content_filter") => FinishReason::ContentFilter,
+        Some("error") => FinishReason::Error,
+        Some("cancelled") => FinishReason::Cancelled,
+        Some("stop") | None => FinishReason::Stop,
+        Some(_) => FinishReason::Unknown,
     }
 }

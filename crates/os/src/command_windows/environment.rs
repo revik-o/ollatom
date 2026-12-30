@@ -1,17 +1,19 @@
-use super::super::{CommandError, SandboxedCommandAuthorization};
+use super::super::{CommandError, SandboxedCommandAuthorization, is_safe_environment_name};
 use std::{
     collections::BTreeMap,
+    env,
     ffi::OsString,
+    fs, iter,
     path::{Path, PathBuf},
 };
 
 pub(super) fn system_root_directory() -> Result<PathBuf, CommandError> {
-    let system_root = std::env::var_os("SystemRoot")
+    let system_root = env::var_os("SystemRoot")
         .ok_or_else(|| CommandError::SandboxUnavailable("SystemRoot is not configured".into()))?;
-    let system_root_path = std::fs::canonicalize(PathBuf::from(system_root))
+    let system_root_path = fs::canonicalize(PathBuf::from(system_root))
         .map_err(|error| CommandError::SandboxUnavailable(error.to_string()))?;
-    let system_root_metadata = std::fs::symlink_metadata(&system_root_path)
-        .map_err(|error| CommandError::SandboxUnavailable(error.to_string()))?;
+    let system_root_metadata =
+        fs::symlink_metadata(&system_root_path).map_err(|error| CommandError::SandboxUnavailable(error.to_string()))?;
 
     if !system_root_metadata.is_dir() {
         return Err(CommandError::SandboxUnavailable("SystemRoot is not a directory".into()));
@@ -46,7 +48,7 @@ pub(super) fn build_windows_environment(
     );
 
     executable_search_directories.push(system_directory);
-    let executable_search_directories = std::env::join_paths(executable_search_directories)
+    let executable_search_directories = env::join_paths(executable_search_directories)
         .map_err(|error| CommandError::InvalidAuthorization(error.to_string()))?;
 
     let mut environment = BTreeMap::from([
@@ -60,7 +62,7 @@ pub(super) fn build_windows_environment(
     ]);
 
     for (name, value) in authorized_environment {
-        if super::super::is_safe_environment_name(name) {
+        if is_safe_environment_name(name) {
             environment.insert(name.clone(), value.clone());
         }
     }
@@ -83,7 +85,7 @@ pub(super) fn build_windows_command_line(
         .map(|argument| argument.to_str().ok_or(CommandError::InvalidCommand))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let command_parts = std::iter::once(executable).chain(arguments);
+    let command_parts = iter::once(executable).chain(arguments);
 
     Ok(command_parts.map(quote_windows_argument).collect::<Vec<_>>().join(" "))
 }
@@ -99,20 +101,20 @@ pub(crate) fn quote_windows_argument(argument: &str) -> String {
         if character == '\\' {
             backslash_count = backslash_count.saturating_add(1);
         } else if character == '"' {
-            quoted_argument.extend(std::iter::repeat_n(
+            quoted_argument.extend(iter::repeat_n(
                 '\\',
                 backslash_count.saturating_mul(2).saturating_add(1),
             ));
             quoted_argument.push('"');
             backslash_count = 0;
         } else {
-            quoted_argument.extend(std::iter::repeat_n('\\', backslash_count));
+            quoted_argument.extend(iter::repeat_n('\\', backslash_count));
             quoted_argument.push(character);
             backslash_count = 0;
         }
     }
 
-    quoted_argument.extend(std::iter::repeat_n('\\', backslash_count.saturating_mul(2)));
+    quoted_argument.extend(iter::repeat_n('\\', backslash_count.saturating_mul(2)));
     quoted_argument.push('"');
 
     quoted_argument

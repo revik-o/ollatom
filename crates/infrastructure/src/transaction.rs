@@ -16,19 +16,21 @@ mod message_api;
 mod project_api;
 mod store;
 
+macro_rules! project_columns {
+    () => { "id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at" };
+}
+
+macro_rules! chat_columns {
+    () => { "id, project_id, name, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at" };
+}
+
 use crate::database::database_operation_error;
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 use store::{BooleanEntitySetting, UsageEntitySetting, set_boolean_entity_value, set_usage_entity_value};
 
-macro_rules! project_columns {
-    () => { "id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at" };
-}
-pub(crate) use project_columns;
-macro_rules! chat_columns {
-    () => { "id, project_id, name, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at" };
-}
 pub(crate) use chat_columns;
+pub(crate) use project_columns;
 
 #[must_use]
 pub struct InfrastructureTransaction {

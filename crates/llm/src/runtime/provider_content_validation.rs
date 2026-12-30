@@ -1,9 +1,9 @@
-use crate::{ContentBlock, LlmError, ProviderId};
+use crate::{ContentBlock, ConversationMessage, ConversationRole, LlmError, ProviderId, UserMessage};
 use std::collections::BTreeSet;
 
 pub(super) fn validate_context(
     selected_provider: &ProviderId,
-    conversation_context: &[crate::ConversationMessage],
+    conversation_context: &[ConversationMessage],
 ) -> Result<(), LlmError> {
     for (message_index, message) in conversation_context.iter().enumerate() {
         if message.content.is_empty() {
@@ -24,19 +24,19 @@ pub(super) fn validate_context(
     )
 }
 
-fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) -> Result<(), LlmError> {
+fn validate_tool_history(conversation_history: &[ConversationMessage]) -> Result<(), LlmError> {
     let mut seen_call_identifiers = BTreeSet::new();
     let mut unmatched_call_identifiers = BTreeSet::new();
 
     for message in conversation_history {
-        if message.role != crate::ConversationRole::Tool && !unmatched_call_identifiers.is_empty() {
+        if message.role != ConversationRole::Tool && !unmatched_call_identifiers.is_empty() {
             return Err(LlmError::InvalidRequest(
                 "conversation has a tool call without a matching result before the next turn".into(),
             ));
         }
         for content_block in &message.content {
             match (message.role, content_block) {
-                (crate::ConversationRole::Assistant, ContentBlock::ToolCall { call }) => {
+                (ConversationRole::Assistant, ContentBlock::ToolCall { call }) => {
                     if !seen_call_identifiers.insert(call.id.as_str()) {
                         return Err(LlmError::InvalidRequest(format!(
                             "conversation has a duplicate tool call identifier {}",
@@ -45,7 +45,7 @@ fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) ->
                     }
                     unmatched_call_identifiers.insert(call.id.as_str());
                 }
-                (crate::ConversationRole::Tool, ContentBlock::ToolResult { output })
+                (ConversationRole::Tool, ContentBlock::ToolResult { output })
                     if !unmatched_call_identifiers.remove(output.call_id()) =>
                 {
                     return Err(LlmError::InvalidRequest(format!(
@@ -67,10 +67,7 @@ fn validate_tool_history(conversation_history: &[crate::ConversationMessage]) ->
     Ok(())
 }
 
-pub(super) fn validate_user_message(
-    selected_provider: &ProviderId,
-    user_message: &crate::UserMessage,
-) -> Result<(), LlmError> {
+pub(super) fn validate_user_message(selected_provider: &ProviderId, user_message: &UserMessage) -> Result<(), LlmError> {
     if user_message.content.is_empty() {
         return Err(LlmError::InvalidRequest("user message has no content".into()));
     }
@@ -78,7 +75,7 @@ pub(super) fn validate_user_message(
     if user_message
         .content
         .iter()
-        .any(|block| !role_accepts_content(crate::ConversationRole::User, block))
+        .any(|block| !role_accepts_content(ConversationRole::User, block))
     {
         return Err(LlmError::InvalidRequest(
             "user message contains content incompatible with the user role".into(),
@@ -89,7 +86,7 @@ pub(super) fn validate_user_message(
 }
 
 fn validate_role_content(
-    role: crate::ConversationRole,
+    role: ConversationRole,
     content_block: &ContentBlock,
     message_index: usize,
 ) -> Result<(), LlmError> {
@@ -102,14 +99,14 @@ fn validate_role_content(
     )))
 }
 
-fn role_accepts_content(role: crate::ConversationRole, content_block: &ContentBlock) -> bool {
+fn role_accepts_content(role: ConversationRole, content_block: &ContentBlock) -> bool {
     match role {
-        crate::ConversationRole::User => !matches!(
+        ConversationRole::User => !matches!(
             content_block,
             ContentBlock::ToolCall { .. } | ContentBlock::ToolResult { .. } | ContentBlock::ReasoningSummary { .. }
         ),
-        crate::ConversationRole::Assistant => !matches!(content_block, ContentBlock::ToolResult { .. }),
-        crate::ConversationRole::Tool => matches!(content_block, ContentBlock::ToolResult { .. }),
+        ConversationRole::Assistant => !matches!(content_block, ContentBlock::ToolResult { .. }),
+        ConversationRole::Tool => matches!(content_block, ContentBlock::ToolResult { .. }),
     }
 }
 

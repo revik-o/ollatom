@@ -1,10 +1,16 @@
-use crate::{BoxFuture, LlmError, RequiredCapability, StopToken};
-use serde::{Deserialize, Serialize};
-use std::time::Duration;
-
 mod registry;
 
+use crate::{
+    BoxFuture, LlmError, RequiredCapability, StopToken, basic_tools::background_tools::BackgroundProcesses,
+    ids::is_valid_identifier, schema::validate_schema_contract,
+};
+use filesystem::WorkspaceCapability;
+use jsonschema::{Draft, Validator};
 pub use registry::ToolRegistry;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use tokio::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,7 +29,7 @@ impl ToolAuthorizationRequirement {
 pub struct ToolDefinition {
     pub name: String,
     pub description: String,
-    pub input_schema: serde_json::Value,
+    pub input_schema: Value,
     pub authorization_requirement: ToolAuthorizationRequirement,
 }
 
@@ -32,8 +38,8 @@ impl ToolDefinition {
         self.compile_input_schema().map(|_| ())
     }
 
-    fn compile_input_schema(&self) -> Result<jsonschema::Validator, LlmError> {
-        if !crate::ids::is_valid_identifier(&self.name) {
+    fn compile_input_schema(&self) -> Result<Validator, LlmError> {
+        if !is_valid_identifier(&self.name) {
             return Err(LlmError::InvalidToolDefinition(self.name.clone()));
         }
 
@@ -44,11 +50,11 @@ impl ToolDefinition {
             )));
         }
 
-        crate::schema::validate_schema_contract(&self.input_schema)
+        validate_schema_contract(&self.input_schema)
             .map_err(|message| LlmError::InvalidToolDefinition(format!("{} schema: {message}", self.name)))?;
 
         jsonschema::options()
-            .with_draft(jsonschema::Draft::Draft202012)
+            .with_draft(Draft::Draft202012)
             .build(&self.input_schema)
             .map_err(|error| {
                 LlmError::InvalidToolDefinition(format!("{} schema could not be compiled: {error}", self.name))
@@ -60,7 +66,7 @@ impl ToolDefinition {
 pub struct ToolCall {
     pub id: String,
     pub name: String,
-    pub arguments: serde_json::Value,
+    pub arguments: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +81,7 @@ pub struct ToolAttachment {
 pub enum ToolOutput {
     Success {
         call_id: String,
-        content: serde_json::Value,
+        content: Value,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<ToolAttachment>,
     },
@@ -88,13 +94,13 @@ pub enum ToolOutput {
 impl ToolOutput {
     pub const OMITTED_ATTACHMENT_NOTICE: &'static str = "[earlier screenshot omitted to preserve context]";
 
-    pub fn success(call_id: impl Into<String>, content: serde_json::Value) -> Self {
+    pub fn success(call_id: impl Into<String>, content: Value) -> Self {
         Self::success_with_attachments(call_id, content, Vec::new())
     }
 
     pub fn success_with_attachments(
         call_id: impl Into<String>,
-        content: serde_json::Value,
+        content: Value,
         attachments: Vec<ToolAttachment>,
     ) -> Self {
         Self::Success {
@@ -118,13 +124,13 @@ impl ToolOutput {
             && !attachments.is_empty()
         {
             attachments.clear();
-            
-            let attachment_notice = serde_json::json!(Self::OMITTED_ATTACHMENT_NOTICE);
+
+            let attachment_notice = json!(Self::OMITTED_ATTACHMENT_NOTICE);
 
             if content.is_object() {
                 content["attachment_notice"] = attachment_notice;
             } else {
-                *content = serde_json::json!({"result": content, "attachment_notice": attachment_notice});
+                *content = json!({"result": content, "attachment_notice": attachment_notice});
             }
         }
     }
@@ -144,7 +150,7 @@ impl ToolOutput {
     }
 
     #[must_use]
-    pub fn content(&self) -> Option<&serde_json::Value> {
+    pub fn content(&self) -> Option<&Value> {
         match self {
             Self::Success { content, .. } => Some(content),
             Self::Failure { .. } => None,
@@ -183,18 +189,17 @@ pub enum ToolFailure {
 #[derive(Clone, Debug)]
 pub struct ToolPlan {
     pub call: ToolCall,
-    pub normalized_arguments: serde_json::Value,
+    pub normalized_arguments: Value,
     pub required_capabilities: Vec<RequiredCapability>,
     pub timeout: Option<Duration>,
-    pub filesystem_capability: Option<filesystem::WorkspaceCapability>,
+    pub filesystem_capability: Option<WorkspaceCapability>,
 }
 
 pub struct AuthorizationGrant {
     stop: StopToken,
     authorized_capabilities: Vec<RequiredCapability>,
-    pub(crate) background_processes:
-        std::sync::Arc<tokio::sync::Mutex<crate::basic_tools::background_tools::BackgroundProcesses>>,
-    pub(crate) authorized_local_ports: std::collections::BTreeSet<u16>,
+    pub(crate) background_processes: Arc<Mutex<BackgroundProcesses>>,
+    pub(crate) authorized_local_ports: BTreeSet<u16>,
     model_supports_images: bool,
 }
 
@@ -223,10 +228,8 @@ impl AuthorizationGrant {
     pub(crate) fn issue(
         stop: StopToken,
         authorized_capabilities: Vec<RequiredCapability>,
-        background_processes: std::sync::Arc<
-            tokio::sync::Mutex<crate::basic_tools::background_tools::BackgroundProcesses>,
-        >,
-        authorized_local_ports: std::collections::BTreeSet<u16>,
+        background_processes: Arc<Mutex<BackgroundProcesses>>,
+        authorized_local_ports: BTreeSet<u16>,
         model_supports_images: bool,
     ) -> Self {
         Self {

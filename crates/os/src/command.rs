@@ -1,38 +1,12 @@
-use serde::{Deserialize, Serialize};
-
-#[cfg(not(windows))]
-use std::process::Stdio;
-
-use std::{
-    collections::BTreeMap,
-    ffi::{OsStr, OsString},
-    future::Future,
-    path::{Path, PathBuf},
-    pin::Pin,
-    sync::{Arc, Mutex, OnceLock},
-    task::{Context, Poll},
-};
-use thiserror::Error;
-
-#[cfg(not(windows))]
-use tokio::process::{Child, Command};
-
-use tokio::{
-    io::{AsyncRead, AsyncReadExt},
-    sync::{Semaphore, mpsc, oneshot, watch},
-    task::JoinHandle,
-};
-
-#[cfg(windows)]
-#[path = "command_windows.rs"]
-pub(crate) mod command_windows;
-
 #[path = "command/api.rs"]
 mod api;
 #[path = "command/authorization.rs"]
 mod authorization;
 #[path = "command/background.rs"]
 mod background;
+#[cfg(windows)]
+#[path = "command_windows.rs"]
+pub(crate) mod command_windows;
 #[path = "command/environment.rs"]
 mod environment;
 #[path = "command/execution.rs"]
@@ -58,23 +32,41 @@ use authorization::{
     open_executable_without_replacement, resolve_trusted_executable, validate_authorization_identity,
     validate_pinned_executable_path, validate_pinned_workspace_path,
 };
+use background::MAXIMUM_BACKGROUND_OUTPUT_BYTES;
+pub use background::{BackgroundProcessHandle, BackgroundProcessSnapshot, start_background_command};
 use environment::build_sanitized_environment;
-
 #[cfg(windows)]
 use environment::is_safe_environment_name;
-
-pub use background::{BackgroundProcessHandle, BackgroundProcessSnapshot, start_background_command};
 pub use execution::execute_sandboxed_command;
-
+pub use filesystem::{FilesystemIdentity as DirectoryIdentity, FilesystemIdentity as ExecutableIdentity};
 use identity::filesystem_identity;
 use monitor::monitor_command;
 use output::{append_output, command_semaphore, join_output_reader, output_drain_deadline, spawn_output_reader};
-
 #[cfg(not(windows))]
 use process::{configure_process_group, terminate_process_tree, terminate_remaining_descendants};
-
 use process::{default_system_directories, trusted_executable_directories};
 use sandbox::{build_sandbox_process, ensure_sandbox_backend_available};
+use serde::{Deserialize, Serialize};
+#[cfg(not(windows))]
+use std::process::Stdio;
+use std::{
+    collections::BTreeMap,
+    ffi::{OsStr, OsString},
+    future::Future,
+    path::{Path, PathBuf},
+    pin::Pin,
+    sync::{Arc, Mutex, OnceLock},
+    task::{Context, Poll},
+    time::Duration,
+};
+use thiserror::Error;
+#[cfg(not(windows))]
+use tokio::process::{Child, Command};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    sync::{Semaphore, mpsc, oneshot, watch},
+    task::{AbortHandle, JoinHandle},
+};
 
 const MAXIMUM_CONCURRENT_COMMAND_COUNT: usize = 4;
 const MAXIMUM_STANDARD_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -83,7 +75,7 @@ const MAXIMUM_STANDARD_ERROR_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_COMBINED_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 const OUTPUT_BUFFER_BYTE_COUNT: usize = 8192;
-const OUTPUT_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[non_exhaustive]
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -153,9 +145,6 @@ pub struct CommandInvocation {
     pub arguments: Vec<OsString>,
 }
 
-pub use filesystem::FilesystemIdentity as ExecutableIdentity;
-pub use filesystem::FilesystemIdentity as DirectoryIdentity;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxFilesystemPolicy {
     pub workspace_directory: PathBuf,
@@ -223,7 +212,7 @@ pub struct CommandHandle {
     terminal_logs: Arc<Mutex<TerminalOutputBuffer>>,
     termination_sender: watch::Sender<bool>,
     completion: Option<oneshot::Receiver<Result<CommandOutcome, CommandError>>>,
-    monitor_abort_handle: tokio::task::AbortHandle,
+    monitor_abort_handle: AbortHandle,
 }
 
 pub type CommandEntity = CommandHandle;
@@ -276,15 +265,13 @@ impl TerminalOutputBuffer {
             };
 
             output_tail.push_str(text);
-            
-            let excess_bytes = output_tail
-                .len()
-                .saturating_sub(background::MAXIMUM_BACKGROUND_OUTPUT_BYTES);
-            
+
+            let excess_bytes = output_tail.len().saturating_sub(MAXIMUM_BACKGROUND_OUTPUT_BYTES);
+
             let drain_boundary = output_tail.ceil_char_boundary(excess_bytes);
-            
+
             output_tail.drain(..drain_boundary);
-            
+
             return Ok(());
         }
 
@@ -295,7 +282,7 @@ impl TerminalOutputBuffer {
         {
             self.blocks.push(Arc::new(OutputBlock::default()));
         }
-        
+
         let block = Arc::make_mut(
             self.blocks
                 .last_mut()
@@ -304,7 +291,7 @@ impl TerminalOutputBuffer {
 
         let end = u16::try_from(block.text.len().saturating_add(text.len()))
             .map_err(|_| CommandError::Output("terminal output block is too large".into()))?;
-            
+
         block.text.push_str(text);
 
         if let Some(span) = block.spans.last_mut()
@@ -314,7 +301,7 @@ impl TerminalOutputBuffer {
         } else {
             block.spans.push(OutputSpan { destination, end });
         }
-        
+
         Ok(())
     }
 

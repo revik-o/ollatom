@@ -2,7 +2,7 @@ use super::super::project_columns;
 use crate::database::{database_operation_error, format_timestamp, validate_nonblank_value, validate_usage_percentage};
 use crate::mapping::map_project_row;
 use crate::{InfrastructureResult, Project, ProjectId, ProjectInitializationParameters, ProjectUpdateOptions};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, Transaction, query};
 use std::path::Path;
 use time::OffsetDateTime;
 
@@ -34,7 +34,7 @@ pub(crate) async fn create_project(
     let created_at = OffsetDateTime::now_utc();
     let created_at_text = format_timestamp(created_at)?;
 
-    sqlx::query(
+    query(
         "INSERT INTO projects (id, name, canonical_directory_path, filesystem_identity_kind, filesystem_volume_identifier, filesystem_object_identifier, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(project_id)
@@ -68,7 +68,7 @@ pub(crate) async fn get_project_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_id: ProjectId,
 ) -> InfrastructureResult<Option<Project>> {
-    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE id = ?"))
+    let database_row = query(concat!("SELECT ", project_columns!(), " FROM projects WHERE id = ?"))
         .bind(project_id)
         .fetch_optional(&mut **database_transaction)
         .await
@@ -80,7 +80,7 @@ pub(crate) async fn get_project_by_name(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_name: &str,
 ) -> InfrastructureResult<Option<Project>> {
-    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE name = ?"))
+    let database_row = query(concat!("SELECT ", project_columns!(), " FROM projects WHERE name = ?"))
         .bind(project_name)
         .fetch_optional(&mut **database_transaction)
         .await
@@ -95,7 +95,7 @@ pub(crate) async fn get_project_by_path(
 ) -> InfrastructureResult<Option<Project>> {
     let (_, _, filesystem_identity) = path::resolve_project_directory(project_path).await?;
     let (identity_kind, volume_identifier, object_identifier) = path::filesystem_identity_columns(&filesystem_identity);
-    let database_row = sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE filesystem_identity_kind = ? AND filesystem_volume_identifier = ? AND filesystem_object_identifier = ?"))
+    let database_row = query(concat!("SELECT ", project_columns!(), " FROM projects WHERE filesystem_identity_kind = ? AND filesystem_volume_identifier = ? AND filesystem_object_identifier = ?"))
         .bind(identity_kind)
         .bind(volume_identifier)
         .bind(object_identifier)
@@ -160,7 +160,7 @@ pub(crate) async fn update_project(
     let updated_at = OffsetDateTime::now_utc();
     let updated_at_text = format_timestamp(updated_at)?;
 
-    sqlx::query(
+    query(
         "UPDATE projects SET name = ?, canonical_directory_path = ?, llm_thinking_enabled = ?, llm_context_optimization_enabled = ?, cpu_usage_percentage = ?, gpu_usage_percentage = ?, updated_at = ? WHERE id = ?",
     )
     .bind(&project_name)
@@ -190,7 +190,7 @@ pub(crate) async fn delete_project_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_id: ProjectId,
 ) -> InfrastructureResult<Option<Project>> {
-    let database_row = sqlx::query(concat!(
+    let database_row = query(concat!(
         "DELETE FROM projects WHERE id = ? RETURNING ",
         project_columns!()
     ))
@@ -205,7 +205,7 @@ pub(crate) async fn delete_project_by_id(
 pub(crate) async fn get_projects_list(
     database_transaction: &mut Transaction<'static, Sqlite>,
 ) -> InfrastructureResult<Vec<Project>> {
-    let rows = sqlx::query(concat!(
+    let rows = query(concat!(
         "SELECT ",
         project_columns!(),
         " FROM projects ORDER BY created_at, id"

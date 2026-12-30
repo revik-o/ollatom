@@ -170,7 +170,7 @@ impl NativeCapabilities {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-            
+
         Self {
             reported: value.is_some(),
             valid_array: array.is_some(),

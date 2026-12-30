@@ -1,13 +1,12 @@
-use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqlitePoolOptions;
-use std::path::Path;
-use std::time::Duration;
-
 mod pool;
 mod security;
 mod values;
 
+use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult};
+use sqlx::{SqlitePool, migrate, sqlite::SqlitePoolOptions};
+use std::path::Path;
+use std::time::Duration;
+use tokio::task::spawn_blocking;
 pub(crate) use values::{
     database_operation_error, format_timestamp, parse_optional_timestamp, parse_timestamp, validate_nonblank_value,
     validate_usage_percentage,
@@ -30,7 +29,7 @@ pub(crate) async fn create_database_connection_pool(
 ) -> InfrastructureResult<SqlitePool> {
     security::prepare_database_directory(database_file_path).await?;
     let private_database_path = database_file_path.to_owned();
-    tokio::task::spawn_blocking(move || security::prepare_private_database_location(&private_database_path))
+    spawn_blocking(move || security::prepare_private_database_location(&private_database_path))
         .await
         .map_err(|source| {
             InfrastructureError::from_database_error(
@@ -64,7 +63,7 @@ pub(crate) async fn create_database_connection_pool(
         return Err(error);
     }
 
-    if let Err(source) = sqlx::migrate!("./migrations").run(&connection_pool).await {
+    if let Err(source) = migrate!("./migrations").run(&connection_pool).await {
         connection_pool.close().await;
 
         return Err(InfrastructureError::from_database_error(

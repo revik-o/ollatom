@@ -1,9 +1,11 @@
+use super::transport::normalize_endpoint;
 use crate::{BUILT_IN_PROVIDER, DEFAULT_OLLAMA_ENDPOINT};
+use llm::{LlmError, ProviderId};
 use reqwest::{Client, redirect::Policy};
 use std::{
     collections::BTreeMap,
     env,
-    fmt::Formatter,
+    fmt::{self, Debug, Formatter},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -18,11 +20,11 @@ pub struct OllamaProvider {
     pub(super) client: Client,
     pub(super) clients_by_connection_timeout: Arc<Mutex<BTreeMap<Duration, Client>>>,
     pub(super) discovery_timeout: Duration,
-    pub(super) provider_identifier: llm::ProviderId,
+    pub(super) provider_identifier: ProviderId,
 }
 
-impl std::fmt::Debug for OllamaProvider {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+impl Debug for OllamaProvider {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("OllamaProvider")
             .field("endpoint", &self.endpoint)
@@ -42,8 +44,8 @@ pub struct OllamaProviderBuilder {
     discovery_timeout: Duration,
 }
 
-impl std::fmt::Debug for OllamaProviderBuilder {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+impl Debug for OllamaProviderBuilder {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("OllamaProviderBuilder")
             .field("endpoint", &self.endpoint)
@@ -67,7 +69,7 @@ impl OllamaProvider {
         }
     }
 
-    pub fn from_environment() -> Result<Self, llm::LlmError> {
+    pub fn from_environment() -> Result<Self, LlmError> {
         let mut builder = Self::builder();
 
         if let Ok(endpoint) = env::var("OLLAMA_HOST") {
@@ -107,19 +109,19 @@ impl OllamaProviderBuilder {
         self
     }
 
-    pub fn build(self) -> Result<OllamaProvider, llm::LlmError> {
+    pub fn build(self) -> Result<OllamaProvider, LlmError> {
         if self.discovery_timeout.is_zero() {
-            return Err(llm::LlmError::InvalidRequest(
+            return Err(LlmError::InvalidRequest(
                 "discovery timeout must be greater than zero".into(),
             ));
         }
 
-        let endpoint = super::transport::normalize_endpoint(self.endpoint)?;
+        let endpoint = normalize_endpoint(self.endpoint)?;
         let client = Client::builder()
             .connect_timeout(self.discovery_timeout)
             .redirect(Policy::none())
             .build()
-            .map_err(|error| llm::LlmError::InvalidRequest(error.to_string()))?;
+            .map_err(|error| LlmError::InvalidRequest(error.to_string()))?;
 
         Ok(OllamaProvider {
             endpoint,
@@ -127,7 +129,7 @@ impl OllamaProviderBuilder {
             client,
             clients_by_connection_timeout: Arc::new(Mutex::new(BTreeMap::new())),
             discovery_timeout: self.discovery_timeout,
-            provider_identifier: llm::ProviderId::from(BUILT_IN_PROVIDER),
+            provider_identifier: ProviderId::from(BUILT_IN_PROVIDER),
         })
     }
 }

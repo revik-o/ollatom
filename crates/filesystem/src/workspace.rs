@@ -1,19 +1,23 @@
+mod file;
+
 use crate::CommitCompletion;
 use crate::FilesystemError;
+pub use crate::FilesystemIdentity as DirectoryIdentity;
 use cap_fs_ext::DirExt;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use std::collections::VecDeque;
-use std::ffi::OsString;
-use std::fs::canonicalize;
-use std::io::Error;
-use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
-use std::io::ErrorKind;
-
-mod file;
-
-pub use crate::FilesystemIdentity as DirectoryIdentity;
+#[cfg(unix)]
+use nix::libc;
+use std::{
+    collections::VecDeque,
+    ffi::{OsStr, OsString},
+    fmt::{self, Debug},
+    fs::canonicalize,
+    io::{self, ErrorKind},
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+};
+use tokio::task::spawn_blocking;
 
 #[derive(Clone, Debug)]
 pub struct WorkspaceDirectory {
@@ -41,8 +45,8 @@ pub enum WorkspaceCapability {
     },
 }
 
-impl std::fmt::Debug for WorkspaceCapability {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Debug for WorkspaceCapability {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Directory(_) => "WorkspaceCapability::Directory(..)",
             Self::File(_) => "WorkspaceCapability::File(..)",
@@ -84,7 +88,7 @@ impl WorkspaceDirectory {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, FilesystemError> {
         let requested_path = path.as_ref().to_owned();
 
-        tokio::task::spawn_blocking(move || Self::open_blocking(requested_path))
+        spawn_blocking(move || Self::open_blocking(requested_path))
             .await
             .map_err(|source| FilesystemError::throw_filesystem_operation_task_failed(path.as_ref(), source))?
     }
@@ -127,9 +131,9 @@ impl WorkspaceDirectory {
     pub fn visit_regular_files(
         &self,
         should_stop: impl Fn() -> bool,
-        skip_directory: impl Fn(&std::ffi::OsStr) -> bool,
-        visit_file: impl FnMut(&Path) -> std::io::Result<()>,
-    ) -> std::io::Result<()> {
+        skip_directory: impl Fn(&OsStr) -> bool,
+        visit_file: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
         self.walk_regular_files(usize::MAX, false, should_stop, skip_directory, visit_file)?;
         Ok(())
     }
@@ -139,10 +143,10 @@ impl WorkspaceDirectory {
         mut remaining: usize,
         skip_unreadable: bool,
         should_stop: impl Fn() -> bool,
-        skip_directory: impl Fn(&std::ffi::OsStr) -> bool,
-        mut visit_file: impl FnMut(&Path) -> std::io::Result<()>,
-    ) -> std::io::Result<bool> {
-        let is_skippable = |error: &Error| {
+        skip_directory: impl Fn(&OsStr) -> bool,
+        mut visit_file: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let is_skippable = |error: &io::Error| {
             if !skip_unreadable {
                 return false;
             }
@@ -153,12 +157,12 @@ impl WorkspaceDirectory {
             ) {
                 return true;
             }
-            
+
             #[cfg(unix)]
-            if error.raw_os_error() == Some(nix::libc::ELOOP) {
+            if error.raw_os_error() == Some(libc::ELOOP) {
                 return true;
             }
-            
+
             false
         };
 
@@ -166,7 +170,7 @@ impl WorkspaceDirectory {
 
         while let Some(relative_directory) = pending.pop_front() {
             if should_stop() {
-                return Err(Error::from(ErrorKind::Interrupted));
+                return Err(io::Error::from(ErrorKind::Interrupted));
             }
 
             let directory = if relative_directory.as_os_str().is_empty() {
@@ -188,18 +192,18 @@ impl WorkspaceDirectory {
             };
 
             let mut children = Vec::new();
-            
+
             for entry in entries {
                 if should_stop() {
-                    return Err(Error::from(ErrorKind::Interrupted));
+                    return Err(io::Error::from(ErrorKind::Interrupted));
                 }
-                
+
                 let Some(next_remaining) = remaining.checked_sub(1) else {
                     return Ok(true);
                 };
-                
+
                 remaining = next_remaining;
-                
+
                 let (name, kind) = match entry.and_then(|entry| Ok((entry.file_name(), entry.file_type()?))) {
                     Ok(entry) => entry,
                     Err(error) if is_skippable(&error) => continue,
@@ -220,20 +224,20 @@ impl WorkspaceDirectory {
         Ok(false)
     }
 
-    fn open_subdirectory_nofollow(&self, relative_directory: &Path) -> std::io::Result<Dir> {
+    fn open_subdirectory_nofollow(&self, relative_directory: &Path) -> io::Result<Dir> {
         let mut current = self.directory.try_clone()?;
 
         for component in relative_directory.components() {
             let Component::Normal(segment) = component else {
-                return Err(Error::new(
-                    std::io::ErrorKind::InvalidInput,
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
                     "subdirectory path must contain only normal components",
                 ));
             };
-        
+
             current = current.open_dir_nofollow(segment)?;
         }
-        
+
         Ok(current)
     }
 
@@ -266,15 +270,15 @@ impl WorkspaceRelativePath {
     }
 }
 
-fn map_open_error(path: &Path, source: Error) -> FilesystemError {
+fn map_open_error(path: &Path, source: io::Error) -> FilesystemError {
     #[cfg(unix)]
-    if source.raw_os_error() == Some(nix::libc::ELOOP) {
+    if source.raw_os_error() == Some(libc::ELOOP) {
         return FilesystemError::SymbolicLinkNotAllowed { path: path.to_owned() };
     }
 
     io_error(path, source)
 }
 
-pub(crate) fn io_error(path: impl Into<PathBuf>, source: Error) -> FilesystemError {
+pub(crate) fn io_error(path: impl Into<PathBuf>, source: io::Error) -> FilesystemError {
     FilesystemError::from_input_output_operation(path, source)
 }

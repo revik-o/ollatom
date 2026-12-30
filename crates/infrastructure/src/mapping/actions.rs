@@ -5,13 +5,14 @@ use crate::{
     InfrastructureError, InfrastructureErrorKind, InfrastructureResult, LlmAction, LlmActionInitialStatus,
     LlmActionStatusEvent,
 };
+use serde_json::{Error as JsonError, Value, from_str};
 use sqlx::sqlite::SqliteRow;
 
 pub(crate) fn map_llm_action_row(
     row: &SqliteRow,
     status_events: Vec<LlmActionStatusEvent>,
 ) -> InfrastructureResult<LlmAction> {
-    let details = serde_json::from_str(read_column::<&str>(row, "action_details_json")?)
+    let details = from_str(read_column::<&str>(row, "action_details_json")?)
         .map_err(|source| corrupt_json("invalid stored LLM action details", source))?;
 
     Ok(LlmAction {
@@ -41,14 +42,12 @@ pub(crate) fn map_llm_action_status_event_row(row: &SqliteRow) -> Infrastructure
     })
 }
 
-fn read_payload(row: &SqliteRow, column: &str) -> InfrastructureResult<Option<serde_json::Value>> {
+fn read_payload(row: &SqliteRow, column: &str) -> InfrastructureResult<Option<Value>> {
     read_column::<Option<&str>>(row, column)?
-        .map(|payload| {
-            serde_json::from_str(payload).map_err(|source| corrupt_json("invalid stored LLM action payload", source))
-        })
+        .map(|payload| from_str(payload).map_err(|source| corrupt_json("invalid stored LLM action payload", source)))
         .transpose()
 }
 
-fn corrupt_json(operation: &str, source: serde_json::Error) -> InfrastructureError {
+fn corrupt_json(operation: &str, source: JsonError) -> InfrastructureError {
     InfrastructureError::from_database_error(InfrastructureErrorKind::CorruptDatabaseValue, operation, source)
 }

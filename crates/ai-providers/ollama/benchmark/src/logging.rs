@@ -1,9 +1,19 @@
+use filesystem::open_or_create_owner_only_file;
+use llm::ToolAttachment;
+use serde::Serialize;
+use serde_json::{Value, from_value, json, to_value, to_vec};
 use std::{
     collections::BTreeMap,
-    io,
+    ffi::OsStr,
+    io::{self, ErrorKind, Write},
+    mem,
     path::{Path, PathBuf},
 };
-use tokio::io::{AsyncWrite, AsyncWriteExt};
+use tokio::{
+    fs::{self, File as AsyncFile},
+    io::{AsyncWrite, AsyncWriteExt, Stdout, stdout},
+    task::spawn_blocking,
+};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ConsoleStreamSection {
@@ -12,15 +22,15 @@ enum ConsoleStreamSection {
 }
 
 pub(crate) struct StageLogger {
-    file: tokio::fs::File,
-    output: tokio::io::Stdout,
+    file: AsyncFile,
+    output: Stdout,
     stdout_available: bool,
     json_stdout: bool,
     active_stream_section: Option<ConsoleStreamSection>,
     screenshot_directory: PathBuf,
     stage_name: String,
     current_round: u16,
-    screenshot_artifacts: BTreeMap<(String, usize), serde_json::Value>,
+    screenshot_artifacts: BTreeMap<(String, usize), Value>,
 }
 
 pub(crate) async fn resolve_log_path(path: &Path, workspace: &Path) -> io::Result<PathBuf> {
@@ -32,12 +42,12 @@ pub(crate) async fn resolve_log_path(path: &Path, workspace: &Path) -> io::Resul
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::other("log must have a file name"))?;
-        
-    let parent = tokio::fs::canonicalize(parent).await?;
+
+    let parent = fs::canonicalize(parent).await?;
 
     if parent.starts_with(workspace) {
         return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
+            ErrorKind::PermissionDenied,
             "the stage log must be outside the writable workspace",
         ));
     }
@@ -53,11 +63,11 @@ impl StageLogger {
             .join("screenshots");
         let stage_name = path
             .file_stem()
-            .and_then(std::ffi::OsStr::to_str)
+            .and_then(OsStr::to_str)
             .ok_or_else(|| io::Error::other("stage log name must be UTF-8"))?
             .to_owned();
-        let file = tokio::task::spawn_blocking(move || {
-            let file = filesystem::open_or_create_owner_only_file(&path)?;
+        let file = spawn_blocking(move || {
+            let file = open_or_create_owner_only_file(&path)?;
             file.set_len(0)?;
             Ok::<_, io::Error>(file)
         })
@@ -65,8 +75,8 @@ impl StageLogger {
         .map_err(io::Error::other)??;
 
         Ok(Self {
-            file: tokio::fs::File::from_std(file),
-            output: tokio::io::stdout(),
+            file: AsyncFile::from_std(file),
+            output: stdout(),
             stdout_available: true,
             json_stdout,
             active_stream_section: None,
@@ -77,8 +87,8 @@ impl StageLogger {
         })
     }
 
-    pub(crate) async fn write(&mut self, value: &impl serde::Serialize) -> io::Result<()> {
-        let mut serialized_value = serde_json::to_value(value).map_err(io::Error::other)?;
+    pub(crate) async fn write(&mut self, value: &impl Serialize) -> io::Result<()> {
+        let mut serialized_value = to_value(value).map_err(io::Error::other)?;
 
         if serialized_value["kind"] == "event" && serialized_value["data"]["event"]["type"] == "provider_round_started" {
             self.current_round = serialized_value["data"]["event"]["data"]["round"]
@@ -103,10 +113,7 @@ impl StageLogger {
                     run_response
                 };
 
-                if let Some(tool_executions) = response
-                    .get_mut("tool_executions")
-                    .and_then(serde_json::Value::as_array_mut)
-                {
+                if let Some(tool_executions) = response.get_mut("tool_executions").and_then(Value::as_array_mut) {
                     for tool_execution in tool_executions {
                         self.externalize_tool_attachments(&mut tool_execution["output"]).await?;
                     }
@@ -114,8 +121,8 @@ impl StageLogger {
             }
         }
 
-        let mut line = serde_json::to_vec(&serialized_value).map_err(io::Error::other)?;
-        
+        let mut line = to_vec(&serialized_value).map_err(io::Error::other)?;
+
         line.push(b'\n');
         write_line(&mut self.file, &line).await?;
 
@@ -126,7 +133,7 @@ impl StageLogger {
         Ok(())
     }
 
-    async fn write_console(&mut self, serialized_value: &serde_json::Value, raw_json_line: &[u8]) -> io::Result<()> {
+    async fn write_console(&mut self, serialized_value: &Value, raw_json_line: &[u8]) -> io::Result<()> {
         if self.json_stdout {
             return self.write_stdout_bytes(raw_json_line).await;
         }
@@ -136,12 +143,12 @@ impl StageLogger {
                 if self.active_stream_section.is_some() {
                     self.write_stdout_bytes(b"\x1b[0m\n").await?;
                 }
-                
+
                 let section_header: &[u8] = match section {
                     ConsoleStreamSection::Thinking => b"\n\x1b[2m[thinking]\n",
                     ConsoleStreamSection::Assistant => b"\n\x1b[1;36m[assistant]\x1b[0m\n",
                 };
-                
+
                 self.write_stdout_bytes(section_header).await?;
                 self.active_stream_section = Some(section);
             }
@@ -159,22 +166,19 @@ impl StageLogger {
     async fn write_stdout_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         match write_line(&mut self.output, bytes).await {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => {
                 self.stdout_available = false;
                 Ok(())
             }
             Err(error) => Err(error),
         }
     }
-    async fn externalize_tool_attachments(&mut self, tool_output: &mut serde_json::Value) -> io::Result<()> {
+    async fn externalize_tool_attachments(&mut self, tool_output: &mut Value) -> io::Result<()> {
         let Some(call_identifier) = tool_output["call_id"].as_str().map(str::to_owned) else {
             return Ok(());
         };
 
-        let Some(attachments) = tool_output
-            .get_mut("attachments")
-            .and_then(serde_json::Value::as_array_mut)
-        else {
+        let Some(attachments) = tool_output.get_mut("attachments").and_then(Value::as_array_mut) else {
             return Ok(());
         };
 
@@ -184,8 +188,7 @@ impl StageLogger {
             let metadata = if let Some(existing_metadata) = self.screenshot_artifacts.get(&artifact_key) {
                 existing_metadata.clone()
             } else {
-                let attachment_data: llm::ToolAttachment =
-                    serde_json::from_value(std::mem::take(attachment)).map_err(io::Error::other)?;
+                let attachment_data: ToolAttachment = from_value(mem::take(attachment)).map_err(io::Error::other)?;
                 let metadata = self.persist_attachment(&attachment_data).await?;
                 self.screenshot_artifacts.insert(artifact_key, metadata.clone());
                 metadata
@@ -197,20 +200,20 @@ impl StageLogger {
         Ok(())
     }
 
-    async fn persist_attachment(&self, attachment: &llm::ToolAttachment) -> io::Result<serde_json::Value> {
-        match tokio::fs::create_dir(&self.screenshot_directory).await {
+    async fn persist_attachment(&self, attachment: &ToolAttachment) -> io::Result<Value> {
+        match fs::create_dir(&self.screenshot_directory).await {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
 
-        if tokio::fs::canonicalize(&self.screenshot_directory).await? != self.screenshot_directory {
+        if fs::canonicalize(&self.screenshot_directory).await? != self.screenshot_directory {
             return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
+                ErrorKind::PermissionDenied,
                 "screenshot directory must not be a symbolic link",
             ));
         }
-        
+
         let extension = match attachment.media_type.as_str() {
             "image/jpeg" => "jpg",
             "image/png" => "png",
@@ -229,16 +232,15 @@ impl StageLogger {
         let file_path = artifact_path.clone();
         let data = attachment.data.clone();
 
-        tokio::task::spawn_blocking(move || {
-            use std::io::Write;
-            let mut file = filesystem::open_or_create_owner_only_file(&file_path)?;
+        spawn_blocking(move || {
+            let mut file = open_or_create_owner_only_file(&file_path)?;
             file.set_len(0)?;
             file.write_all(&data)
         })
         .await
         .map_err(io::Error::other)??;
 
-        Ok(serde_json::json!({
+        Ok(json!({
             "path": artifact_path,
             "media_type": attachment.media_type,
             "bytes": attachment.data.len(),
@@ -246,9 +248,9 @@ impl StageLogger {
     }
 }
 
-fn extract_console_stream_delta(serialized_value: &serde_json::Value) -> Option<(ConsoleStreamSection, &str)> {
+fn extract_console_stream_delta(serialized_value: &Value) -> Option<(ConsoleStreamSection, &str)> {
     let kind = serialized_value.get("kind")?.as_str()?;
-    
+
     if !matches!(kind, "event" | "coalesced_delta") {
         return None;
     }

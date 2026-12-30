@@ -1,4 +1,7 @@
 use super::*;
+use serde_json::from_str;
+use serde_json::to_string as to_json_string;
+use tokio::test as async_test;
 
 #[test]
 fn reasoning_control_supports_only_advertised_modes() {
@@ -29,7 +32,7 @@ fn reasoning_control_supports_only_advertised_modes() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn all_six_builtin_ids_share_the_same_facade_contract() {
     let mut builder = LlmRuntime::builder();
 
@@ -61,7 +64,7 @@ async fn all_six_builtin_ids_share_the_same_facade_contract() {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn all_six_builtin_ids_share_the_cancellation_contract() {
     for provider in BuiltInProvider::ALL {
         let runtime = LlmRuntime::builder()
@@ -81,7 +84,7 @@ async fn all_six_builtin_ids_share_the_cancellation_contract() {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn strict_and_best_effort_option_negotiation_are_distinct() {
     let mut capabilities = ProviderCapabilities::default();
     capabilities
@@ -132,7 +135,7 @@ async fn strict_and_best_effort_option_negotiation_are_distinct() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn keep_alive_uses_its_public_capability_name() {
     let mut capabilities = ProviderCapabilities::default();
     capabilities
@@ -165,7 +168,7 @@ async fn keep_alive_uses_its_public_capability_name() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn auto_preserves_native_reasoning_but_explicit_unsupported_reasoning_fails() {
     let mut capabilities = ProviderCapabilities::default();
     capabilities
@@ -209,14 +212,14 @@ fn opaque_provider_state_and_identifiers_round_trip_through_serde() {
         kind: "thinking_signature".into(),
         data: vec![1, 2, 3],
     };
-    let encoded = serde_json::to_string(&block).unwrap();
-    assert_eq!(serde_json::from_str::<ContentBlock>(&encoded).unwrap(), block);
-    assert!(serde_json::from_str::<ModelId>("\"\"").is_err());
-    let usage: Usage = serde_json::from_str("{}").unwrap();
+    let encoded = to_json_string(&block).unwrap();
+    assert_eq!(from_str::<ContentBlock>(&encoded).unwrap(), block);
+    assert!(from_str::<ModelId>("\"\"").is_err());
+    let usage: Usage = from_str("{}").unwrap();
     assert_eq!(usage.source, UsageSource::Unknown);
 }
 
-#[tokio::test]
+#[async_test]
 async fn omitted_models_require_a_configured_default() {
     let runtime = local_runtime_without_default();
     assert!(!runtime.request("lm-studio").is_available().await.unwrap());
@@ -231,7 +234,7 @@ async fn omitted_models_require_a_configured_default() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
     let mut capabilities = ProviderCapabilities::default();
     for option in [

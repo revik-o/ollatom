@@ -1,11 +1,15 @@
 use filesystem::FileSearchOptions;
 use filesystem::WorkspaceDirectory;
 pub use filesystem::{FileSearchOutcome, FileSearchResult};
-use std::path::PathBuf;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+use std::{
+    io::{self, ErrorKind},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
+use tokio::task::spawn_blocking;
 
 struct CancelOnDrop(Arc<AtomicBool>);
 
@@ -32,9 +36,9 @@ impl WorkspaceSearch {
         let is_cancelled =
             move || dropped.load(Ordering::Relaxed) || current.load(Ordering::Relaxed) != target_generation;
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             if is_cancelled() {
-                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string());
+                return Err(io::Error::from(ErrorKind::Interrupted).to_string());
             }
             let workspace = WorkspaceDirectory::open_blocking(root).map_err(|error| error.to_string())?;
             workspace

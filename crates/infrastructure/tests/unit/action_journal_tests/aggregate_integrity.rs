@@ -1,6 +1,11 @@
 use super::*;
+use crate::ToolCallActionDetails;
+use serde_json::json;
+use sqlx::{query, query_scalar};
+use tokio::test as async_test;
+use uuid::Uuid;
 
-#[tokio::test]
+#[async_test]
 async fn action_details_are_validated_before_insert_and_parent_completion() {
     let (_temporary_directory, infrastructure, chat) = create_test_chat().await;
     let invalid_details = vec![
@@ -11,7 +16,7 @@ async fn action_details_are_validated_before_insert_and_parent_completion() {
             content_before: None,
             content_after: None,
             unified_diff: None,
-            metadata: serde_json::json!({}),
+            metadata: json!({}),
         }),
         LlmActionDetails::FileChange(FileChangeDetails {
             operation: FileChangeOperation::Rename,
@@ -20,7 +25,7 @@ async fn action_details_are_validated_before_insert_and_parent_completion() {
             content_before: None,
             content_after: None,
             unified_diff: None,
-            metadata: serde_json::json!({}),
+            metadata: json!({}),
         }),
         LlmActionDetails::Command(CommandActionDetails {
             command_text: " ".to_owned(),
@@ -32,9 +37,9 @@ async fn action_details_are_validated_before_insert_and_parent_completion() {
             working_directory: " ".to_owned(),
             environment: BTreeMap::new(),
         }),
-        LlmActionDetails::ToolCall(crate::ToolCallActionDetails {
+        LlmActionDetails::ToolCall(ToolCallActionDetails {
             tool_name: " ".to_owned(),
-            arguments: serde_json::json!({}),
+            arguments: json!({}),
         }),
     ];
 
@@ -91,7 +96,7 @@ async fn action_details_are_validated_before_insert_and_parent_completion() {
         );
     }
 
-    let incomplete_message_completion = sqlx::query("UPDATE messages SET llm_message_state = 'completed' WHERE id = ?")
+    let incomplete_message_completion = query("UPDATE messages SET llm_message_state = 'completed' WHERE id = ?")
         .bind(llm_message_id.as_bytes().to_vec())
         .execute(&infrastructure.connection_pool)
         .await;
@@ -121,20 +126,20 @@ async fn action_details_are_validated_before_insert_and_parent_completion() {
         })
         .await
         .unwrap();
-    let completion_result = sqlx::query("UPDATE messages SET llm_message_state = 'completed' WHERE id = ?")
+    let completion_result = query("UPDATE messages SET llm_message_state = 'completed' WHERE id = ?")
         .bind(llm_message_id.as_bytes().to_vec())
         .execute(&infrastructure.connection_pool)
         .await;
     assert!(completion_result.is_ok());
 }
 
-#[tokio::test]
+#[async_test]
 async fn database_rejects_incomplete_actions_on_insert() {
     let (_temporary_directory, infrastructure, chat) = create_test_chat().await;
     let (user_message_id, llm_message_id, _) = create_pending_command_action(&infrastructure, &chat).await;
-    let incomplete_action_id = uuid::Uuid::new_v4().as_bytes().to_vec();
+    let incomplete_action_id = Uuid::new_v4().as_bytes().to_vec();
 
-    let incomplete_action_insert = sqlx::query(
+    let incomplete_action_insert = query(
         "INSERT INTO llm_actions (id, message_id, sequence_number, action_kind, summary, initial_status, initial_status_occurred_at, created_at) VALUES (?, ?, 2, 'command', NULL, 'pending', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')",
     )
     .bind(&incomplete_action_id)
@@ -153,7 +158,7 @@ async fn database_rejects_incomplete_actions_on_insert() {
     .await;
     assert!(invalid_parent_action_insert.is_err());
 
-    let incomplete_action_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_actions WHERE id = ?")
+    let incomplete_action_count: i64 = query_scalar("SELECT COUNT(*) FROM llm_actions WHERE id = ?")
         .bind(&incomplete_action_id)
         .fetch_one(&infrastructure.connection_pool)
         .await
@@ -161,7 +166,7 @@ async fn database_rejects_incomplete_actions_on_insert() {
     assert_eq!(incomplete_action_count, 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn deleting_parent_chat_cascades_through_the_action_aggregate() {
     let (_temporary_directory, infrastructure, chat) = create_test_chat().await;
     let (_, _, action_id) = create_pending_command_action(&infrastructure, &chat).await;
@@ -171,7 +176,7 @@ async fn deleting_parent_chat_cascades_through_the_action_aggregate() {
         .await
         .unwrap();
 
-    let remaining_action_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_actions WHERE id = ?")
+    let remaining_action_count: i64 = query_scalar("SELECT COUNT(*) FROM llm_actions WHERE id = ?")
         .bind(action_id.as_bytes().to_vec())
         .fetch_one(&infrastructure.connection_pool)
         .await

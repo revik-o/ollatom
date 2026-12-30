@@ -1,10 +1,11 @@
 use super::*;
+use sqlx::{query, query_scalar};
 
 pub(crate) async fn validate_chat_exists(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<()> {
-    let chat_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chats WHERE id = ?")
+    let chat_exists: i64 = query_scalar("SELECT COUNT(*) FROM chats WHERE id = ?")
         .bind(chat_id)
         .fetch_one(&mut **database_transaction)
         .await
@@ -27,7 +28,7 @@ pub(crate) async fn validate_llm_reply_target(
 ) -> InfrastructureResult<()> {
     validate_chat_exists(database_transaction, chat_id).await?;
 
-    let reply_target = sqlx::query("SELECT chat_id, role, validity FROM messages WHERE id = ?")
+    let reply_target = query("SELECT chat_id, role, validity FROM messages WHERE id = ?")
         .bind(user_message_id)
         .fetch_optional(&mut **database_transaction)
         .await

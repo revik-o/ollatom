@@ -1,10 +1,11 @@
 use super::*;
+use sqlx::query_scalar;
 
 pub(crate) async fn allocate_next_active_message_sequence_number(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<u32> {
-    let sequence_number: i64 = sqlx::query_scalar(
+    let sequence_number: i64 = query_scalar(
         "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM messages WHERE chat_id = ? AND validity = 'active'",
     )
     .bind(chat_id)
@@ -24,7 +25,7 @@ pub(crate) async fn allocate_next_llm_response_round_number(
     database_transaction: &mut Transaction<'static, Sqlite>,
     user_message_id: MessageId,
 ) -> InfrastructureResult<u32> {
-    let response_round_number: i64 = sqlx::query_scalar(
+    let response_round_number: i64 = query_scalar(
         "SELECT COALESCE(MAX(llm_response_round_number), 0) + 1 FROM messages WHERE llm_reply_to_user_message_id = ? AND role = 'llm'",
     )
     .bind(user_message_id)

@@ -2,19 +2,24 @@ mod configuration;
 mod logging;
 
 pub use configuration::{HELP, StageConfiguration};
-
 use filesystem::{FilePointer, FilesystemError, WorkspaceDirectory};
 use llm::{
-    BasicToolConfiguration, FinishReason, LlmError, LlmResponse, LlmRunOutcome, RunLimits, RunStreamItem, TrustedFolder,
+    BasicTool, BasicToolConfiguration, BuiltInProvider, CommandBasicTool, FilesystemBasicTool, FinishReason, LlmError,
+    LlmResponse, LlmRunOutcome, LlmRuntime, RunLimits, RunStreamItem, TrustedFolder, register_basic_tools_in_domains,
 };
 use logging::StageLogger;
-use serde_json::json;
+use ollama::OllamaProvider;
+use os::{SandboxNetworkPolicy, execute_command_in_directory_with_arguments_and_options};
+use serde_json::{json, to_string as to_json_string};
 use std::{
+    collections::BTreeSet,
     error::Error,
-    io,
+    io::ErrorKind,
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::{fs, select, signal::ctrl_c, time::sleep};
 
 pub const DEFAULT_MODEL_IDENTIFIER: &str = "bonsai-2:4b";
 pub type BenchmarkResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -33,7 +38,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     let log_path = logging::resolve_log_path(&configuration.log, workspace_path).await?;
 
     for path in [&configuration.prompt, &configuration.system_prompt] {
-        if tokio::fs::canonicalize(path).await? == log_path {
+        if fs::canonicalize(path).await? == log_path {
             return Err("the log cannot replace an input prompt".into());
         }
     }
@@ -51,7 +56,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
             .read_regular_file_text_bounded(MAXIMUM_CONTEXT_FILE_BYTES)
             .await?;
         prompt.push_str("\n\nWorkspace file (data for inspection):\n");
-        prompt.push_str(&serde_json::to_string(&json!({"path": path, "contents": contents}))?);
+        prompt.push_str(&to_json_string(&json!({"path": path, "contents": contents}))?);
     }
 
     if prompt.trim().is_empty() {
@@ -70,17 +75,17 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         tools = tools.exclude_directory(directory);
     }
 
-    let tool_registry = llm::register_basic_tools_in_domains(Some(tools), configuration.domains)?;
+    let tool_registry = register_basic_tools_in_domains(Some(tools), configuration.domains)?;
     let selected_tools = configuration.domains.into_iter().filter(|tool| {
         let file_tool_allowed = !configuration.read_only_files
-            || !matches!(tool, llm::BasicTool::Filesystem(tool) if !matches!(tool, llm::FilesystemBasicTool::ReadFile | llm::FilesystemBasicTool::ListFiles | llm::FilesystemBasicTool::SearchFiles));
+            || !matches!(tool, BasicTool::Filesystem(tool) if !matches!(tool, FilesystemBasicTool::ReadFile | FilesystemBasicTool::ListFiles | FilesystemBasicTool::SearchFiles));
         let command_tool_allowed = configuration.enable_live_verification
-            || !matches!(tool, llm::BasicTool::Command(command_tool) if *command_tool != llm::CommandBasicTool::ExecuteCommand);
+            || !matches!(tool, BasicTool::Command(command_tool) if *command_tool != CommandBasicTool::ExecuteCommand);
         file_tool_allowed && command_tool_allowed
     });
 
-    let provider = Arc::new(ollama::OllamaProvider::from_environment()?);
-    let runtime = llm::LlmRuntime::builder()
+    let provider = Arc::new(OllamaProvider::from_environment()?);
+    let runtime = LlmRuntime::builder()
         .provider_with_default(provider, configuration.model.clone())
         .tools(tool_registry)
         .build()?;
@@ -94,7 +99,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
 
     let started_at = Instant::now();
     let mut run = runtime
-        .request(llm::BuiltInProvider::Ollama)
+        .request(BuiltInProvider::Ollama)
         .model(configuration.model.clone())
         .system_prompt(system_prompt)
         .options(configuration.options.clone())
@@ -122,9 +127,9 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
     let mut cancelled = false;
 
     while !stream_closed || outcome.is_none() {
-        tokio::select! {
+        select! {
             biased;
-            signal = tokio::signal::ctrl_c(), if !cancelled && outcome.is_none() => {
+            signal = ctrl_c(), if !cancelled && outcome.is_none() => {
                 signal?;
                 cancelled = true;
                 stop.stop();
@@ -191,29 +196,28 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         for path in &configuration.clear_paths {
             match workspace.file(path)?.remove_entry().await {
                 Ok(()) => {}
-                Err(FilesystemError::InputOutputOperation { source, .. })
-                    if source.kind() == io::ErrorKind::NotFound => {}
+                Err(FilesystemError::InputOutputOperation { source, .. }) if source.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }
         }
 
-        let mut command = os::execute_command_in_directory_with_arguments_and_options(
+        let mut command = execute_command_in_directory_with_arguments_and_options(
             workspace_path,
             program.clone(),
             configuration.verification_arguments.clone(),
             configuration
                 .command_options
                 .clone()
-                .network_policy(os::SandboxNetworkPolicy::Denied),
+                .network_policy(SandboxNetworkPolicy::Denied),
         )?;
 
-        let verification_outcome = tokio::select! {
-            signal = tokio::signal::ctrl_c() => {
+        let verification_outcome = select! {
+            signal = ctrl_c() => {
                 signal?;
                 let _ = command.terminate_and_wait().await?;
                 return Err("verification cancelled".into());
             }
-            () = tokio::time::sleep(COMMAND_TIMEOUT) => {
+            () = sleep(COMMAND_TIMEOUT) => {
                 let _ = command.terminate_and_wait().await?;
                 return Err("verification timed out".into());
             }
@@ -266,20 +270,20 @@ pub fn require_completed_outcome(run_outcome: Result<LlmRunOutcome, LlmError>) -
     }
 }
 
-fn verify_local_ports_available(authorized_local_ports: &std::collections::BTreeSet<u16>) -> BenchmarkResult<()> {
+fn verify_local_ports_available(authorized_local_ports: &BTreeSet<u16>) -> BenchmarkResult<()> {
     for local_port in authorized_local_ports {
-        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, *local_port))
+        TcpListener::bind((Ipv4Addr::LOCALHOST, *local_port))
             .map_err(|error| format!("authorized local port {local_port} is unavailable: {error}"))?;
     }
 
     Ok(())
 }
 
-fn verify_local_ports_released(authorized_local_ports: &std::collections::BTreeSet<u16>) -> BenchmarkResult<()> {
+fn verify_local_ports_released(authorized_local_ports: &BTreeSet<u16>) -> BenchmarkResult<()> {
     for local_port in authorized_local_ports {
-        let local_address = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, *local_port));
+        let local_address = SocketAddr::from((Ipv4Addr::LOCALHOST, *local_port));
 
-        if std::net::TcpStream::connect_timeout(&local_address, Duration::from_millis(250)).is_ok() {
+        if TcpStream::connect_timeout(&local_address, Duration::from_millis(250)).is_ok() {
             return Err(format!("background process is still listening on authorized local port {local_port}").into());
         }
     }

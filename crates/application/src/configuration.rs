@@ -1,4 +1,4 @@
-use infrastructure::{YamlConfigurationStore, open_or_create_yaml_configuration_store};
+use infrastructure::{ConfigurationCommitStatus, YamlConfigurationStore, open_or_create_yaml_configuration_store};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
@@ -41,11 +41,9 @@ impl ApplicationConfiguration {
             .await;
 
         match commit_status {
-            infrastructure::ConfigurationCommitStatus::Succeeded => Ok(ApplicationConfigurationUpdateStatus::Success),
-            infrastructure::ConfigurationCommitStatus::Pending => {
-                Err("application configuration update is still pending".to_owned())
-            }
-            infrastructure::ConfigurationCommitStatus::Failed(message) => Err(message),
+            ConfigurationCommitStatus::Succeeded => Ok(ApplicationConfigurationUpdateStatus::Success),
+            ConfigurationCommitStatus::Pending => Err("application configuration update is still pending".to_owned()),
+            ConfigurationCommitStatus::Failed(message) => Err(message),
         }
     }
 }

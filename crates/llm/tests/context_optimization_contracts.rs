@@ -1,11 +1,16 @@
 mod context_optimization_support;
 
 use context_optimization_support::{OptimizationProvider, optimization_history};
-use llm::*;
+use llm::{
+    ContentBlock, ContextOptions, ConversationRole, FailedRun, FinishReason, LlmError, LlmOptions, LlmRunOutcome,
+    LlmRuntime, OptionHandlingMode, ReasoningMode, RunEvent, Usage,
+};
+use serde_json::{from_value, json};
+use tokio::test as async_test;
 
 #[test]
 fn context_options_without_the_optimization_field_remain_deserializable() {
-    let context_options: ContextOptions = serde_json::from_value(serde_json::json!({
+    let context_options: ContextOptions = from_value(json!({
         "input_token_budget": null,
         "overflow_policy": null
     }))
@@ -14,7 +19,7 @@ fn context_options_without_the_optimization_field_remain_deserializable() {
     assert!(!context_options.optimization);
 }
 
-#[tokio::test]
+#[async_test]
 async fn optimization_compacts_history_without_losing_the_active_goal_or_recent_tool_rounds() {
     let original_history = optimization_history();
     let provider = OptimizationProvider::new(original_history.clone());
@@ -93,7 +98,7 @@ async fn optimization_compacts_history_without_losing_the_active_goal_or_recent_
     assert_ne!(optimizer_request.system_prompt.as_deref(), Some("outer system"));
 }
 
-#[tokio::test]
+#[async_test]
 async fn disabled_optimization_returns_lossless_history_without_a_child_request() {
     let original_history = optimization_history();
     let provider = OptimizationProvider::new(original_history.clone());
@@ -131,7 +136,7 @@ async fn disabled_optimization_returns_lossless_history_without_a_child_request(
     assert!(!optimization_event_was_emitted);
 }
 
-#[tokio::test]
+#[async_test]
 async fn non_stop_summary_is_rejected_without_committing_optimization() {
     let provider = OptimizationProvider::new(optimization_history());
     provider.set_summary_finish_reason(FinishReason::Length);
@@ -161,7 +166,7 @@ async fn non_stop_summary_is_rejected_without_committing_optimization() {
     assert!(!provider.has_optimization_outcome());
 }
 
-#[tokio::test]
+#[async_test]
 async fn oversized_history_is_summarized_in_bounded_segments() {
     let mut history = optimization_history();
     history[1].content = vec![ContentBlock::text("long prior output ".repeat(300))];

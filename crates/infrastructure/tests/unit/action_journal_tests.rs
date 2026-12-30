@@ -2,18 +2,23 @@ use crate::{
     Chat, CommandActionDetails, FileChangeDetails, FileChangeOperation, Infrastructure, InfrastructureErrorKind,
     LlmActionDetails, LlmActionId, LlmActionStatus, LlmActionStatusEventInput, MessageId,
 };
+use sqlx::{Error as SqliteError, query};
 use std::collections::BTreeMap;
+use std::fs;
+#[cfg(unix)]
+use std::fs::Permissions;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use tempfile::TempDir;
+use tempfile::{TempDir, tempdir};
+use uuid::Uuid;
 
 async fn create_test_chat() -> (TempDir, Infrastructure, Chat) {
-    let temporary_directory = tempfile::tempdir().unwrap();
+    let temporary_directory = tempdir().unwrap();
     #[cfg(unix)]
-    std::fs::set_permissions(temporary_directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(temporary_directory.path(), Permissions::from_mode(0o700)).unwrap();
     let database_file_path = temporary_directory.path().join("action-journal.sqlite3");
     let project_directory_path = temporary_directory.path().join("journal-project");
-    std::fs::create_dir(&project_directory_path).unwrap();
+    fs::create_dir(&project_directory_path).unwrap();
     let infrastructure = Infrastructure::init(database_file_path).await.unwrap();
     let chat = infrastructure
         .execute_db_actions(async |transaction| {
@@ -69,11 +74,11 @@ async fn insert_raw_action(
     sequence_number: u32,
     action_kind: &str,
     action_details_json: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
+) -> Result<(), SqliteError> {
+    query(
         "INSERT INTO llm_actions (id, message_id, sequence_number, action_kind, action_details_json, summary, initial_status, initial_status_payload_json, initial_status_occurred_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, 'pending', NULL, '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')",
     )
-    .bind(uuid::Uuid::new_v4().as_bytes().to_vec())
+    .bind(Uuid::new_v4().as_bytes().to_vec())
     .bind(message_id.as_bytes().to_vec())
     .bind(i64::from(sequence_number))
     .bind(action_kind)

@@ -1,6 +1,9 @@
 use crate::{InfrastructureError, InfrastructureErrorKind, InfrastructureResult, ProjectFilesystemIdentity};
 use filesystem::WorkspaceDirectory;
-use std::path::{Path, PathBuf};
+use std::{
+    fmt::Display,
+    path::{Path, PathBuf},
+};
 
 pub(super) async fn resolve_project_directory(
     project_path: &Path,
@@ -43,7 +46,7 @@ pub(super) fn filesystem_identity_columns(
     }
 }
 
-pub(super) fn invalid_project_path(path: &Path, reason: impl std::fmt::Display) -> InfrastructureError {
+pub(super) fn invalid_project_path(path: &Path, reason: impl Display) -> InfrastructureError {
     InfrastructureError::new(
         InfrastructureErrorKind::InvalidProjectPath,
         format!("invalid project directory '{}': {reason}", path.display()),

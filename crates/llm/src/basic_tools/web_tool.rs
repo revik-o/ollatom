@@ -1,6 +1,7 @@
-use super::tool_support;
+use super::{WebBasicTool, tool_support};
 use crate::{
-    AuthorizationGrant, BoxFuture, RequiredCapability, Tool, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
+    AuthorizationGrant, BoxFuture, ControlledFutureOutcome, RequiredCapability, Tool, ToolCall, ToolDefinition,
+    ToolFailure, ToolOutput, ToolPlan,
 };
 use os::{search_target_host, web_search};
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ impl WebSearchTool {
     pub(super) fn new() -> Self {
         Self {
             definition: tool_support::create_tool_definition(
-                super::WebBasicTool::WebSearch.as_str(),
+                WebBasicTool::WebSearch.as_str(),
                 "Search Google and return filtered response text.",
                 json!({"query": {"type": "string", "minLength": 1}}),
                 &["query"],
@@ -58,11 +59,11 @@ impl Tool for WebSearchTool {
                 .run_until_cancelled(web_search(search_query.to_owned()))
                 .await
             {
-                crate::ControlledFutureOutcome::Cancelled => {
+                ControlledFutureOutcome::Cancelled => {
                     return Err(ToolFailure::Cancelled("web search cancelled".into()));
                 }
-                crate::ControlledFutureOutcome::Completed(response) => response,
-                crate::ControlledFutureOutcome::TimedOut => unreachable!(),
+                ControlledFutureOutcome::Completed(response) => response,
+                ControlledFutureOutcome::TimedOut => unreachable!(),
             };
             let filtered_text = web_search_response
                 .extract_plain_text()
@@ -71,7 +72,7 @@ impl Tool for WebSearchTool {
             Ok(ToolOutput::success(
                 tool_plan.call.id,
                 json!({
-                    "tool": super::WebBasicTool::WebSearch.as_str(),
+                    "tool": WebBasicTool::WebSearch.as_str(),
                     "input": web_search_response.input,
                     "target_url": web_search_response.target_url,
                     "status_code": web_search_response.status_code,

@@ -1,5 +1,5 @@
 use crate::LlmError;
-use crate::ids::*;
+use crate::ids::allocate_monotonic_identifier;
 use std::sync::atomic::AtomicU64;
 
 #[test]

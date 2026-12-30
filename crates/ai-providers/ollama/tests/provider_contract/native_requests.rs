@@ -1,6 +1,14 @@
 use super::*;
+use llm::{
+    BasicToolConfiguration, ConversationMessage, ConversationRole, FinishReason, LlmError, LlmRuntime,
+    OptionHandlingMode, ReasoningMode, RunEvent, TrustedFolder, register_basic_tools,
+};
+use serde_json::{Value, from_str};
+use std::{fs, sync::Arc};
+use tempfile::tempdir;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn image_and_audio_payloads_use_the_native_images_field() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion", "vision", "audio"]})),
@@ -17,8 +25,8 @@ async fn image_and_audio_payloads_use_the_native_images_field() {
         .endpoint(scripted_server.endpoint())
         .build()
         .unwrap();
-    let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "test-model")
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
         .build()
         .unwrap();
     let user_message = UserMessage::new([
@@ -44,12 +52,12 @@ async fn image_and_audio_payloads_use_the_native_images_field() {
 
     assert!(matches!(outcome, LlmRunOutcome::Completed(_)));
     let requests = scripted_server.finish();
-    let request_body = serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap();
+    let request_body = from_str::<Value>(&requests[1].body).unwrap();
     assert_eq!(request_body["messages"][0]["images"].as_array().unwrap().len(), 2);
     assert!(request_body["messages"][0].get("audio").is_none());
 }
 
-#[tokio::test]
+#[async_test]
 async fn length_limited_tool_generation_retains_usage_and_retries_without_executing_partial_calls() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(
@@ -79,8 +87,8 @@ async fn length_limited_tool_generation_retains_usage_and_retries_without_execut
         .endpoint(scripted_server.endpoint())
         .build()
         .unwrap();
-    let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "test-model")
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
         .build()
         .unwrap();
     let mut options = LlmOptions::default();
@@ -97,15 +105,15 @@ async fn length_limited_tool_generation_retains_usage_and_retries_without_execut
         panic!("{result:?}");
     };
     assert_eq!(response.assistant_rounds.len(), 2);
-    assert_eq!(response.assistant_rounds[0].finish_reason, llm::FinishReason::Length);
+    assert_eq!(response.assistant_rounds[0].finish_reason, FinishReason::Length);
     assert_eq!(response.assistant_rounds[0].usage.total_tokens, Some(4096));
     assert!(response.tool_executions.is_empty());
     assert_eq!(response.usage.total_tokens, Some(4108));
     let requests = scripted_server.finish();
     assert_eq!(requests[1].request_line, "GET /api/ps HTTP/1.1");
-    let body: serde_json::Value = serde_json::from_str(&requests[2].body).unwrap();
+    let body: Value = from_str(&requests[2].body).unwrap();
     assert_eq!(body["options"]["num_ctx"], json!(4096));
-    let retry: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
+    let retry: Value = from_str(&requests[3].body).unwrap();
     assert!(
         retry["messages"][0]["content"]
             .as_str()
@@ -114,7 +122,7 @@ async fn length_limited_tool_generation_retains_usage_and_retries_without_execut
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn repeated_compaction_summarizes_only_current_model_visible_history() {
     let details = json!({"capabilities": ["completion", "tools"]});
     let summary_frame = |content: &str| {
@@ -144,12 +152,12 @@ async fn repeated_compaction_summarizes_only_current_model_visible_history() {
         summary_frame("second summary"),
         summary_frame("done"),
     ]);
-    let fixture = tempfile::tempdir().unwrap();
-    std::fs::write(fixture.path().join("note.txt"), "latest tool result").unwrap();
+    let fixture = tempdir().unwrap();
+    fs::write(fixture.path().join("note.txt"), "latest tool result").unwrap();
     let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
-    let runtime = llm::LlmRuntime::builder()
-        .provider_with_default(std::sync::Arc::new(provider), "test-model")
-        .tools(llm::register_basic_tools(llm::BasicToolConfiguration::new(fixture.path())).unwrap())
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
+        .tools(register_basic_tools(BasicToolConfiguration::new(fixture.path())).unwrap())
         .build()
         .unwrap();
     let mut options = LlmOptions::default();
@@ -159,17 +167,17 @@ async fn repeated_compaction_summarizes_only_current_model_visible_history() {
         .request(BuiltInProvider::Ollama)
         .options(options)
         .context([
-            llm::ConversationMessage {
-                role: llm::ConversationRole::User,
+            ConversationMessage {
+                role: ConversationRole::User,
                 content: vec![ContentBlock::text("old goal")],
             },
-            llm::ConversationMessage {
-                role: llm::ConversationRole::Assistant,
+            ConversationMessage {
+                role: ConversationRole::Assistant,
                 content: vec![ContentBlock::text("old history marker ".repeat(20))],
             },
         ])
         .tools(["read_file"])
-        .trusted_folder_grants([llm::TrustedFolder::full_access(fixture.path())])
+        .trusted_folder_grants([TrustedFolder::full_access(fixture.path())])
         .deny_untrusted()
         .user_message("active goal")
         .send()
@@ -183,14 +191,14 @@ async fn repeated_compaction_summarizes_only_current_model_visible_history() {
     assert_eq!(response.tool_executions.len(), 1);
     assert_eq!(response.usage.child_usage.len(), 2);
     let requests = server.finish();
-    let first_summary: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
+    let first_summary: Value = from_str(&requests[3].body).unwrap();
     assert!(
         first_summary["messages"][1]["content"]
             .as_str()
             .unwrap()
             .contains("old history marker")
     );
-    let retried_request: serde_json::Value = serde_json::from_str(&requests[4].body).unwrap();
+    let retried_request: Value = from_str(&requests[4].body).unwrap();
     assert_eq!(retried_request["messages"][1]["role"], json!("user"));
     assert!(
         retried_request["messages"][1]["content"]
@@ -204,12 +212,12 @@ async fn repeated_compaction_summarizes_only_current_model_visible_history() {
             .unwrap()
             .contains("active goal")
     );
-    let second_summary: serde_json::Value = serde_json::from_str(&requests[6].body).unwrap();
+    let second_summary: Value = from_str(&requests[6].body).unwrap();
     let second_summary_input = second_summary["messages"][1]["content"].as_str().unwrap();
     assert!(second_summary_input.contains("first summary"));
     assert!(second_summary_input.contains("latest tool result"));
     assert!(!second_summary_input.contains("old history marker"));
-    let final_request: serde_json::Value = serde_json::from_str(&requests[7].body).unwrap();
+    let final_request: Value = from_str(&requests[7].body).unwrap();
     assert_eq!(final_request["messages"][0]["role"], json!("user"));
     assert!(
         final_request["messages"][0]["content"]
@@ -225,7 +233,7 @@ async fn repeated_compaction_summarizes_only_current_model_visible_history() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pressure() {
     for (input_tokens, include_old_history, retain_recent_result) in
         [(2500, true, true), (16384, true, false), (13000, false, false)]
@@ -256,12 +264,12 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
                 json!({"message": {"content": "done"}, "done": true, "done_reason": "stop"}).to_string(),
             ),
         ]);
-        let fixture = tempfile::tempdir().unwrap();
-        std::fs::write(fixture.path().join("note.txt"), "recent exact tool result").unwrap();
+        let fixture = tempdir().unwrap();
+        fs::write(fixture.path().join("note.txt"), "recent exact tool result").unwrap();
         let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
-        let runtime = llm::LlmRuntime::builder()
-            .provider_with_default(std::sync::Arc::new(provider), "test-model")
-            .tools(llm::register_basic_tools(llm::BasicToolConfiguration::new(fixture.path())).unwrap())
+        let runtime = LlmRuntime::builder()
+            .provider_with_default(Arc::new(provider), "test-model")
+            .tools(register_basic_tools(BasicToolConfiguration::new(fixture.path())).unwrap())
             .build()
             .unwrap();
         let mut options = LlmOptions::default();
@@ -269,12 +277,12 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
         options.local.context_size = Some(16384);
         let history = if include_old_history {
             vec![
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::User,
+                ConversationMessage {
+                    role: ConversationRole::User,
                     content: vec![ContentBlock::text("old goal")],
                 },
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::Assistant,
+                ConversationMessage {
+                    role: ConversationRole::Assistant,
                     content: vec![ContentBlock::text("old history marker ".repeat(20))],
                 },
             ]
@@ -287,7 +295,7 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
             .options(options)
             .context(history)
             .tools(["read_file"])
-            .trusted_folder_grants([llm::TrustedFolder::full_access(fixture.path())])
+            .trusted_folder_grants([TrustedFolder::full_access(fixture.path())])
             .deny_untrusted()
             .user_message("active goal")
             .send()
@@ -298,15 +306,15 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
             panic!("{outcome:?}");
         };
         assert_eq!(response.assistant_rounds.len(), 3);
-        assert_eq!(response.assistant_rounds[1].finish_reason, llm::FinishReason::Length);
+        assert_eq!(response.assistant_rounds[1].finish_reason, FinishReason::Length);
         assert_eq!(response.tool_executions.len(), 1);
 
         let requests = server.finish();
-        let summary: serde_json::Value = serde_json::from_str(&requests[4].body).unwrap();
+        let summary: Value = from_str(&requests[4].body).unwrap();
         assert!(summary.get("think").is_none());
         let summary_text = summary["messages"][1]["content"].as_str().unwrap();
         assert_eq!(summary_text.contains("recent exact tool result"), !retain_recent_result);
-        let retry: serde_json::Value = serde_json::from_str(&requests[5].body).unwrap();
+        let retry: Value = from_str(&requests[5].body).unwrap();
         let messages = retry["messages"].as_array().unwrap();
         let recent_result = messages.iter().find(|message| message["role"] == "tool");
         assert_eq!(recent_result.is_some(), retain_recent_result);
@@ -319,7 +327,7 @@ async fn length_recovery_compacts_recent_tool_rounds_only_under_high_prompt_pres
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn discovered_runtime_context_sizes_are_preserved_without_request_overrides() {
     for (running_response, observed_input_tokens) in [
         (
@@ -377,11 +385,11 @@ async fn discovered_runtime_context_sizes_are_preserved_without_request_override
                 .to_string(),
             ),
         ]);
-        let fixture = tempfile::tempdir().unwrap();
+        let fixture = tempdir().unwrap();
         let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
-        let runtime = llm::LlmRuntime::builder()
-            .provider_with_default(std::sync::Arc::new(provider), "test-model")
-            .tools(llm::register_basic_tools(llm::BasicToolConfiguration::new(fixture.path())).unwrap())
+        let runtime = LlmRuntime::builder()
+            .provider_with_default(Arc::new(provider), "test-model")
+            .tools(register_basic_tools(BasicToolConfiguration::new(fixture.path())).unwrap())
             .build()
             .unwrap();
         let mut options = LlmOptions::default();
@@ -390,17 +398,17 @@ async fn discovered_runtime_context_sizes_are_preserved_without_request_override
             .request(BuiltInProvider::Ollama)
             .options(options)
             .context([
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::User,
+                ConversationMessage {
+                    role: ConversationRole::User,
                     content: vec![ContentBlock::text("old goal")],
                 },
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::Assistant,
+                ConversationMessage {
+                    role: ConversationRole::Assistant,
                     content: vec![ContentBlock::text("old history marker ".repeat(20))],
                 },
             ])
             .tools(["list_files"])
-            .trusted_folder_grants([llm::TrustedFolder::full_access(fixture.path())])
+            .trusted_folder_grants([TrustedFolder::full_access(fixture.path())])
             .deny_untrusted()
             .user_message("current goal")
             .send()
@@ -418,13 +426,13 @@ async fn discovered_runtime_context_sizes_are_preserved_without_request_override
         assert_eq!(requests[4].request_line, "POST /api/show HTTP/1.1");
         for request in [&requests[2], &requests[3], &requests[5], &requests[6]] {
             assert_eq!(request.request_line, "POST /api/chat HTTP/1.1");
-            let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+            let body: Value = from_str(&request.body).unwrap();
             assert!(body["options"].get("num_ctx").is_none());
         }
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
     for (second_round_tokens, early_retry) in [(3200, false), (4000, true)] {
         let details = json!({"capabilities": ["completion", "tools"]});
@@ -457,12 +465,12 @@ async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
             ),
         ]);
         let server = ScriptedServer::start(responses);
-        let fixture = tempfile::tempdir().unwrap();
-        std::fs::write(fixture.path().join("note.txt"), "file contents").unwrap();
+        let fixture = tempdir().unwrap();
+        fs::write(fixture.path().join("note.txt"), "file contents").unwrap();
         let provider = OllamaProvider::builder().endpoint(server.endpoint()).build().unwrap();
-        let runtime = llm::LlmRuntime::builder()
-            .provider_with_default(std::sync::Arc::new(provider), "test-model")
-            .tools(llm::register_basic_tools(llm::BasicToolConfiguration::new(fixture.path())).unwrap())
+        let runtime = LlmRuntime::builder()
+            .provider_with_default(Arc::new(provider), "test-model")
+            .tools(register_basic_tools(BasicToolConfiguration::new(fixture.path())).unwrap())
             .build()
             .unwrap();
         let mut options = LlmOptions::default();
@@ -472,17 +480,17 @@ async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
             .request(BuiltInProvider::Ollama)
             .options(options)
             .context([
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::User,
+                ConversationMessage {
+                    role: ConversationRole::User,
                     content: vec![ContentBlock::text("old goal")],
                 },
-                llm::ConversationMessage {
-                    role: llm::ConversationRole::Assistant,
+                ConversationMessage {
+                    role: ConversationRole::Assistant,
                     content: vec![ContentBlock::text("old history marker ".repeat(20))],
                 },
             ])
             .tools(["read_file"])
-            .trusted_folder_grants([llm::TrustedFolder::full_access(fixture.path())])
+            .trusted_folder_grants([TrustedFolder::full_access(fixture.path())])
             .deny_untrusted()
             .user_message("active goal")
             .send()
@@ -494,8 +502,8 @@ async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
         let mut optimization_rounds = Vec::new();
         while let Some(event) = events.next().await {
             match event.into_event() {
-                Some(llm::RunEvent::ProviderRoundStarted { round }) => current_round = round,
-                Some(llm::RunEvent::ContextOptimizationStarted { .. }) => optimization_rounds.push(current_round),
+                Some(RunEvent::ProviderRoundStarted { round }) => current_round = round,
+                Some(RunEvent::ContextOptimizationStarted { .. }) => optimization_rounds.push(current_round),
                 _ => {}
             }
         }
@@ -504,10 +512,8 @@ async fn failed_compaction_waits_for_cooldown_unless_context_nears_the_limit() {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn reasoning_modes_are_validated_against_the_selected_model() {
-    use llm::{LlmError, OptionHandlingMode, ReasoningMode};
-
     let boolean_model =
         json!({"capabilities": ["completion", "thinking"], "thinking": {"values": [false, true], "default": false}});
     let granular_model = json!({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "medium", "high", "xhigh"], "default": "medium"}});
@@ -556,8 +562,8 @@ async fn reasoning_modes_are_validated_against_the_selected_model() {
             .endpoint(scripted_server.endpoint())
             .build()
             .unwrap();
-        let runtime = llm::LlmRuntime::builder()
-            .provider_with_default(std::sync::Arc::new(provider), "test-model")
+        let runtime = LlmRuntime::builder()
+            .provider_with_default(Arc::new(provider), "test-model")
             .build()
             .unwrap();
         let mut run = runtime
@@ -580,12 +586,12 @@ async fn reasoning_modes_are_validated_against_the_selected_model() {
         } else {
             assert!(matches!(outcome, LlmRunOutcome::Completed(_)));
             let requests = scripted_server.finish();
-            let request_body: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+            let request_body: Value = from_str(&requests[1].body).unwrap();
             assert_eq!(request_body.get("think"), expected_thinking.as_ref());
             if option_handling == OptionHandlingMode::BestEffort {
                 let mut warning_received = false;
                 while let Some(event) = events.next().await {
-                    if let Some(llm::RunEvent::Warning(message)) = event.into_event() {
+                    if let Some(RunEvent::Warning(message)) = event.into_event() {
                         warning_received |= message.contains("reasoning mode");
                     }
                 }

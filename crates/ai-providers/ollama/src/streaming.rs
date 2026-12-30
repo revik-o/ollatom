@@ -1,3 +1,5 @@
+mod round;
+
 use super::{
     content::NativeToolCall,
     streaming_tools::merge_native_tool_calls,
@@ -9,14 +11,12 @@ use llm::{
     AssistantRound, ControlledFutureOutcome, FinishReason, LlmError, ProviderRunHost, RunEvent, StopToken, Usage,
 };
 use reqwest::Response;
-use serde::Deserialize;
+pub(super) use round::stream_round;
+use serde::{Deserialize, Deserializer as SerdeDeserializer};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 const MAXIMUM_ERROR_MESSAGE_CHARACTERS: usize = 4096;
 const MAXIMUM_FRAME_BYTE_COUNT: usize = 1024 * 1024;
-
-mod round;
-pub(super) use round::stream_round;
 
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct NativeChatFrame {
@@ -72,7 +72,7 @@ fn deserialize_present_value<'de, Deserializer, ValueType>(
     deserializer: Deserializer,
 ) -> Result<Option<ValueType>, Deserializer::Error>
 where
-    Deserializer: serde::Deserializer<'de>,
+    Deserializer: SerdeDeserializer<'de>,
     ValueType: Deserialize<'de>,
 {
     ValueType::deserialize(deserializer).map(Some)

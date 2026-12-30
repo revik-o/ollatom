@@ -1,21 +1,34 @@
 use super::super::{
     context_optimization::ContextOptimizer,
-    execution_outcome::{HostResults, attach_host_results, cancelled_outcome, empty_cancelled_outcome, failed_outcome},
+    execution_outcome::{
+        HostResults, attach_host_results, cancelled_outcome, empty_cancelled_outcome, failed_outcome, validate_identity,
+    },
     host::{HostState, RunHost},
     negotiation, request_validation,
 };
-use crate::{ControlledFutureOutcome, LlmError, LlmRunOutcome, ProviderRunOutcome, RunEvent, events::EventDispatcher};
-use std::sync::{Arc, atomic::AtomicBool};
-use std::time::Duration;
-use tokio::sync::Mutex;
-use tokio::time::Instant;
+use crate::{
+    BoxFuture, ControlledFutureOutcome, LlmError, LlmRunOutcome, ProviderRunOutcome, ProviderRunRequest, RunEvent,
+    RunId, StopHandle, StopToken, events::EventDispatcher, request::RequestData,
+};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    pin,
+    sync::Mutex,
+    time::{Instant, timeout as with_timeout},
+};
 
 pub(super) async fn execute_request(
-    request_data: &mut crate::request::RequestData,
-    run_id: crate::RunId,
+    request_data: &mut RequestData,
+    run_id: RunId,
     event_dispatcher: Arc<EventDispatcher>,
-    stop_token: crate::StopToken,
-    stop_handle: crate::StopHandle,
+    stop_token: StopToken,
+    stop_handle: StopHandle,
     overall_deadline: Option<Instant>,
 ) -> Result<LlmRunOutcome, LlmError> {
     if let Some(error) = request_data.validation_error.clone() {
@@ -96,7 +109,7 @@ pub(super) async fn execute_request(
         model_supports_images: AtomicBool::new(false),
     });
 
-    let provider_request = crate::ProviderRunRequest {
+    let provider_request = ProviderRunRequest {
         run_id,
         provider: provider_id.clone(),
         model: model_id.clone(),
@@ -129,12 +142,10 @@ pub(super) async fn execute_request(
     };
 
     let (mut provider_result, invalid_identity_outcome) = match provider_result {
-        Ok(provider_outcome) => {
-            match super::super::execution_outcome::validate_identity(&provider_outcome, &provider_id, &model_id) {
-                Ok(()) => (Ok(provider_outcome), None),
-                Err(error) => (Err(error), Some(provider_outcome)),
-            }
-        }
+        Ok(provider_outcome) => match validate_identity(&provider_outcome, &provider_id, &model_id) {
+            Ok(()) => (Ok(provider_outcome), None),
+            Err(error) => (Err(error), Some(provider_outcome)),
+        },
         Err(error) => (Err(error), None),
     };
 
@@ -191,13 +202,13 @@ pub(super) async fn execute_request(
 }
 
 async fn await_provider(
-    provider_future: crate::BoxFuture<'_, Result<ProviderRunOutcome, LlmError>>,
+    provider_future: BoxFuture<'_, Result<ProviderRunOutcome, LlmError>>,
     overall_timeout: Option<Duration>,
-    stop_token: &crate::StopToken,
-    stop_handle: &crate::StopHandle,
+    stop_token: &StopToken,
+    stop_handle: &StopHandle,
     run_host: &RunHost,
 ) -> Result<ProviderRunOutcome, LlmError> {
-    tokio::pin!(provider_future);
+    pin!(provider_future);
 
     let outcome = stop_token
         .run_until_cancelled_or_optional_timeout(overall_timeout, &mut provider_future)
@@ -211,11 +222,8 @@ async fn await_provider(
         }
     };
 
-    if run_host
-        .command_execution_active
-        .load(std::sync::atomic::Ordering::Acquire)
-    {
-        let _ = tokio::time::timeout(Duration::from_secs(10), &mut provider_future).await;
+    if run_host.command_execution_active.load(Ordering::Acquire) {
+        let _ = with_timeout(Duration::from_secs(10), &mut provider_future).await;
     }
 
     Err(error)

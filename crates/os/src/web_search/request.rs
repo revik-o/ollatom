@@ -1,10 +1,12 @@
 use super::{WebSearchError, WebSearchResponse, build_search_target_url, decode_response_body};
+use crate::{BoundedHttpBodyError, read_bounded_response_bytes};
 use reqwest::{Client, Response, header::CONTENT_TYPE, redirect::Policy};
 use std::{
     collections::BTreeSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     time::Duration,
 };
+use tokio::net::lookup_host;
 use url::Url;
 
 const MAXIMUM_RESPONSE_SIZE_BYTES: usize = 8 * 1024 * 1024;
@@ -86,7 +88,7 @@ pub(super) async fn web_search(search_query: impl Into<String>) -> WebSearchResp
 }
 
 async fn resolve_validated_search_addresses() -> Result<Vec<SocketAddr>, WebSearchError> {
-    let resolved_addresses = tokio::net::lookup_host((GOOGLE_SEARCH_HOST, 443))
+    let resolved_addresses = lookup_host((GOOGLE_SEARCH_HOST, 443))
         .await
         .map_err(|error| WebSearchError::HostResolution(error.to_string()))?;
 
@@ -164,11 +166,11 @@ fn build_pinned_client(validated_addresses: &[SocketAddr]) -> Result<Client, Web
 }
 
 async fn read_bounded_response_body(response: Response) -> Result<Vec<u8>, WebSearchError> {
-    crate::read_bounded_response_bytes(response, MAXIMUM_RESPONSE_SIZE_BYTES)
+    read_bounded_response_bytes(response, MAXIMUM_RESPONSE_SIZE_BYTES)
         .await
         .map_err(|error| match error {
-            crate::BoundedHttpBodyError::SizeLimitExceeded => WebSearchError::ResponseTooLarge,
-            crate::BoundedHttpBodyError::Transport(error) => WebSearchError::ResponseBody(error.to_string()),
+            BoundedHttpBodyError::SizeLimitExceeded => WebSearchError::ResponseTooLarge,
+            BoundedHttpBodyError::Transport(error) => WebSearchError::ResponseBody(error.to_string()),
         })
 }
 

@@ -1,8 +1,8 @@
 use crate::{metadata::ModelInformationSources, metadata_normalization::extract_context_length};
 use llm::{LlmError, ProviderRunRequest};
 use serde::Serialize;
-use serde_json::Value;
-use std::io::Write;
+use serde_json::{Value, to_writer};
+use std::io::{self, Write};
 
 const CONTEXT_OPTIMIZATION_PRESSURE_NUMERATOR: u64 = 3;
 const CONTEXT_OPTIMIZATION_PRESSURE_DENOMINATOR: u64 = 4;
@@ -12,7 +12,7 @@ where
     ValueType: Serialize + ?Sized,
 {
     let mut counting_writer = CountingWriter::default();
-    serde_json::to_writer(&mut counting_writer, value).map_err(|error| LlmError::ProviderProtocol(error.to_string()))?;
+    to_writer(&mut counting_writer, value).map_err(|error| LlmError::ProviderProtocol(error.to_string()))?;
 
     counting_writer
         .byte_count
@@ -27,19 +27,19 @@ struct CountingWriter {
 }
 
 impl Write for CountingWriter {
-    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        let buffer_byte_count = u64::try_from(buffer.len())
-            .map_err(|_| std::io::Error::other("serialized value length is not representable"))?;
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let buffer_byte_count =
+            u64::try_from(buffer.len()).map_err(|_| io::Error::other("serialized value length is not representable"))?;
 
         self.byte_count = self
             .byte_count
             .checked_add(buffer_byte_count)
-            .ok_or_else(|| std::io::Error::other("serialized value length overflow"))?;
+            .ok_or_else(|| io::Error::other("serialized value length overflow"))?;
 
         Ok(buffer.len())
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }

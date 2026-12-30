@@ -2,6 +2,8 @@ use super::YamlConfigurationError;
 use filesystem::FilePointer;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
+use serde_saphyr::from_str as from_yaml_str;
+use serde_saphyr::to_string as to_yaml_string;
 use std::path::Path;
 
 pub(super) const MAXIMUM_CONFIGURATION_BYTES: u64 = 16 * 1024 * 1024;
@@ -13,7 +15,7 @@ pub(super) fn serialize_yaml_configuration<Configuration>(
 where
     Configuration: Serialize,
 {
-    serde_saphyr::to_string(configuration).map_err(|source| YamlConfigurationError::YamlSerialization {
+    to_yaml_string(configuration).map_err(|source| YamlConfigurationError::YamlSerialization {
         path: file_path.to_owned(),
         source: Box::new(source),
     })
@@ -53,7 +55,7 @@ pub(super) fn deserialize_yaml_configuration<Configuration>(
 where
     Configuration: DeserializeOwned,
 {
-    serde_saphyr::from_str(configuration_contents).map_err(|source| YamlConfigurationError::YamlDeserialization {
+    from_yaml_str(configuration_contents).map_err(|source| YamlConfigurationError::YamlDeserialization {
         path: file_path.to_owned(),
         source: Box::new(source),
     })

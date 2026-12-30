@@ -1,5 +1,9 @@
 use crate::{FilesystemAccess, TrustedFolder};
-use std::path::{Component, Path};
+use serde_json::to_string as to_json_string;
+use std::{
+    iter,
+    path::{Component, Path},
+};
 
 pub(crate) fn folder_permits(trusted_folder: &TrustedFolder, path: &Path, access: FilesystemAccess) -> bool {
     if access == FilesystemAccess::Delete && !trusted_folder.allow_delete {
@@ -22,7 +26,7 @@ pub(crate) fn folder_permits(trusted_folder: &TrustedFolder, path: &Path, access
 }
 
 pub(crate) fn normalize_command(program: &str, arguments: &[String]) -> String {
-    std::iter::once(program)
+    iter::once(program)
         .chain(arguments.iter().map(String::as_str))
         .map(normalize_command_argument)
         .collect::<Vec<_>>()
@@ -33,7 +37,7 @@ fn normalize_command_argument(argument: &str) -> String {
     if can_remain_unquoted(argument) {
         argument.into()
     } else {
-        serde_json::to_string(argument).expect("a string always serializes")
+        to_json_string(argument).expect("a string always serializes")
     }
 }
 

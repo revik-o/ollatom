@@ -1,9 +1,12 @@
-use super::context_optimization_host::ContextOptimizationProviderHost;
+use super::{context_optimization_host::ContextOptimizationProviderHost, execution_outcome::validate_identity};
 use crate::{
     ContentBlock, ContextOptimizationOutcome, ContextOptimizationRequest, ContextOverflowPolicy, ConversationMessage,
-    ConversationRole, LlmError, LlmOptions, LlmProvider, ModelId, ProviderId, ProviderRunOutcome, ProviderRunRequest,
-    ReasoningMode, RunId, RunLimits, StopToken, Usage, UserMessage,
+    ConversationRole, FinishReason, LlmError, LlmOptions, LlmProvider, LlmResponse, ModelId, OptionHandlingMode,
+    ProviderId, ProviderRunOutcome, ProviderRunRequest, ReasoningMode, RunEvent, RunId, RunLimits, StopToken, Usage,
+    UserMessage, context_optimization_selection::recent_history_start_index, events::EventDispatcher,
 };
+use serde::Serialize;
+use serde_json::to_string as to_json_string;
 use std::sync::Arc;
 
 const SUMMARY_PREFIX: &str = "Structured summary of compacted working history:\n";
@@ -43,7 +46,7 @@ impl ContextOptimizer {
     pub(super) async fn optimize(
         &self,
         context_optimization_request: ContextOptimizationRequest,
-        events: &crate::events::EventDispatcher,
+        events: &EventDispatcher,
     ) -> Result<ContextOptimizationOutcome, LlmError> {
         if !self.options.context.optimization {
             return Ok(unchanged_outcome(context_optimization_request.history));
@@ -72,10 +75,7 @@ impl ContextOptimizer {
             if context_optimization_request.observed_input_tokens >= context_optimization_request.input_token_limit {
                 preserved_history.len()
             } else {
-                crate::context_optimization_selection::recent_history_start_index(
-                    &preserved_history,
-                    active_goal_index.saturating_add(1),
-                )
+                recent_history_start_index(&preserved_history, active_goal_index.saturating_add(1))
             };
         let compacted_history = preserved_history
             .iter()
@@ -93,7 +93,7 @@ impl ContextOptimizer {
         }
 
         events
-            .emit(crate::RunEvent::ContextOptimizationStarted {
+            .emit(RunEvent::ContextOptimizationStarted {
                 original_message_count: preserved_history.len(),
                 observed_input_tokens: context_optimization_request.observed_input_tokens,
                 input_token_limit: context_optimization_request.input_token_limit,
@@ -222,7 +222,7 @@ impl ContextOptimizer {
         previous_summary: &str,
         summary_token_limit: u32,
         summary_output_limit: u32,
-    ) -> Result<crate::LlmResponse, LlmError> {
+    ) -> Result<LlmResponse, LlmError> {
         let mut optimization_options = self.options.clone();
         optimization_options.context.optimization = false;
         optimization_options.context.input_token_budget = None;
@@ -230,7 +230,7 @@ impl ContextOptimizer {
         optimization_options.generation.max_output_tokens = Some(summary_output_limit);
         optimization_options.generation.stop_sequences = None;
         optimization_options.reasoning.mode = ReasoningMode::Disabled;
-        optimization_options.handling = crate::OptionHandlingMode::BestEffort;
+        optimization_options.handling = OptionHandlingMode::BestEffort;
         optimization_options.reasoning.budget_tokens = None;
 
         let context_optimization_host = Arc::new(ContextOptimizationProviderHost::new(self.stop_token.clone()));
@@ -262,7 +262,7 @@ impl ContextOptimizer {
             return Err(LlmError::Cancelled);
         }
 
-        super::execution_outcome::validate_identity(
+        validate_identity(
             &context_optimization_provider_outcome,
             &self.provider_id,
             &self.model_id,
@@ -280,7 +280,7 @@ impl ContextOptimizer {
 
                 let assistant_round = &response.assistant_rounds[0];
 
-                if assistant_round.finish_reason != crate::FinishReason::Stop
+                if assistant_round.finish_reason != FinishReason::Stop
                     || !assistant_round.tool_calls.is_empty()
                     || !response.tool_executions.is_empty()
                 {
@@ -331,9 +331,9 @@ fn serialize_context_fragment<SerializableValue>(
     fragment_name: &str,
 ) -> Result<String, LlmError>
 where
-    SerializableValue: serde::Serialize + ?Sized,
+    SerializableValue: Serialize + ?Sized,
 {
-    serde_json::to_string(value).map_err(|error| {
+    to_json_string(value).map_err(|error| {
         LlmError::ProviderProtocol(format!(
             "failed to serialize context optimization {fragment_name}: {error}"
         ))

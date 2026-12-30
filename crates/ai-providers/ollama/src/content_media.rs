@@ -2,6 +2,7 @@ use super::content::NativeMessage;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use filesystem::{FilePointer, FilesystemError};
 use llm::LlmError;
+use mime_guess::from_path;
 
 const MAXIMUM_ATTACHMENT_SIZE_BYTES: u64 = 32 * 1024 * 1024;
 const MAXIMUM_AGGREGATE_ATTACHMENT_SIZE_BYTES: u64 = 64 * 1024 * 1024;
@@ -133,7 +134,7 @@ pub(super) fn infer_media_type(path: &str, explicit: Option<&str>) -> Result<Str
         return Ok(normalized_media_type.to_string());
     }
 
-    let inferred_media_type = mime_guess::from_path(path)
+    let inferred_media_type = from_path(path)
         .first_raw()
         .ok_or_else(|| LlmError::InvalidRequest("media type cannot be inferred".into()))?;
 

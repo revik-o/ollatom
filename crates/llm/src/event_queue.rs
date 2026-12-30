@@ -1,14 +1,13 @@
+mod helpers;
+
 use crate::events::{CoalescedRunDelta, RunEvent, RunEventDeliveryFailure, RunStreamItem, RunStreamLag, SequencedEvent};
+use helpers::{coalesce_delta, push_bounded};
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex},
 };
 use tokio::sync::Notify;
-
-mod helpers;
-
-use helpers::{coalesce_delta, push_bounded};
 
 pub(crate) const MAXIMUM_QUEUE_ITEMS: usize = 1_024;
 pub(crate) const MAXIMUM_QUEUE_BYTES: usize = 4 * 1_024 * 1_024;

@@ -1,4 +1,6 @@
 use super::*;
+use serde_json::to_writer;
+use std::io::{self, Write};
 
 pub(super) fn coalesce_delta(state: &mut QueueState, event: &SequencedEvent) -> bool {
     let Some(delta) = delta_text(&event.event) else {
@@ -186,19 +188,19 @@ fn sequence_range(item: &RunStreamItem) -> Option<(u64, u64, u64)> {
 pub(super) fn item_size(item: &RunStreamItem) -> usize {
     struct ByteCounter(usize);
 
-    impl std::io::Write for ByteCounter {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    impl Write for ByteCounter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             self.0 = self.0.saturating_add(bytes.len());
             Ok(bytes.len())
         }
 
-        fn flush(&mut self) -> std::io::Result<()> {
+        fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
     }
 
     let mut counter = ByteCounter(0);
-    serde_json::to_writer(&mut counter, item).map_or(MAXIMUM_QUEUE_BYTES, |()| counter.0)
+    to_writer(&mut counter, item).map_or(MAXIMUM_QUEUE_BYTES, |()| counter.0)
 }
 
 fn same_delta_kind(left: &RunEvent, right: &RunEvent) -> bool {

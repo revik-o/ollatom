@@ -1,5 +1,8 @@
+use reqwest::{Client, Error as RequestError, header::CONTENT_TYPE, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, time::Duration};
+use thiserror::Error;
+use tokio::time::sleep;
 use url::Url;
 
 mod browser;
@@ -7,14 +10,14 @@ mod browser;
 const MAXIMUM_INSPECTION_EXCERPT_BYTES: usize = 8192;
 const HTTP_INSPECTION_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Error)]
 pub enum LocalInspectionError {
     #[error("inspection requires an explicit HTTP loopback URL with a port")]
     InvalidUrl,
     #[error("local port {0} is not authorized for inspection")]
     UnauthorizedPort(u16),
     #[error("local HTTP inspection failed: {0}")]
-    Transport(#[from] reqwest::Error),
+    Transport(#[from] RequestError),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,7 +154,7 @@ pub async fn inspect_local_url(
         Err(browser_fallback_reason) => browser_fallback_reason,
     };
 
-    tokio::time::sleep(Duration::from_millis(inspection_options.wait_milliseconds)).await;
+    sleep(Duration::from_millis(inspection_options.wait_milliseconds)).await;
     let mut inspection = inspect_http(parsed_url).await?;
     inspection.browser_fallback_reason = Some(browser_fallback_reason);
 
@@ -166,16 +169,16 @@ pub async fn inspect_local_url(
 }
 
 async fn inspect_http(parsed_url: Url) -> Result<LocalInspection, LocalInspectionError> {
-    let http_client = reqwest::Client::builder()
+    let http_client = Client::builder()
         .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(Policy::none())
         .timeout(HTTP_INSPECTION_TIMEOUT)
         .build()?;
     let mut response = http_client.get(parsed_url).send().await?;
     let http_status = response.status().as_u16();
     let content_type = response
         .headers()
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(CONTENT_TYPE)
         .and_then(|header| header.to_str().ok())
         .unwrap_or_default()
         .to_owned();
@@ -184,7 +187,7 @@ async fn inspect_http(parsed_url: Url) -> Result<LocalInspection, LocalInspectio
     while let Some(response_chunk) = response.chunk().await? {
         let remaining_bytes = MAXIMUM_INSPECTION_EXCERPT_BYTES.saturating_sub(body_excerpt.len());
         body_excerpt.extend_from_slice(&response_chunk[..response_chunk.len().min(remaining_bytes)]);
-        
+
         if body_excerpt.len() >= MAXIMUM_INSPECTION_EXCERPT_BYTES {
             break;
         }

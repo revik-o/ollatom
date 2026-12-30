@@ -1,8 +1,19 @@
 mod common;
+
 use common::{ProviderBehavior, ScriptedProvider};
-use llm::*;
-use std::sync::{Arc, Mutex};
-use tokio::sync::Notify;
+use llm::{
+    ApprovalDecision, BoxFuture, BuiltInProvider, ContentBlock, ConversationMessage, ConversationRole,
+    InvokeSubagentRequest, LlmError, LlmOptions, LlmRunOutcome, LlmRuntime, ModelId, ProviderId, RunLimits, RunPolicy,
+    StopToken, SubagentOutcome, SubagentProfile, SubagentProfileId, SubagentProfileRegistry, SubagentRunner, ToolCall,
+    ToolFailure, Usage,
+};
+use serde_json::json;
+use std::{
+    future,
+    sync::{Arc, Mutex},
+};
+use tokio::test as async_test;
+use tokio::{spawn, sync::Notify};
 
 struct WaitingRunner {
     child_stop_token: Arc<Mutex<Option<StopToken>>>,
@@ -42,7 +53,7 @@ impl SubagentRunner for WaitingRunner {
     ) -> BoxFuture<'static, Result<SubagentOutcome, LlmError>> {
         *self.child_stop_token.lock().unwrap() = Some(stop_token);
         self.child_started.notify_one();
-        Box::pin(std::future::pending())
+        Box::pin(future::pending())
     }
 }
 
@@ -60,12 +71,12 @@ fn default_subagent_profile() -> SubagentProfile {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn unknown_profiles_are_model_visible_tool_failures() {
     let tool_call = ToolCall {
         id: "child-1".into(),
         name: "invoke_subagent".into(),
-        arguments: serde_json::json!({"task":"inspect","profile":"missing"}),
+        arguments: json!({"task":"inspect","profile":"missing"}),
     };
     let provider = ScriptedProvider::new(
         BuiltInProvider::ChatGpt,
@@ -88,7 +99,7 @@ async fn unknown_profiles_are_model_visible_tool_failures() {
     let LlmRunOutcome::Completed(response) = runtime
         .request("chatgpt")
         .tools(["invoke_subagent"])
-        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
+        .on_approval_request(|_| async { ApprovalDecision::AllowOnce })
         .user_message("delegate")
         .send()
         .expect("run should start")
@@ -103,13 +114,13 @@ async fn unknown_profiles_are_model_visible_tool_failures() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn parent_cancellation_stops_an_active_child() {
     let profile_id = SubagentProfileId::new("known").unwrap();
     let tool_call = ToolCall {
         id: "child-1".into(),
         name: "invoke_subagent".into(),
-        arguments: serde_json::json!({"task":"inspect","profile":"known"}),
+        arguments: json!({"task":"inspect","profile":"known"}),
     };
     let provider = ScriptedProvider::new(
         BuiltInProvider::Claude,
@@ -131,13 +142,13 @@ async fn parent_cancellation_stops_an_active_child() {
     let run = runtime
         .request("claude")
         .tools(["invoke_subagent"])
-        .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
+        .on_approval_request(|_| async { ApprovalDecision::AllowOnce })
         .user_message("delegate")
         .send()
         .expect("run should start");
     let stop_handle = run.stop_handle();
     let child_started_notification = child_started.notified();
-    let run_task = tokio::spawn(run);
+    let run_task = spawn(run);
 
     if child_stop_token.lock().unwrap().is_none() {
         child_started_notification.await;
@@ -149,7 +160,7 @@ async fn parent_cancellation_stops_an_active_child() {
     assert!(child_was_stopped);
 }
 
-#[tokio::test]
+#[async_test]
 async fn profiles_explicitly_control_context_inheritance_and_child_depth() {
     let profile_id = SubagentProfileId::new("contextual").unwrap();
     let mut child_profile = default_subagent_profile();
@@ -182,7 +193,7 @@ async fn profiles_explicitly_control_context_inheritance_and_child_depth() {
         runtime
             .request("lm-studio")
             .tools(["invoke_subagent"])
-            .on_approval_request(|_| async { llm::ApprovalDecision::AllowOnce })
+            .on_approval_request(|_| async { ApprovalDecision::AllowOnce })
             .context(context)
             .limits(limits)
             .user_message("delegate")

@@ -1,4 +1,5 @@
-use crate::{AskUserRequest, InvokeSubagentRequest, LlmError, ToolDefinition};
+use crate::{AskUserRequest, InvokeSubagentRequest, LlmError, ToolAuthorizationRequirement, ToolDefinition};
+use serde_json::{Value, from_value, json};
 
 pub const ASK_USER_TOOL_NAME: &str = "ask_user";
 pub const INVOKE_SUBAGENT_TOOL_NAME: &str = "invoke_subagent";
@@ -8,7 +9,7 @@ pub fn built_in_tool_definition(name: &str) -> Option<ToolDefinition> {
         ASK_USER_TOOL_NAME => Some(ToolDefinition {
             name: ASK_USER_TOOL_NAME.into(),
             description: "Ask the user one or more typed questions and wait for their answers.".into(),
-            input_schema: serde_json::json!({
+            input_schema: json!({
                 "type": "object",
                 "required": ["questions"],
                 "properties": {
@@ -31,28 +32,28 @@ pub fn built_in_tool_definition(name: &str) -> Option<ToolDefinition> {
                 },
                 "additionalProperties": false
             }),
-            authorization_requirement: crate::ToolAuthorizationRequirement::CapabilityPolicy,
+            authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
         }),
         INVOKE_SUBAGENT_TOOL_NAME => Some(ToolDefinition {
             name: INVOKE_SUBAGENT_TOOL_NAME.into(),
             description: "Invoke a developer-configured subagent profile for a bounded task.".into(),
-            input_schema: serde_json::json!({"type":"object","required":["task","profile"],"properties":{"task":{"type":"string"},"profile":{"type":"string"}}}),
-            authorization_requirement: crate::ToolAuthorizationRequirement::CapabilityPolicy,
+            input_schema: json!({"type":"object","required":["task","profile"],"properties":{"task":{"type":"string"},"profile":{"type":"string"}}}),
+            authorization_requirement: ToolAuthorizationRequirement::CapabilityPolicy,
         }),
         _ => None,
     }
 }
 
-pub fn parse_ask_user_request(arguments: serde_json::Value) -> Result<AskUserRequest, LlmError> {
+pub fn parse_ask_user_request(arguments: Value) -> Result<AskUserRequest, LlmError> {
     let request: AskUserRequest =
-        serde_json::from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
+        from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
     request.validate()?;
     Ok(request)
 }
 
-pub fn parse_invoke_subagent_request(arguments: serde_json::Value) -> Result<InvokeSubagentRequest, LlmError> {
+pub fn parse_invoke_subagent_request(arguments: Value) -> Result<InvokeSubagentRequest, LlmError> {
     let request: InvokeSubagentRequest =
-        serde_json::from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
+        from_value(arguments).map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?;
     request.validate()?;
     Ok(request)
 }

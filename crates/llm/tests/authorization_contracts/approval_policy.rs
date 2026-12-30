@@ -1,6 +1,8 @@
 use super::*;
+use serde_json::json;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn capability_policy_tools_are_denied_without_a_granting_policy() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_protected_tool(
@@ -28,7 +30,7 @@ async fn capability_policy_tools_are_denied_without_a_granting_policy() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn explicit_approval_tools_need_a_configured_approval_path() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_unscoped_tool(execution_count.clone());
@@ -46,7 +48,7 @@ async fn explicit_approval_tools_need_a_configured_approval_path() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn explicit_approval_tools_are_not_auto_granted_without_capabilities() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_unscoped_tool(execution_count.clone());
@@ -71,7 +73,7 @@ async fn explicit_approval_tools_are_not_auto_granted_without_capabilities() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn authorization_required_tools_can_be_approved_without_capabilities() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_unscoped_tool(execution_count.clone());
@@ -97,7 +99,7 @@ async fn authorization_required_tools_can_be_approved_without_capabilities() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[async_test]
 async fn broad_permissions_do_not_bypass_explicit_user_approval() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let runtime = runtime_with_unscoped_tool(execution_count.clone());
@@ -123,7 +125,7 @@ async fn broad_permissions_do_not_bypass_explicit_user_approval() {
     assert_eq!(execution_count.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[async_test]
 async fn runtime_authorizer_is_a_preflight_path_and_receives_full_approval_payload() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -163,13 +165,10 @@ async fn runtime_authorizer_is_a_preflight_path_and_receives_full_approval_paylo
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].capabilities.len(), 1);
-    assert_eq!(
-        requests[0].normalized_arguments,
-        serde_json::json!({"path": "/outside/file"})
-    );
+    assert_eq!(requests[0].normalized_arguments, json!({"path": "/outside/file"}));
 }
 
-#[tokio::test]
+#[async_test]
 async fn authorization_grants_reject_capabilities_outside_the_approved_plan() {
     let execution_count = Arc::new(AtomicUsize::new(0));
     let provider = ScriptedProvider::new(
@@ -177,7 +176,7 @@ async fn authorization_grants_reject_capabilities_outside_the_approved_plan() {
         ProviderBehavior::ExecuteToolRound(vec![ToolCall {
             id: "claim-1".into(),
             name: "unapproved_claim".into(),
-            arguments: serde_json::json!({}),
+            arguments: json!({}),
         }]),
     );
     let mut tools = ToolRegistry::new();

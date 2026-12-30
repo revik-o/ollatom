@@ -1,16 +1,17 @@
 use crate::LlmError;
-use serde::{Deserialize, Serialize};
-use std::fmt::Display;
-use std::fmt::Formatter;
-use std::str::FromStr;
-use std::sync::atomic::AtomicU64;
+use filesystem::allocate_monotonic_identifier as next_identifier_value;
+use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
+use std::{
+    fmt::{self, Display, Formatter},
+    str::{self, FromStr},
+    sync::atomic::AtomicU64,
+};
 
 pub(crate) fn allocate_monotonic_identifier(
     next_identifier: &AtomicU64,
     identifier_kind: &str,
 ) -> Result<u64, LlmError> {
-    filesystem::allocate_monotonic_identifier(next_identifier)
-        .ok_or_else(|| LlmError::IdentifierExhausted(identifier_kind.to_owned()))
+    next_identifier_value(next_identifier).ok_or_else(|| LlmError::IdentifierExhausted(identifier_kind.to_owned()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -104,14 +105,14 @@ impl From<BuiltInProvider> for ProviderId {
 }
 
 impl<'de> Deserialize<'de> for ProviderId {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
+        Self::new(value).map_err(DeError::custom)
     }
 }
 
 impl Display for ProviderId {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
@@ -161,7 +162,7 @@ impl ModelId {
     }
 }
 
-impl std::str::FromStr for ModelId {
+impl str::FromStr for ModelId {
     type Err = LlmError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -170,14 +171,14 @@ impl std::str::FromStr for ModelId {
 }
 
 impl<'de> Deserialize<'de> for ModelId {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
+        Self::new(value).map_err(DeError::custom)
     }
 }
 
 impl Display for ModelId {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }

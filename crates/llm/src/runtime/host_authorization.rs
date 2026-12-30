@@ -1,14 +1,15 @@
 use super::host::RunHost;
 use crate::{
     ApprovalDecision, ApprovalRequest, AuthorizationGrant, InteractionReply, InteractionRequest, LlmError, RunEvent,
-    ToolEvent, ToolPlan,
+    StopToken, ToolEvent, ToolPlan,
 };
+use std::sync::atomic::Ordering;
 
 impl RunHost {
     pub(super) async fn authorize(
         &self,
         tool_plan: &ToolPlan,
-        execution_stop_token: crate::StopToken,
+        execution_stop_token: StopToken,
     ) -> Result<Option<AuthorizationGrant>, LlmError> {
         let requires_explicit_user_approval = self
             .tools
@@ -54,17 +55,13 @@ impl RunHost {
             .then(|| self.issue_authorization_grant(execution_stop_token, tool_plan)))
     }
 
-    fn issue_authorization_grant(
-        &self,
-        execution_stop_token: crate::StopToken,
-        tool_plan: &ToolPlan,
-    ) -> AuthorizationGrant {
+    fn issue_authorization_grant(&self, execution_stop_token: StopToken, tool_plan: &ToolPlan) -> AuthorizationGrant {
         AuthorizationGrant::issue(
             execution_stop_token,
             tool_plan.required_capabilities.clone(),
             self.background_processes.clone(),
             self.policy.trusted_local_ports().clone(),
-            self.model_supports_images.load(std::sync::atomic::Ordering::Acquire),
+            self.model_supports_images.load(Ordering::Acquire),
         )
     }
 

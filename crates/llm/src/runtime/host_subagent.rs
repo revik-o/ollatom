@@ -2,7 +2,10 @@ use super::host::RunHost;
 use crate::{
     ApprovalDecision, ApprovalRequest, ControlledFutureOutcome, InvokeSubagentRequest, LlmError, RequiredCapability,
     SubagentOutcome,
+    builtins::INVOKE_SUBAGENT_TOOL_NAME,
+    cancellation::{StopOnDrop, stop_pair},
 };
+use serde_json::to_value;
 
 impl RunHost {
     pub(super) async fn invoke_configured_subagent(
@@ -25,10 +28,10 @@ impl RunHost {
         if !self.policy.permits(&required_capability) {
             let approval_request = ApprovalRequest {
                 run_id: self.run_id,
-                tool_name: crate::builtins::INVOKE_SUBAGENT_TOOL_NAME.into(),
+                tool_name: INVOKE_SUBAGENT_TOOL_NAME.into(),
                 call_id: call_id.to_owned(),
                 capabilities: vec![required_capability],
-                normalized_arguments: serde_json::to_value(&subagent_request)
+                normalized_arguments: to_value(&subagent_request)
                     .map_err(|error| LlmError::InvalidToolArguments(error.to_string()))?,
                 summary: "invoke_subagent requests authorization to invoke a configured profile".into(),
             };
@@ -57,8 +60,8 @@ impl RunHost {
             .as_ref()
             .ok_or_else(|| LlmError::InvalidRequest("subagent runner is not configured".into()))?;
 
-        let (child_stop_token, child_stop_handle) = crate::cancellation::stop_pair();
-        let child_stop_guard = crate::cancellation::StopOnDrop::new(child_stop_handle);
+        let (child_stop_token, child_stop_handle) = stop_pair();
+        let child_stop_guard = StopOnDrop::new(child_stop_handle);
 
         let inherited_context = if subagent_profile.allow_context {
             self.parent_context.clone()

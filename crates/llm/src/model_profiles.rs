@@ -2,6 +2,7 @@ use crate::{
     GenerationOptions, LlmError, ModelId, SamplingProfile, runtime::option_validation::validate_generation_options,
 };
 use serde::Deserialize;
+use serde_saphyr::from_str as from_yaml_str;
 use std::{collections::BTreeSet, sync::OnceLock};
 
 include!(concat!(env!("OUT_DIR"), "/builtin_model_profiles.rs"));
@@ -144,7 +145,7 @@ impl ModelProfileCatalog {
         let mut matching_rules = BTreeSet::new();
 
         for (name, yaml) in entries {
-            let mut profile: FamilyProfile = serde_saphyr::from_str(yaml)
+            let mut profile: FamilyProfile = from_yaml_str(yaml)
                 .map_err(|error| LlmError::InvalidRequest(format!("invalid model profile {name}: {error}")))?;
             profile.family = profile.family.trim().to_ascii_lowercase();
 
@@ -237,13 +238,13 @@ impl ModelProfileCatalog {
 
     pub fn omit_thinking_history(&self, model_id: &ModelId) -> bool {
         let name = model_id.as_str().rsplit(['/', '\\']).next().unwrap_or_default();
-        
+
         let Some((_, tag)) = name.split_once(':') else {
             return false;
         };
 
         let tag = tag.to_ascii_lowercase();
-        
+
         self.family_for(model_id)
             .omit_thinking_history_for_tags
             .iter()

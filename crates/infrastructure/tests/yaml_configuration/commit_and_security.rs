@@ -1,6 +1,13 @@
 use super::*;
+#[cfg(unix)]
+use std::fs::{self, Permissions};
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+use std::time::Duration;
+use tokio::test as async_test;
+use tokio::{join, task::yield_now, time::timeout};
 
-#[tokio::test]
+#[async_test]
 async fn rejects_configuration_keys_that_conflict_with_existing_values() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -21,7 +28,7 @@ async fn rejects_configuration_keys_that_conflict_with_existing_values() {
     assert_eq!(configuration_store.read_parameter("app").await.unwrap(), None);
 }
 
-#[tokio::test]
+#[async_test]
 async fn concurrent_conflicting_json_commits_leave_no_partial_update() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -38,7 +45,7 @@ async fn concurrent_conflicting_json_commits_leave_no_partial_update() {
         .commit()
         .unwrap();
 
-    let (first_status, second_status) = tokio::join!(first_handle.wait(), second_handle.wait());
+    let (first_status, second_status) = join!(first_handle.wait(), second_handle.wait());
     assert_ne!(
         first_status == ConfigurationCommitStatus::Succeeded,
         second_status == ConfigurationCommitStatus::Succeeded
@@ -48,7 +55,7 @@ async fn concurrent_conflicting_json_commits_leave_no_partial_update() {
     assert!(!(app_value.is_some() && language_value.is_some()));
 }
 
-#[tokio::test]
+#[async_test]
 async fn commit_handle_reports_completion_after_wait_future_is_dropped() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -64,12 +71,12 @@ async fn commit_handle_reports_completion_after_wait_future_is_dropped() {
 
     drop(handle.wait());
     let reopened_store = open_json_store(temporary_directory.path()).await;
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+    timeout(Duration::from_secs(1), async {
         loop {
             if reopened_store.read_parameter("app.language").await.unwrap().is_some() {
                 break;
             }
-            tokio::task::yield_now().await;
+            yield_now().await;
         }
     })
     .await
@@ -85,7 +92,7 @@ async fn commit_handle_reports_completion_after_wait_future_is_dropped() {
     assert_eq!(status_store.commit_status(operation_identifier), None);
 }
 
-#[tokio::test]
+#[async_test]
 async fn rejects_invalid_dotted_keys_before_starting_a_commit() {
     let temporary_directory = tempdir().unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
@@ -97,12 +104,12 @@ async fn rejects_invalid_dotted_keys_before_starting_a_commit() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn hardens_existing_configuration_lock_permissions() {
     let temporary_directory = tempdir().unwrap();
     let lock_file_path = temporary_directory.path().join("application.yaml.lock");
-    std::fs::write(&lock_file_path, []).unwrap();
-    std::fs::set_permissions(&lock_file_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&lock_file_path, []).unwrap();
+    fs::set_permissions(&lock_file_path, Permissions::from_mode(0o644)).unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
 
     let commit_status = configuration_store
@@ -114,18 +121,18 @@ async fn hardens_existing_configuration_lock_permissions() {
         .await;
 
     assert_eq!(commit_status, ConfigurationCommitStatus::Succeeded);
-    let lock_file_mode = std::fs::metadata(lock_file_path).unwrap().mode() & 0o777;
+    let lock_file_mode = fs::metadata(lock_file_path).unwrap().mode() & 0o777;
     assert_eq!(lock_file_mode, 0o600);
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn refuses_symbolic_links_as_configuration_lock_files() {
     let temporary_directory = tempdir().unwrap();
     let lock_target_path = temporary_directory.path().join("lock-target");
     let lock_file_path = temporary_directory.path().join("application.yaml.lock");
-    std::fs::write(&lock_target_path, "unchanged").unwrap();
-    std::os::unix::fs::symlink(&lock_target_path, &lock_file_path).unwrap();
+    fs::write(&lock_target_path, "unchanged").unwrap();
+    symlink(&lock_target_path, &lock_file_path).unwrap();
     let configuration_store = open_json_store(temporary_directory.path()).await;
 
     let commit_status = configuration_store
@@ -140,26 +147,18 @@ async fn refuses_symbolic_links_as_configuration_lock_files() {
         commit_status,
         ConfigurationCommitStatus::Failed(message) if message.contains("symbolic link") || message.contains("Too many levels")
     ));
-    assert!(
-        std::fs::symlink_metadata(lock_file_path)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
-    assert_eq!(std::fs::read_to_string(lock_target_path).unwrap(), "unchanged");
+    assert!(fs::symlink_metadata(lock_file_path).unwrap().file_type().is_symlink());
+    assert_eq!(fs::read_to_string(lock_target_path).unwrap(), "unchanged");
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[async_test]
 async fn hardens_yaml_directory_before_returning_a_store() {
     let temporary_directory = tempdir().unwrap();
-    std::fs::set_permissions(temporary_directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(temporary_directory.path(), Permissions::from_mode(0o755)).unwrap();
 
     let configuration_store = open_json_store(temporary_directory.path()).await;
 
-    assert_eq!(
-        std::fs::metadata(temporary_directory.path()).unwrap().mode() & 0o777,
-        0o700
-    );
+    assert_eq!(fs::metadata(temporary_directory.path()).unwrap().mode() & 0o777, 0o700);
     assert!(configuration_store.file_path().is_file());
 }

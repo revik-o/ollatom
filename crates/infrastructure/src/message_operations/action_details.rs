@@ -1,4 +1,6 @@
 use super::*;
+use serde_json::to_string as to_json_string;
+use sqlx::{query, query_scalar};
 
 pub(crate) async fn insert_llm_action(
     database_transaction: &mut Transaction<'static, Sqlite>,
@@ -19,7 +21,7 @@ pub(crate) async fn insert_llm_action(
     validate_action_status_event_sequence(&initial_status_event_input, &status_event_inputs)?;
 
     let sequence_number: i64 =
-        sqlx::query_scalar("SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM llm_actions WHERE message_id = ?")
+        query_scalar("SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM llm_actions WHERE message_id = ?")
             .bind(message_id)
             .fetch_one(&mut **database_transaction)
             .await
@@ -45,7 +47,7 @@ pub(crate) async fn insert_llm_action(
 
     let action_details_json = serialize_action_details(&details)?;
 
-    sqlx::query(
+    query(
         "INSERT INTO llm_actions (id, message_id, sequence_number, action_kind, action_details_json, summary, initial_status, initial_status_payload_json, initial_status_occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(llm_action_id)
@@ -97,7 +99,7 @@ pub(crate) async fn insert_llm_action(
 }
 
 fn serialize_action_details(action_details: &LlmActionDetails) -> InfrastructureResult<String> {
-    serde_json::to_string(action_details).map_err(|source| {
+    to_json_string(action_details).map_err(|source| {
         InfrastructureError::from_database_error(
             InfrastructureErrorKind::EntityValidationFailed,
             "failed to serialize LLM action details",

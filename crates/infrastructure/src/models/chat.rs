@@ -1,15 +1,16 @@
+use super::{ExecutionSettings, ExecutionSettingsUpdate};
 use crate::{ChatId, ProjectId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-pub type ChatInitializationParameters = super::ExecutionSettings;
+pub type ChatInitializationParameters = ExecutionSettings;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Chat {
     pub id: ChatId,
     pub project_id: ProjectId,
     pub name: String,
-    pub execution_settings: super::ExecutionSettings,
+    pub execution_settings: ExecutionSettings,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -25,7 +26,7 @@ impl From<&Chat> for ChatId {
 pub struct ChatUpdateOptions {
     pub(crate) chat_id: ChatId,
     pub(crate) name: Option<String>,
-    pub(crate) execution_settings: super::ExecutionSettingsUpdate,
+    pub(crate) execution_settings: ExecutionSettingsUpdate,
 }
 
 impl ChatUpdateOptions {
@@ -33,7 +34,7 @@ impl ChatUpdateOptions {
         Self {
             chat_id: chat_id.into(),
             name: None,
-            execution_settings: super::ExecutionSettingsUpdate::default(),
+            execution_settings: ExecutionSettingsUpdate::default(),
         }
     }
 
@@ -42,7 +43,7 @@ impl ChatUpdateOptions {
         self
     }
 
-    pub fn with_execution_settings(mut self, execution_settings: super::ExecutionSettingsUpdate) -> Self {
+    pub fn with_execution_settings(mut self, execution_settings: ExecutionSettingsUpdate) -> Self {
         self.execution_settings = execution_settings;
         self
     }

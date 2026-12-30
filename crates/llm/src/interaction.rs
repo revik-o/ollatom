@@ -1,13 +1,18 @@
-use crate::{BoxFuture, RequiredCapability, RunId};
+use crate::{BoxFuture, LlmError, RequiredCapability, RunId};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use serde_json::Value;
+use std::{
+    collections::BTreeSet,
+    fmt::{self, Display},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct InteractionId(pub u64);
 
-impl std::fmt::Display for InteractionId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for InteractionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
     }
 }
@@ -36,7 +41,7 @@ pub struct AskUserRequest {
 }
 
 impl AskUserRequest {
-    pub fn validate(&self) -> Result<(), crate::LlmError> {
+    pub fn validate(&self) -> Result<(), LlmError> {
         if self.questions.is_empty() {
             return invalid_interaction("ask_user requires at least one question");
         }
@@ -68,7 +73,7 @@ impl AskUserRequest {
         Ok(())
     }
 
-    pub fn validate_answers(&self, answers: &[QuestionAnswer]) -> Result<(), crate::LlmError> {
+    pub fn validate_answers(&self, answers: &[QuestionAnswer]) -> Result<(), LlmError> {
         let mut answered = BTreeSet::new();
 
         for answer in answers {
@@ -150,7 +155,7 @@ pub struct ApprovalRequest {
     pub tool_name: String,
     pub call_id: String,
     pub capabilities: Vec<RequiredCapability>,
-    pub normalized_arguments: serde_json::Value,
+    pub normalized_arguments: Value,
     pub summary: String,
 }
 
@@ -182,12 +187,12 @@ pub enum InteractionReply {
 }
 
 pub(crate) type InteractionCallback =
-    std::sync::Arc<dyn Fn(InteractionRequest) -> BoxFuture<'static, InteractionReply> + Send + Sync>;
+    Arc<dyn Fn(InteractionRequest) -> BoxFuture<'static, InteractionReply> + Send + Sync>;
 
-fn invalid_interaction<T>(message: &str) -> Result<T, crate::LlmError> {
+fn invalid_interaction<T>(message: &str) -> Result<T, LlmError> {
     Err(invalid_interaction_error(message))
 }
 
-fn invalid_interaction_error(message: &str) -> crate::LlmError {
-    crate::LlmError::InvalidToolArguments(message.into())
+fn invalid_interaction_error(message: &str) -> LlmError {
+    LlmError::InvalidToolArguments(message.into())
 }

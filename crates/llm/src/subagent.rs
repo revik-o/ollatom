@@ -1,7 +1,12 @@
-use crate::{BoxFuture, ConversationMessage, LlmOptions, ModelId, ProviderId, RunPolicy, StopToken, Usage};
-use serde::{Deserialize, Serialize};
+use crate::{
+    BoxFuture, ConversationMessage, LlmError, LlmOptions, ModelId, ProviderId, RunPolicy, StopToken, Usage,
+    ids::is_valid_identifier,
+};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt::{self, Display},
+    str,
     sync::Arc,
     time::Duration,
 };
@@ -11,11 +16,11 @@ use std::{
 pub struct SubagentProfileId(String);
 
 impl SubagentProfileId {
-    pub fn new(value: impl AsRef<str>) -> Result<Self, crate::LlmError> {
+    pub fn new(value: impl AsRef<str>) -> Result<Self, LlmError> {
         let value = value.as_ref().trim();
 
-        if !crate::ids::is_valid_identifier(value) {
-            return Err(crate::LlmError::InvalidRequest(format!(
+        if !is_valid_identifier(value) {
+            return Err(LlmError::InvalidRequest(format!(
                 "invalid subagent profile ID: {value}"
             )));
         }
@@ -27,14 +32,14 @@ impl SubagentProfileId {
     }
 }
 
-impl std::fmt::Display for SubagentProfileId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for SubagentProfileId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
-impl std::str::FromStr for SubagentProfileId {
-    type Err = crate::LlmError;
+impl str::FromStr for SubagentProfileId {
+    type Err = LlmError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::new(value)
@@ -42,9 +47,9 @@ impl std::str::FromStr for SubagentProfileId {
 }
 
 impl<'de> Deserialize<'de> for SubagentProfileId {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
+        Self::new(value).map_err(DeError::custom)
     }
 }
 
@@ -67,21 +72,15 @@ pub struct SubagentProfileRegistry {
 }
 
 impl SubagentProfileRegistry {
-    pub fn register(&mut self, profile_id: SubagentProfileId, profile: SubagentProfile) -> Result<(), crate::LlmError> {
+    pub fn register(&mut self, profile_id: SubagentProfileId, profile: SubagentProfile) -> Result<(), LlmError> {
         if profile.timeout.is_some_and(|timeout| timeout.is_zero()) {
-            return Err(crate::LlmError::InvalidRequest(
+            return Err(LlmError::InvalidRequest(
                 "subagent profile timeout must be positive".into(),
             ));
         }
 
-        if let Some(name) = profile
-            .tool_names
-            .iter()
-            .find(|name| !crate::ids::is_valid_identifier(name))
-        {
-            return Err(crate::LlmError::InvalidRequest(format!(
-                "invalid subagent tool name: {name}"
-            )));
+        if let Some(name) = profile.tool_names.iter().find(|name| !is_valid_identifier(name)) {
+            return Err(LlmError::InvalidRequest(format!("invalid subagent tool name: {name}")));
         }
 
         match self.profiles.entry(profile_id) {
@@ -89,7 +88,7 @@ impl SubagentProfileRegistry {
                 entry.insert(profile);
                 Ok(())
             }
-            Entry::Occupied(entry) => Err(crate::LlmError::InvalidRequest(format!(
+            Entry::Occupied(entry) => Err(LlmError::InvalidRequest(format!(
                 "duplicate subagent profile {}",
                 entry.key()
             ))),
@@ -111,11 +110,9 @@ pub struct InvokeSubagentRequest {
     pub profile: SubagentProfileId,
 }
 impl InvokeSubagentRequest {
-    pub fn validate(&self) -> Result<(), crate::LlmError> {
+    pub fn validate(&self) -> Result<(), LlmError> {
         if self.task.trim().is_empty() {
-            return Err(crate::LlmError::InvalidToolArguments(
-                "subagent task cannot be empty".into(),
-            ));
+            return Err(LlmError::InvalidToolArguments("subagent task cannot be empty".into()));
         }
 
         Ok(())
@@ -135,7 +132,7 @@ pub trait SubagentRunner: Send + Sync {
         inherited_context: Vec<ConversationMessage>,
         stop: StopToken,
         remaining_depth: u8,
-    ) -> BoxFuture<'static, Result<SubagentOutcome, crate::LlmError>>;
+    ) -> BoxFuture<'static, Result<SubagentOutcome, LlmError>>;
 }
 
 pub(crate) type SharedSubagentRunner = Arc<dyn SubagentRunner>;

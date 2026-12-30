@@ -1,19 +1,20 @@
 #[cfg(target_os = "linux")]
-use crate::api::gtk_window_controls::{GtkWindowControls, parse_gtk_window_controls};
-use application::AppContext;
-use serde::{Deserialize, Serialize};
-use std::error::Error;
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tokio::sync::watch;
-
-#[cfg(target_os = "linux")]
 mod gtk;
 mod state;
 mod window_appearance;
 pub(crate) mod window_geometry;
+
+#[cfg(target_os = "linux")]
+use crate::api::gtk_window_controls::{GtkWindowControls, parse_gtk_window_controls};
+use application::{AppContext, WorkspaceSearch};
 #[cfg(target_os = "linux")]
 use gtk::install_gtk_layout_listener;
+use log::{error, warn};
+use serde::{Deserialize, Serialize};
+use std::error::Error;
+use std::sync::{Arc, Mutex};
+use tauri::{App, AppHandle, Emitter, Manager, State, Theme, WebviewWindow, async_runtime::spawn, command};
+use tokio::sync::watch::Sender;
 use window_appearance::{apply_backdrop, initial_chrome_metrics};
 use window_geometry::configure_initial_window_geometry;
 
@@ -88,16 +89,16 @@ pub struct LogicalRect {
 }
 
 pub struct StartupState {
-    resources: watch::Sender<Option<StartupResources>>,
+    resources: Sender<Option<StartupResources>>,
     snapshot: Mutex<StartupSnapshot>,
 }
 
-pub(crate) fn initialize(application: &mut tauri::App) -> Result<(), Box<dyn Error>> {
+pub(crate) fn initialize(application: &mut App) -> Result<(), Box<dyn Error>> {
     let window = application
         .get_webview_window("main")
         .ok_or("the main window is missing from the Tauri configuration")?;
 
-    let theme = if matches!(window.theme(), Ok(tauri::Theme::Dark)) {
+    let theme = if matches!(window.theme(), Ok(Theme::Dark)) {
         WindowTheme::Black
     } else {
         WindowTheme::White
@@ -112,39 +113,39 @@ pub(crate) fn initialize(application: &mut tauri::App) -> Result<(), Box<dyn Err
     #[cfg(target_os = "linux")]
     install_gtk_layout_listener(&window, application.handle().clone());
 
-    application.manage(application::WorkspaceSearch::default());
-    
+    application.manage(WorkspaceSearch::default());
+
     let configuration_directory = application.path().app_config_dir()?;
     let data_directory = application.path().app_local_data_dir()?;
 
     if let Err(error) = configure_initial_window_geometry(&window) {
-        log::warn!("Could not configure the initial window geometry: {error}");
+        warn!("Could not configure the initial window geometry: {error}");
     }
 
     window.show()?;
 
     let handle = application.handle().clone();
 
-    tauri::async_runtime::spawn(async move {
+    spawn(async move {
         let result = AppContext::initialize(&configuration_directory, &data_directory).await;
 
         if let Err(error) = &result {
-            log::error!("Background initialization failed: {error}");
+            error!("Background initialization failed: {error}");
         }
-        
+
         handle.state::<StartupState>().complete_resources(result);
     });
 
     Ok(())
 }
 
-#[tauri::command]
+#[command]
 pub(crate) async fn wait_for_background_ready(startup: State<'_, StartupState>) -> Result<StartupSnapshot, String> {
     startup.resources().await?;
     startup.snapshot()
 }
 
-#[tauri::command]
+#[command]
 pub(crate) fn set_window_appearance(
     app: AppHandle,
     startup: State<'_, StartupState>,
@@ -161,7 +162,7 @@ pub(crate) fn set_window_appearance(
     Ok(backdrop)
 }
 
-#[tauri::command]
+#[command]
 pub(crate) fn set_window_interactive_regions(regions: Vec<LogicalRect>) -> Result<(), String> {
     let are_regions_valid = regions.iter().all(is_valid_interactive_region);
 

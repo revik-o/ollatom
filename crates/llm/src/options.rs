@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use crate::LlmError;
+use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
 use std::fmt;
 use std::str::FromStr;
 
@@ -7,7 +8,7 @@ use std::str::FromStr;
 pub struct ReasoningLevel(String);
 
 impl ReasoningLevel {
-    pub fn new(reasoning_level: impl AsRef<str>) -> Result<Self, crate::LlmError> {
+    pub fn new(reasoning_level: impl AsRef<str>) -> Result<Self, LlmError> {
         let normalized_reasoning_level = reasoning_level.as_ref().trim().to_ascii_lowercase();
 
         if normalized_reasoning_level.is_empty()
@@ -19,7 +20,7 @@ impl ReasoningLevel {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
         {
-            return Err(crate::LlmError::UnsupportedReasoning(format!(
+            return Err(LlmError::UnsupportedReasoning(format!(
                 "invalid reasoning level: {}",
                 reasoning_level.as_ref()
             )));
@@ -40,7 +41,7 @@ impl fmt::Display for ReasoningLevel {
 }
 
 impl FromStr for ReasoningLevel {
-    type Err = crate::LlmError;
+    type Err = LlmError;
 
     fn from_str(reasoning_level: &str) -> Result<Self, Self::Err> {
         Self::new(reasoning_level)
@@ -48,9 +49,9 @@ impl FromStr for ReasoningLevel {
 }
 
 impl<'de> Deserialize<'de> for ReasoningLevel {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let reasoning_level = String::deserialize(deserializer)?;
-        Self::new(reasoning_level).map_err(serde::de::Error::custom)
+        Self::new(reasoning_level).map_err(DeError::custom)
     }
 }
 
@@ -74,7 +75,7 @@ pub struct ReasoningOptions {
 }
 
 impl FromStr for ReasoningMode {
-    type Err = crate::LlmError;
+    type Err = LlmError;
 
     fn from_str(reasoning_mode: &str) -> Result<Self, Self::Err> {
         let normalized_reasoning_mode = reasoning_mode.trim().to_ascii_lowercase();
@@ -94,7 +95,7 @@ impl FromStr for ReasoningMode {
 }
 
 impl TryFrom<&str> for ReasoningMode {
-    type Error = crate::LlmError;
+    type Error = LlmError;
 
     fn try_from(reasoning_mode: &str) -> Result<Self, Self::Error> {
         reasoning_mode.parse()
@@ -102,7 +103,7 @@ impl TryFrom<&str> for ReasoningMode {
 }
 
 impl TryFrom<String> for ReasoningMode {
-    type Error = crate::LlmError;
+    type Error = LlmError;
 
     fn try_from(reasoning_mode: String) -> Result<Self, Self::Error> {
         reasoning_mode.parse()
@@ -136,7 +137,7 @@ pub enum SamplingProfile {
 }
 
 impl FromStr for SamplingProfile {
-    type Err = crate::LlmError;
+    type Err = LlmError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
@@ -144,9 +145,7 @@ impl FromStr for SamplingProfile {
             "precise" => Ok(Self::Precise),
             "balanced" => Ok(Self::Balanced),
             "creative" => Ok(Self::Creative),
-            _ => Err(crate::LlmError::InvalidRequest(format!(
-                "unknown sampling profile: {value}"
-            ))),
+            _ => Err(LlmError::InvalidRequest(format!("unknown sampling profile: {value}"))),
         }
     }
 }
@@ -209,7 +208,7 @@ pub struct LlmOptions {
 }
 
 impl TransportOptions {
-    pub fn validate(&self) -> Result<(), crate::LlmError> {
+    pub fn validate(&self) -> Result<(), LlmError> {
         let timeouts = [
             self.connect_timeout_ms,
             self.stream_idle_timeout_ms,
@@ -217,7 +216,7 @@ impl TransportOptions {
             self.event_delivery_timeout_ms,
         ];
         if timeouts.into_iter().flatten().any(|timeout| timeout == 0) {
-            return Err(crate::LlmError::InvalidRequest(
+            return Err(LlmError::InvalidRequest(
                 "transport timeouts must be greater than zero".into(),
             ));
         }

@@ -6,7 +6,7 @@ use crate::{
     Chat, ChatId, ChatInitializationParameters, ChatUpdateOptions, InfrastructureError, InfrastructureErrorKind,
     InfrastructureResult, ProjectId,
 };
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, Transaction, query};
 use time::OffsetDateTime;
 
 pub(crate) async fn create_chat(
@@ -36,7 +36,7 @@ pub(crate) async fn create_chat(
     let created_at = OffsetDateTime::now_utc();
     let created_at_text = format_timestamp(created_at)?;
 
-    sqlx::query(
+    query(
         "INSERT INTO chats (id, project_id, name, llm_thinking_enabled, llm_context_optimization_enabled, cpu_usage_percentage, gpu_usage_percentage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(chat_id)
@@ -66,7 +66,7 @@ pub(crate) async fn get_chat_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<Option<Chat>> {
-    let database_row = sqlx::query(concat!("SELECT ", chat_columns!(), " FROM chats WHERE id = ?"))
+    let database_row = query(concat!("SELECT ", chat_columns!(), " FROM chats WHERE id = ?"))
         .bind(chat_id)
         .fetch_optional(&mut **database_transaction)
         .await
@@ -99,7 +99,7 @@ pub(crate) async fn update_chat(
     let updated_at = OffsetDateTime::now_utc();
     let updated_at_text = format_timestamp(updated_at)?;
 
-    sqlx::query(
+    query(
         "UPDATE chats SET name = ?, llm_thinking_enabled = ?, llm_context_optimization_enabled = ?, cpu_usage_percentage = ?, gpu_usage_percentage = ?, updated_at = ? WHERE id = ?",
     )
     .bind(&chat_name)
@@ -127,7 +127,7 @@ pub(crate) async fn delete_chat_by_id(
     database_transaction: &mut Transaction<'static, Sqlite>,
     chat_id: ChatId,
 ) -> InfrastructureResult<Option<Chat>> {
-    let database_row = sqlx::query(concat!("DELETE FROM chats WHERE id = ? RETURNING ", chat_columns!()))
+    let database_row = query(concat!("DELETE FROM chats WHERE id = ? RETURNING ", chat_columns!()))
         .bind(chat_id)
         .fetch_optional(&mut **database_transaction)
         .await
@@ -140,7 +140,7 @@ pub(crate) async fn get_chats_list(
     database_transaction: &mut Transaction<'static, Sqlite>,
     project_id: ProjectId,
 ) -> InfrastructureResult<Vec<Chat>> {
-    let rows = sqlx::query(concat!(
+    let rows = query(concat!(
         "SELECT ",
         chat_columns!(),
         " FROM chats WHERE project_id = ? ORDER BY created_at, id"

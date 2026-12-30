@@ -1,10 +1,11 @@
+use futures_util::future::join_all;
 use llm::{
     GranularReasoningDefault, LlmRuntime, ModelInfo, ReasoningControlCapabilities, ReasoningLevel, ValueProvenance,
 };
-
-use futures_util::future::join_all;
 pub use llm::{ModelId, ModelScope, ProviderId};
 use serde::Serialize;
+use std::time::Duration;
+use tokio::time::timeout;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,7 +89,7 @@ pub async fn list_models(runtime: &LlmRuntime, scope: ModelScope) -> Result<Vec<
     let requests = runtime.registered_provider_identifiers().map(|provider| {
         let request = runtime.request(provider.clone());
         async move {
-            tokio::time::timeout(std::time::Duration::from_secs(10), request.list_models_in_scope(scope))
+            timeout(Duration::from_secs(10), request.list_models_in_scope(scope))
                 .await
                 .map_err(|_| format!("{provider}: timed out"))?
                 .map_err(|error| format!("{provider}: {error}"))
@@ -116,8 +117,8 @@ pub async fn model_reasoning_capabilities(
     model: ModelId,
 ) -> Result<ModelReasoningCapabilities, String> {
     let provider_label = provider.to_string();
-    let model_information = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+    let model_information = timeout(
+        Duration::from_secs(10),
         runtime.request(provider).model(model).get_info(),
     )
     .await

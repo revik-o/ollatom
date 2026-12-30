@@ -1,19 +1,25 @@
-use application::ModelReasoningCapabilities;
-use llm::*;
+use ai_providers::BuiltInProviders;
+use application::{LlmModelSummary, ModelReasoningCapabilities, list_models};
+use llm::{
+    AvailabilityReport, BoxFuture, GranularReasoningDefault, LlmError, LlmProvider, ModelId, ModelInfo, ModelScope,
+    NormalizedValue, ProviderCapabilities, ProviderId, ProviderRunHost, ProviderRunOutcome, ProviderRunRequest,
+    ReasoningControlCapabilities, ReasoningLevel, StopToken, TransportOptions, ValueProvenance,
+};
+use serde_json::{json, to_value};
+use std::{sync::Arc, time::Duration};
+use tokio::test as async_test;
+use tokio::{sync::Barrier, time::timeout};
 
 #[test]
 fn granular_reasoning_capabilities_preserve_the_desktop_serialization_contract() {
     let reasoning_level = ReasoningLevel::new("medium").unwrap();
     for (reasoning_default, serialized_default) in [
-        (
-            GranularReasoningDefault::Disabled,
-            serde_json::json!({"mode": "disabled"}),
-        ),
+        (GranularReasoningDefault::Disabled, json!({"mode": "disabled"})),
         (
             GranularReasoningDefault::Level {
                 level: reasoning_level.clone(),
             },
-            serde_json::json!({"mode": "level", "level": "medium"}),
+            json!({"mode": "level", "level": "medium"}),
         ),
     ] {
         let reasoning_capabilities = ModelReasoningCapabilities::from_normalized(
@@ -25,8 +31,8 @@ fn granular_reasoning_capabilities_preserve_the_desktop_serialization_contract()
             ValueProvenance::ApiReported,
         );
         assert_eq!(
-            serde_json::to_value(reasoning_capabilities).unwrap(),
-            serde_json::json!({
+            to_value(reasoning_capabilities).unwrap(),
+            json!({
                 "kind": "granular",
                 "levels": ["medium"],
                 "canDisable": true,
@@ -36,10 +42,6 @@ fn granular_reasoning_capabilities_preserve_the_desktop_serialization_contract()
         );
     }
 }
-
-use application::{LlmModelSummary, list_models};
-use std::sync::Arc;
-use tokio::sync::Barrier;
 
 fn provider_model_information(provider: ProviderId, model: &str) -> ModelInfo {
     ModelInfo {
@@ -120,7 +122,7 @@ impl LlmProvider for DiscoveryProvider {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn discovery_polls_providers_concurrently_and_preserves_healthy_results() {
     let rendezvous = Arc::new(Barrier::new(2));
     let provider = |name| {
@@ -130,31 +132,28 @@ async fn discovery_polls_providers_concurrently_and_preserves_healthy_results() 
             expected_scope: ModelScope::Local,
         })
     };
-    let runtime = ai_providers::BuiltInProviders::builder()
+    let runtime = BuiltInProviders::builder()
         .provider(provider("offline"))
         .provider(provider("healthy"))
         .build()
         .unwrap();
-    let models = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        list_models(&runtime, ModelScope::Local),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let models = timeout(Duration::from_secs(2), list_models(&runtime, ModelScope::Local))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].provider.as_str(), "healthy");
     assert_eq!(models[0].display_name, "available-model");
 }
 
-#[tokio::test]
+#[async_test]
 async fn remote_discovery_reports_failure_when_no_provider_responds_successfully() {
     let provider = DiscoveryProvider {
         id: ProviderId::new("offline").unwrap(),
         rendezvous: Arc::new(Barrier::new(1)),
         expected_scope: ModelScope::Remote,
     };
-    let runtime = ai_providers::BuiltInProviders::builder()
+    let runtime = BuiltInProviders::builder()
         .provider(Arc::new(provider))
         .build()
         .unwrap();
@@ -162,7 +161,7 @@ async fn remote_discovery_reports_failure_when_no_provider_responds_successfully
     assert!(error.contains("offline"));
 }
 
-#[tokio::test]
+#[async_test]
 async fn empty_provider_response_does_not_mask_offline_provider_failure() {
     let rendezvous = Arc::new(Barrier::new(2));
     let provider = |name| {
@@ -172,7 +171,7 @@ async fn empty_provider_response_does_not_mask_offline_provider_failure() {
             expected_scope: ModelScope::Local,
         })
     };
-    let runtime = ai_providers::BuiltInProviders::builder()
+    let runtime = BuiltInProviders::builder()
         .provider(provider("offline"))
         .provider(provider("empty"))
         .build()

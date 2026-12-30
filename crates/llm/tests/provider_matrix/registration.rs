@@ -1,6 +1,7 @@
 use super::*;
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn an_explicit_model_does_not_require_a_configured_default() {
     let runtime = local_runtime_without_default();
     let outcome = runtime
@@ -36,7 +37,7 @@ fn registered_provider_identifiers_only_include_configured_providers() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn requests_for_unregistered_providers_are_rejected() {
     let runtime = local_runtime_without_default();
     assert!(matches!(

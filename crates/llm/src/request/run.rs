@@ -4,6 +4,7 @@ use std::{
     pin::Pin,
     task::{Context, Poll},
 };
+use tokio::task::JoinHandle;
 
 pub struct LlmRun {
     pub(crate) id: RunId,
@@ -12,7 +13,7 @@ pub struct LlmRun {
     pub(crate) event_stream: Option<RunEventStream>,
     pub(crate) finished: bool,
     pub(crate) detached: bool,
-    pub(crate) _execution_task: tokio::task::JoinHandle<()>,
+    pub(crate) _execution_task: JoinHandle<()>,
 }
 
 impl LlmRun {

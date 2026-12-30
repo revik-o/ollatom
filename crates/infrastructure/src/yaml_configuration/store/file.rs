@@ -3,13 +3,10 @@ use super::super::document::{
     add_value_to_configuration_document, read_configuration_document, serialize_configuration_document,
 };
 use super::{ConfigurationCommitHandle, ConfigurationCommitIdentifier, ConfigurationCommitStatus, ConfigurationFile};
-use filesystem::FilePointer;
+use filesystem::{FilePointer, open_or_create_owner_only_file};
 use serde_json::Value;
-use std::collections::BTreeMap;
-use std::fs::File;
-use std::path::Path;
-use std::sync::Arc;
-use tokio::sync::OwnedMutexGuard;
+use std::{collections::BTreeMap, fs::File, future::Future, io, path::Path, sync::Arc};
+use tokio::{runtime::Handle, sync::OwnedMutexGuard, task::spawn_blocking};
 
 impl ConfigurationFile {
     pub(super) fn commit_status(
@@ -36,11 +33,11 @@ impl ConfigurationFile {
 
     pub(super) fn start_commit(
         &self,
-        operation: impl std::future::Future<Output = Result<(), YamlConfigurationError>> + Send + 'static,
+        operation: impl Future<Output = Result<(), YamlConfigurationError>> + Send + 'static,
     ) -> Result<ConfigurationCommitHandle, YamlConfigurationError> {
-        let runtime = tokio::runtime::Handle::try_current().map_err(|source| YamlConfigurationError::Coordination {
+        let runtime = Handle::try_current().map_err(|source| YamlConfigurationError::Coordination {
             path: self.file_path.clone(),
-            source: std::io::Error::other(source),
+            source: io::Error::other(source),
         })?;
         let (operation_identifier, completion_sender, completion_receiver) =
             self.coordinator.commit_registry.register(&self.file_path)?;
@@ -64,7 +61,7 @@ impl ConfigurationFile {
         let coordinator_guard = Arc::clone(&self.coordinator.mutation_lock).lock_owned().await;
 
         let lock_file_path = self.lock_file_path.clone();
-        let lock_file = tokio::task::spawn_blocking(move || {
+        let lock_file = spawn_blocking(move || {
             let lock_file = open_private_configuration_lock_file(&lock_file_path)?;
             lock_file
                 .lock()
@@ -110,7 +107,7 @@ impl ConfigurationFile {
 }
 
 fn open_private_configuration_lock_file(lock_file_path: &Path) -> Result<File, YamlConfigurationError> {
-    filesystem::open_or_create_owner_only_file(lock_file_path).map_err(|source| YamlConfigurationError::Coordination {
+    open_or_create_owner_only_file(lock_file_path).map_err(|source| YamlConfigurationError::Coordination {
         path: lock_file_path.to_owned(),
         source,
     })

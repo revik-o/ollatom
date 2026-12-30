@@ -1,8 +1,10 @@
 use os::{LocalInspectionError, LocalInspectionOptions, inspect_local_url, local_inspection_port};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, env};
+use tokio::test as async_test;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    spawn,
 };
 
 #[test]
@@ -29,7 +31,7 @@ fn inspection_accepts_only_explicit_loopback_http_ports() {
     }
 }
 
-#[tokio::test]
+#[async_test]
 async fn inspection_requires_a_port_grant_and_returns_local_page_evidence() {
     let local_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let local_port = local_listener.local_addr().unwrap().port();
@@ -39,7 +41,7 @@ async fn inspection_requires_a_port_grant_and_returns_local_page_evidence() {
         Err(LocalInspectionError::UnauthorizedPort(port)) if port == local_port)
     );
 
-    let local_server = tokio::spawn(async move {
+    let local_server = spawn(async move {
         loop {
             let (mut connection, _) = local_listener.accept().await.unwrap();
             let mut request_buffer = [0; 4096];
@@ -105,13 +107,13 @@ async fn inspection_requires_a_port_grant_and_returns_local_page_evidence() {
         assert!(text_inspection.screenshot.is_none());
     }
 
-    if std::env::var_os("OLLATOM_TEST_BROWSER_REQUIRED").is_some() {
+    if env::var_os("OLLATOM_TEST_BROWSER_REQUIRED").is_some() {
         assert_eq!(
             inspection_result.inspection.mode, "visual",
             "{:?}",
             inspection_result.inspection.browser_fallback_reason
         );
     }
-    
+
     local_server.abort();
 }

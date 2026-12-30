@@ -1,9 +1,10 @@
 use crate::streaming::{NativeChatFrame, RoundStreamState};
 use crate::streaming_usage::record_completed_frame_usage;
-use llm::{AssistantRound, Usage, UsageSource};
+use llm::{AssistantRound, LlmError, Usage, UsageSource};
+use serde_json::from_str;
 
 fn completed_frame(frame: &str) -> NativeChatFrame {
-    serde_json::from_str(frame).expect("frame should deserialize")
+    from_str(frame).expect("frame should deserialize")
 }
 
 #[test]
@@ -40,7 +41,7 @@ fn reported_total_overflow_is_rejected_without_partial_mutation() {
     )
     .expect_err("overflowing token totals should fail");
 
-    assert!(matches!(error, llm::LlmError::ProviderProtocol(_)));
+    assert!(matches!(error, LlmError::ProviderProtocol(_)));
     assert_eq!(aggregate_usage, Usage::default());
     assert_eq!(assistant_round.usage, Usage::default());
 }
@@ -67,7 +68,7 @@ fn accumulated_reported_field_overflow_is_rejected() {
     )
     .expect_err("accumulated token counts should fail before wrapping");
 
-    assert!(matches!(error, llm::LlmError::ProviderProtocol(_)));
+    assert!(matches!(error, LlmError::ProviderProtocol(_)));
     assert_eq!(aggregate_usage.input_tokens, Some(u64::MAX));
     assert_eq!(aggregate_usage.total_tokens, Some(u64::MAX));
 }

@@ -1,4 +1,6 @@
 use super::*;
+use std::{io::ErrorKind, str};
+use tokio::{spawn, time::Instant};
 
 pub(super) fn spawn_output_reader<OutputStream>(
     mut output_stream: OutputStream,
@@ -8,7 +10,7 @@ pub(super) fn spawn_output_reader<OutputStream>(
 where
     OutputStream: AsyncRead + Unpin + Send + 'static,
 {
-    tokio::spawn(async move {
+    spawn(async move {
         let mut output_buffer = [0_u8; OUTPUT_BUFFER_BYTE_COUNT + 3];
         let mut remaining_bytes = 0;
 
@@ -47,7 +49,7 @@ where
                     output_buffer.copy_within(complete..available, 0);
                     remaining_bytes = available.saturating_sub(complete);
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => {
                     let _ = output_sender.send(OutputMessage::Failed(error.to_string())).await;
                     return;
@@ -60,7 +62,7 @@ where
 fn complete_utf8_prefix_length(bytes: &[u8]) -> usize {
     let mut offset = 0;
 
-    while let Err(error) = std::str::from_utf8(&bytes[offset..]) {
+    while let Err(error) = str::from_utf8(&bytes[offset..]) {
         offset = offset.saturating_add(error.valid_up_to());
 
         match error.error_len() {
@@ -99,8 +101,8 @@ pub(super) fn command_semaphore() -> &'static Arc<Semaphore> {
     COMMAND_SEMAPHORE.get_or_init(|| Arc::new(Semaphore::new(MAXIMUM_CONCURRENT_COMMAND_COUNT)))
 }
 
-pub(super) fn output_drain_deadline() -> Result<tokio::time::Instant, CommandError> {
-    tokio::time::Instant::now()
+pub(super) fn output_drain_deadline() -> Result<Instant, CommandError> {
+    Instant::now()
         .checked_add(OUTPUT_DRAIN_TIMEOUT)
         .ok_or_else(|| CommandError::Output("output drain deadline overflowed".into()))
 }

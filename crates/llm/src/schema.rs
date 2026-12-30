@@ -1,4 +1,5 @@
-use serde_json::Value;
+use serde_json::to_string as to_json_string;
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 const MAXIMUM_SCHEMA_BYTES: usize = 256 * 1024;
@@ -46,8 +47,8 @@ fn serialized_schema_byte_count(schema: &Value) -> Result<usize, String> {
             Value::Bool(true) => add_schema_bytes(&mut byte_count, 4)?,
             Value::Number(number) => add_schema_bytes(&mut byte_count, number.to_string().len())?,
             Value::String(string) => {
-                let serialized_string = serde_json::to_string(string)
-                    .map_err(|error| format!("schema string could not be serialized: {error}"))?;
+                let serialized_string =
+                    to_json_string(string).map_err(|error| format!("schema string could not be serialized: {error}"))?;
                 add_schema_bytes(&mut byte_count, serialized_string.len())?;
             }
             Value::Array(values) => {
@@ -58,7 +59,7 @@ fn serialized_schema_byte_count(schema: &Value) -> Result<usize, String> {
                 add_schema_bytes(&mut byte_count, serialized_container_overhead(values.len())?)?;
 
                 for (key, child_value) in values {
-                    let serialized_key = serde_json::to_string(key)
+                    let serialized_key = to_json_string(key)
                         .map_err(|error| format!("schema property name could not be serialized: {error}"))?;
                     add_schema_bytes(
                         &mut byte_count,
@@ -153,7 +154,7 @@ pub(crate) fn next_schema_depth(depth: usize) -> Result<usize, String> {
         .ok_or_else(|| "schema exceeds the maximum nesting depth".to_string())
 }
 
-fn validate_schema_dialect(schema: &serde_json::Map<String, Value>, path: &str) -> Result<(), String> {
+fn validate_schema_dialect(schema: &Map<String, Value>, path: &str) -> Result<(), String> {
     if let Some(schema_uri) = schema.get("$schema")
         && schema_uri.as_str() != Some(DRAFT_2020_12_SCHEMA_URI)
     {
@@ -167,7 +168,7 @@ fn validate_schema_dialect(schema: &serde_json::Map<String, Value>, path: &str) 
     Ok(())
 }
 
-fn validate_required_properties(schema: &serde_json::Map<String, Value>, path: &str) -> Result<(), String> {
+fn validate_required_properties(schema: &Map<String, Value>, path: &str) -> Result<(), String> {
     let Some(required) = schema.get("required").and_then(Value::as_array) else {
         return Ok(());
     };

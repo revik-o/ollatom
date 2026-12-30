@@ -1,4 +1,11 @@
-use llm::*;
+use llm::{
+    AssistantRound, AvailabilityReport, AvailabilityState, BoxFuture, BuiltInProvider, ContentBlock,
+    ContextOptimizationOutcome, ContextOptimizationRequest, ConversationMessage, ConversationRole, FinishReason,
+    LlmError, LlmProvider, LlmResponse, ModelId, ModelInfo, ModelScope, NormalizedValue, ProviderCapabilities,
+    ProviderId, ProviderRunHost, ProviderRunOutcome, ProviderRunRequest, RunEvent, StopToken, ToolCall, ToolOutput,
+    TransportOptions, Usage, UsageSource,
+};
+use serde_json::json;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -170,7 +177,7 @@ fn tool_call_message(call_id: &str) -> ConversationMessage {
             call: ToolCall {
                 id: call_id.into(),
                 name: "echo".into(),
-                arguments: serde_json::json!({"call": call_id}),
+                arguments: json!({"call": call_id}),
             },
         },
     )
@@ -180,7 +187,7 @@ fn tool_result_message(call_id: &str) -> ConversationMessage {
     message(
         ConversationRole::Tool,
         ContentBlock::ToolResult {
-            output: ToolOutput::success(call_id, serde_json::json!({"completed": true})),
+            output: ToolOutput::success(call_id, json!({"completed": true})),
         },
     )
 }

@@ -1,4 +1,4 @@
-use crate::schema::{MAXIMUM_SCHEMA_DEPTH, next_schema_depth, serialized_container_overhead};
+use crate::schema::{MAXIMUM_SCHEMA_DEPTH, next_schema_depth, serialized_container_overhead, validate_schema_contract};
 use serde_json::json;
 
 #[test]
@@ -20,5 +20,5 @@ fn schema_contract_rejects_excessive_nesting() {
         schema = json!({"items": schema});
     }
 
-    assert!(crate::schema::validate_schema_contract(&schema).is_err());
+    assert!(validate_schema_contract(&schema).is_err());
 }

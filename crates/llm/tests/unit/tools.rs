@@ -3,6 +3,7 @@ use crate::tools::{
     AuthorizationGrant, Tool, ToolAuthorizationRequirement, ToolCall, ToolDefinition, ToolFailure, ToolOutput, ToolPlan,
     ToolRegistry,
 };
+use serde_json::json;
 
 struct SchemaValidationTool {
     definition: ToolDefinition,
@@ -34,7 +35,7 @@ fn compiled_schema_validation_preserves_large_integer_precision() {
             definition: ToolDefinition {
                 name: "integer_precision".into(),
                 description: "validate an exact integer boundary".into(),
-                input_schema: serde_json::json!({
+                input_schema: json!({
                     "type": "integer",
                     "maximum": 9_007_199_254_740_992_u64
                 }),
@@ -45,12 +46,12 @@ fn compiled_schema_validation_preserves_large_integer_precision() {
 
     assert!(
         tool_registry
-            .validate_arguments("integer_precision", &serde_json::json!(9_007_199_254_740_992_u64))
+            .validate_arguments("integer_precision", &json!(9_007_199_254_740_992_u64))
             .is_ok()
     );
     assert!(
         tool_registry
-            .validate_arguments("integer_precision", &serde_json::json!(9_007_199_254_740_993_u64))
+            .validate_arguments("integer_precision", &json!(9_007_199_254_740_993_u64))
             .is_err()
     );
 }

@@ -1,8 +1,11 @@
-use super::{context_optimization::ContextOptimizer, interactions::InteractionHub};
+use super::{context_optimization::ContextOptimizer, host_tools::FileMutationHistory, interactions::InteractionHub};
 use crate::{
-    LlmError, RunId, RunLimits, RunPolicy, StopToken, SubagentProfileRegistry, ToolOutput, ToolRegistry,
-    events::EventDispatcher, interaction::InteractionCallback, subagent::SharedSubagentRunner,
+    ConversationMessage, InteractionId, InteractionReply, InteractionRequest, LlmError, RunId, RunLimits, RunPolicy,
+    StopToken, SubagentProfileRegistry, ToolAuthorizer, ToolExecutionRecord, ToolOutput, ToolRegistry, Usage,
+    basic_tools::background_tools::BackgroundProcesses, events::EventDispatcher, interaction::InteractionCallback,
+    subagent::SharedSubagentRunner,
 };
+use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,14 +28,14 @@ pub(crate) struct RunHost {
     pub interaction_callback: Option<InteractionCallback>,
     pub profiles: Arc<SubagentProfileRegistry>,
     pub subagent_runner: Option<SharedSubagentRunner>,
-    pub authorizer: Option<Arc<dyn crate::ToolAuthorizer>>,
-    pub parent_context: Vec<crate::ConversationMessage>,
+    pub authorizer: Option<Arc<dyn ToolAuthorizer>>,
+    pub parent_context: Vec<ConversationMessage>,
     pub context_optimizer: ContextOptimizer,
     pub(super) state: Mutex<HostState>,
     pub(super) execution: Mutex<()>,
     pub(super) finalized: AtomicBool,
     pub(super) command_execution_active: AtomicBool,
-    pub(super) background_processes: Arc<Mutex<crate::basic_tools::background_tools::BackgroundProcesses>>,
+    pub(super) background_processes: Arc<Mutex<BackgroundProcesses>>,
     pub(super) model_supports_images: AtomicBool,
 }
 #[derive(Default)]
@@ -42,14 +45,14 @@ pub(super) struct HostState {
     pub(super) total_calls: u16,
     pub(super) children: u8,
     pub(super) completed_calls: BTreeMap<String, CompletedToolCall>,
-    pub(super) child_usage: Vec<crate::Usage>,
-    pub(super) tool_records: Vec<crate::ToolExecutionRecord>,
-    pub(super) file_mutations: super::host_tools::FileMutationHistory,
+    pub(super) child_usage: Vec<Usage>,
+    pub(super) tool_records: Vec<ToolExecutionRecord>,
+    pub(super) file_mutations: FileMutationHistory,
 }
 
 pub(super) struct CompletedToolCall {
     pub(super) tool_name: String,
-    pub(super) arguments: serde_json::Value,
+    pub(super) arguments: Value,
     pub(super) output: ToolOutput,
     pub(super) finished_event_was_delivered: bool,
 }
@@ -57,11 +60,11 @@ pub(super) struct CompletedToolCall {
 impl RunHost {
     pub(super) async fn request_user_interaction(
         &self,
-        create_request: impl FnOnce(crate::InteractionId) -> crate::InteractionRequest,
-    ) -> Result<crate::InteractionReply, LlmError> {
+        create_request: impl FnOnce(InteractionId) -> InteractionRequest,
+    ) -> Result<InteractionReply, LlmError> {
         if let Some(callback) = &self.interaction_callback {
             self.stop
-                .await_unless_stopped(callback(create_request(crate::InteractionId(0))))
+                .await_unless_stopped(callback(create_request(InteractionId(0))))
                 .await
         } else {
             self.interactions

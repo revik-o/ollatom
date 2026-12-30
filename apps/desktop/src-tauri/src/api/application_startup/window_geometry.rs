@@ -1,8 +1,8 @@
-use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, Result, WebviewWindow};
 
 const MIN_WINDOW_SIZE: LogicalSize<u32> = LogicalSize::new(800, 600);
 
-pub(super) fn configure_initial_window_geometry(window: &WebviewWindow) -> tauri::Result<()> {
+pub(super) fn configure_initial_window_geometry(window: &WebviewWindow) -> Result<()> {
     window.set_min_size(Some(MIN_WINDOW_SIZE))?;
 
     let monitor = window

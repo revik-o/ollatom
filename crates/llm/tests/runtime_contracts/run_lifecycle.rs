@@ -1,4 +1,7 @@
 use super::*;
+use std::time::Duration;
+use tokio::test as async_test;
+use tokio::{spawn, time::timeout};
 
 #[test]
 fn sending_without_a_tokio_runtime_fails_synchronously() {
@@ -8,7 +11,7 @@ fn sending_without_a_tokio_runtime_fails_synchronously() {
     assert!(matches!(result, Err(LlmError::InvalidRequest(message)) if message.contains("Tokio")));
 }
 
-#[tokio::test]
+#[async_test]
 async fn configured_default_model_and_ordered_events_work() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::Complete);
     let runtime = LlmRuntime::builder()
@@ -35,7 +38,7 @@ async fn configured_default_model_and_ordered_events_work() {
     assert_eq!(sequences, (1..=sequences.len() as u64).collect::<Vec<_>>());
 }
 
-#[tokio::test]
+#[async_test]
 async fn completed_response_preserves_assistant_round_boundaries() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::ReturnMultipleAssistantRounds);
     let runtime = LlmRuntime::builder()
@@ -61,7 +64,7 @@ async fn completed_response_preserves_assistant_round_boundaries() {
     assert_eq!(response.assistant_rounds[1].text, "second round");
 }
 
-#[tokio::test]
+#[async_test]
 async fn cancellation_returns_partial_and_runtime_aliases_chatgpt() {
     let provider = ScriptedProvider::new(BuiltInProvider::ChatGpt, ProviderBehavior::WaitForCancellation);
     let runtime = LlmRuntime::builder()
@@ -81,7 +84,7 @@ async fn cancellation_returns_partial_and_runtime_aliases_chatgpt() {
     assert_eq!(partial_response.provider.as_str(), "chatgpt");
 }
 
-#[tokio::test]
+#[async_test]
 async fn runtime_cancel_and_dropping_a_started_run_both_reach_terminal_cancellation() {
     let provider = ScriptedProvider::new(BuiltInProvider::Ollama, ProviderBehavior::WaitForCancellation);
     let runtime = LlmRuntime::builder()
@@ -108,13 +111,13 @@ async fn runtime_cancel_and_dropping_a_started_run_both_reach_terminal_cancellat
         .send()
         .expect("run should start");
     let mut events = run.take_event_stream().unwrap();
-    let run_task = tokio::spawn(run);
+    let run_task = spawn(run);
     assert!(matches!(
         events.next().await.unwrap().event(),
         Some(RunEvent::ProviderRoundStarted { .. })
     ));
     run_task.abort();
-    let terminal_event = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+    let terminal_event = timeout(Duration::from_secs(1), async {
         while let Some(event) = events.next().await {
             if event.event().is_some_and(RunEvent::is_terminal) {
                 return event.into_event().unwrap();
@@ -127,7 +130,7 @@ async fn runtime_cancel_and_dropping_a_started_run_both_reach_terminal_cancellat
     assert!(matches!(terminal_event, RunEvent::Cancelled));
 }
 
-#[tokio::test]
+#[async_test]
 async fn overall_timeout_stops_the_run_and_is_reported_distinctly() {
     let provider = ScriptedProvider::new(BuiltInProvider::LlamaCpp, ProviderBehavior::WaitForCancellation);
     let runtime = LlmRuntime::builder()
@@ -151,7 +154,7 @@ async fn overall_timeout_stops_the_run_and_is_reported_distinctly() {
     ));
 }
 
-#[tokio::test]
+#[async_test]
 async fn ask_user_can_be_resolved_later_by_the_host() {
     let provider = ScriptedProvider::new(BuiltInProvider::Claude, ProviderBehavior::RequestUserInput);
     let runtime = LlmRuntime::builder()
@@ -166,7 +169,7 @@ async fn ask_user_can_be_resolved_later_by_the_host() {
         .expect("run should start");
     let mut events = run.take_event_stream().unwrap();
     let runtime_for_reply = runtime.clone();
-    let interaction_responder = tokio::spawn(async move {
+    let interaction_responder = spawn(async move {
         while let Some(event) = events.next().await {
             if let Some(RunEvent::InteractionRequested(InteractionRequest::AskUser { id, .. })) = event.event() {
                 runtime_for_reply

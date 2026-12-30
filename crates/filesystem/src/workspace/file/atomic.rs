@@ -2,16 +2,22 @@ use super::super::{
     AtomicCommitHandle, AtomicCommitIdentifier, AtomicCommitStatus, AtomicMetadataPolicy, PreparedAtomicWrite,
     WorkspaceFile, io_error,
 };
-
-use crate::CommitCompletion;
-use crate::FilesystemError;
+#[cfg(windows)]
+use crate::permissions::windows_file_access;
+use crate::{
+    CommitCompletion, FilesystemError, allocate_monotonic_identifier,
+    permissions::restrict_capability_file_to_current_user,
+};
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::OpenOptions;
 use cap_std::fs::OpenOptionsExt;
-use std::ffi::OsString;
-use std::io::Write;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
+use std::{
+    ffi::OsString,
+    io::{ErrorKind, Write},
+    process,
+    sync::{Arc, atomic::AtomicU64},
+};
+use tokio::task::spawn_blocking;
 
 static NEXT_ATOMIC_COMMIT_IDENTIFIER: AtomicU64 = AtomicU64::new(1);
 
@@ -36,7 +42,7 @@ impl WorkspaceFile {
     ) -> Result<PreparedAtomicWrite, FilesystemError> {
         let this = self.clone();
 
-        tokio::task::spawn_blocking(move || this.prepare_atomic_write_blocking(contents, metadata_policy))
+        spawn_blocking(move || this.prepare_atomic_write_blocking(contents, metadata_policy))
             .await
             .map_err(|source| self.operation_task_failed(source))?
     }
@@ -72,20 +78,20 @@ impl WorkspaceFile {
         #[cfg(windows)]
         options
             .access_mode(
-                crate::permissions::windows_file_access::FILE_GENERIC_WRITE
-                    | crate::permissions::windows_file_access::FILE_READ_ATTRIBUTES
-                    | crate::permissions::windows_file_access::READ_CONTROL
-                    | crate::permissions::windows_file_access::WRITE_DAC,
+                windows_file_access::FILE_GENERIC_WRITE
+                    | windows_file_access::FILE_READ_ATTRIBUTES
+                    | windows_file_access::READ_CONTROL
+                    | windows_file_access::WRITE_DAC,
             )
-            .share_mode(crate::permissions::windows_file_access::FILE_SHARE_NONE);
+            .share_mode(windows_file_access::FILE_SHARE_NONE);
 
         let (temporary_name, temporary_file) = loop {
             let identifier = next_atomic_commit_identifier()?.0;
-            let temporary_name = OsString::from(format!(".ollatom-atomic-{}-{identifier}.tmp", std::process::id()));
+            let temporary_name = OsString::from(format!(".ollatom-atomic-{}-{identifier}.tmp", process::id()));
 
             match parent.open_with(&temporary_name, &options) {
                 Ok(file) => break (temporary_name, file),
-                Err(source) if source.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(source) if source.kind() == ErrorKind::AlreadyExists => continue,
                 Err(source) => return Err(io_error(&self.relative_path.0, source)),
             }
         };
@@ -98,7 +104,7 @@ impl WorkspaceFile {
         };
         let mut temporary_file = temporary_file;
 
-        crate::permissions::restrict_capability_file_to_current_user(&mut temporary_file)
+        restrict_capability_file_to_current_user(&mut temporary_file)
             .map_err(|source| io_error(&self.relative_path.0, source))?;
 
         temporary_file
@@ -124,7 +130,7 @@ impl PreparedAtomicWrite {
         let operation_identifier = next_atomic_commit_identifier()?;
         let (completion_sender, completion) = CommitCompletion::channel("atomic commit task disconnected");
 
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let status =
                 match self
                     .parent_directory
@@ -174,7 +180,7 @@ impl AtomicCommitHandle {
 }
 
 fn next_atomic_commit_identifier() -> Result<AtomicCommitIdentifier, FilesystemError> {
-    crate::allocate_monotonic_identifier(&NEXT_ATOMIC_COMMIT_IDENTIFIER)
+    allocate_monotonic_identifier(&NEXT_ATOMIC_COMMIT_IDENTIFIER)
         .map(AtomicCommitIdentifier)
         .ok_or(FilesystemError::AtomicCommitIdentifierExhausted)
 }

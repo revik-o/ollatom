@@ -1,17 +1,20 @@
 use crate::api::application_startup::StartupState;
-use application::{LlmModelSummary, ModelId, ModelReasoningCapabilities, ModelScope, ProviderId};
-use tauri::State;
+use application::{
+    LlmModelSummary, ModelId, ModelReasoningCapabilities, ModelScope, ProviderId, list_models,
+    model_reasoning_capabilities,
+};
+use tauri::{State, command};
 
-#[tauri::command]
+#[command]
 pub(crate) async fn list_local_models(startup: State<'_, StartupState>) -> Result<Vec<LlmModelSummary>, String> {
-    application::list_models(startup.resources().await?.runtime()?, ModelScope::Local).await
+    list_models(startup.resources().await?.runtime()?, ModelScope::Local).await
 }
 
-#[tauri::command]
+#[command]
 pub(crate) async fn get_model_reasoning_capabilities(
     startup: State<'_, StartupState>,
     provider: ProviderId,
     model: ModelId,
 ) -> Result<ModelReasoningCapabilities, String> {
-    application::model_reasoning_capabilities(startup.resources().await?.runtime()?, provider, model).await
+    model_reasoning_capabilities(startup.resources().await?.runtime()?, provider, model).await
 }

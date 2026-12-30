@@ -1,9 +1,11 @@
 use super::{
-    BasicToolConfiguration, BasicToolDomains, command_tool::CommandExecutionTool, filesystem_tools::FilesystemTool,
+    BasicToolConfiguration, BasicToolDomains, background_tools::BackgroundCommandTool,
+    command_tool::CommandExecutionTool, filesystem_tools::FilesystemTool, local_inspection_tool::LocalInspectionTool,
     web_tool::WebSearchTool,
 };
 use crate::{LlmError, ToolRegistry};
-use std::sync::Arc;
+use filesystem::WorkspaceDirectory;
+use std::{fs, sync::Arc};
 
 pub fn register_basic_tools(configuration: BasicToolConfiguration) -> Result<ToolRegistry, LlmError> {
     register_basic_tools_in_domains(Some(configuration), BasicToolDomains::ALL)
@@ -20,9 +22,9 @@ pub fn register_basic_tools_in_domains(
 
         configuration.validate(domains)?;
 
-        std::fs::create_dir_all(&configuration.root_directory)
+        fs::create_dir_all(&configuration.root_directory)
             .map_err(|error| LlmError::InvalidRequest(format!("basic tool root is unavailable: {error}")))?;
-        let workspace_directory = filesystem::WorkspaceDirectory::open_blocking(&configuration.root_directory)
+        let workspace_directory = WorkspaceDirectory::open_blocking(&configuration.root_directory)
             .map_err(|error| LlmError::InvalidRequest(format!("basic tool root is unavailable: {error}")))?;
 
         configuration.root_directory = workspace_directory.canonical_directory_path().to_owned();
@@ -39,11 +41,11 @@ pub fn register_basic_tools_in_domains(
         if domains.contains(BasicToolDomains::COMMAND) {
             registry.register(CommandExecutionTool::new(configuration.clone()))?;
 
-            for background_tool in super::background_tools::BackgroundCommandTool::create_all(configuration.clone()) {
+            for background_tool in BackgroundCommandTool::create_all(configuration.clone()) {
                 registry.register(background_tool)?;
             }
-            
-            registry.register(super::local_inspection_tool::LocalInspectionTool::new())?;
+
+            registry.register(LocalInspectionTool::new())?;
         }
     }
 

@@ -21,5 +21,4 @@ mod state;
 pub use builder::LlmRuntimeBuilder;
 pub use facade::Llm;
 pub use state::LlmRuntime;
-
 pub(crate) use state::{ProviderRegistration, RuntimeState};

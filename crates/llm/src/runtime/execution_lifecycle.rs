@@ -1,5 +1,5 @@
 use super::LlmRuntime;
-use crate::{LlmError, LlmRunOutcome, RunEvent};
+use crate::{LlmError, LlmRunOutcome, RunEvent, RunId};
 
 pub(crate) fn terminal_event_for(result: &Result<LlmRunOutcome, LlmError>) -> RunEvent {
     match result {
@@ -12,11 +12,11 @@ pub(crate) fn terminal_event_for(result: &Result<LlmRunOutcome, LlmError>) -> Ru
 
 pub(crate) struct ActiveRunGuard {
     runtime: Option<LlmRuntime>,
-    run_id: crate::RunId,
+    run_id: RunId,
 }
 
 impl ActiveRunGuard {
-    pub(crate) fn new(runtime: Option<LlmRuntime>, run_id: crate::RunId) -> Self {
+    pub(crate) fn new(runtime: Option<LlmRuntime>, run_id: RunId) -> Self {
         Self { runtime, run_id }
     }
 }

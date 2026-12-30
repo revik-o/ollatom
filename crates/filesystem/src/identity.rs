@@ -1,13 +1,16 @@
-use crate::FilesystemError;
-#[cfg(windows)]
-use crate::workspace::io_error;
+use crate::{FilesystemError, workspace::io_error};
 use cap_fs_ext::MetadataExt;
+use cap_std::fs::File as CapabilityFile;
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::io::{Error, ErrorKind};
-use std::path::Path;
+use std::{fs::File, path::Path};
+#[cfg(windows)]
+use win_file_id::{FileId, get_high_res_file_id};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum FilesystemIdentity {
     Unix {
         device_identifier: u64,
@@ -34,14 +37,9 @@ impl FilesystemIdentity {
         windows_identity(path, metadata)
     }
 
-    pub fn from_open_file(path: &Path, file: &std::fs::File) -> Result<Self, FilesystemError> {
-        let file = cap_std::fs::File::from_std(
-            file.try_clone()
-                .map_err(|source| crate::workspace::io_error(path, source))?,
-        );
-        let metadata = file
-            .metadata()
-            .map_err(|source| crate::workspace::io_error(path, source))?;
+    pub fn from_open_file(path: &Path, file: &File) -> Result<Self, FilesystemError> {
+        let file = CapabilityFile::from_std(file.try_clone().map_err(|source| io_error(path, source))?);
+        let metadata = file.metadata().map_err(|source| io_error(path, source))?;
         Self::from_metadata(path, &metadata)
     }
 }
@@ -51,10 +49,10 @@ fn windows_identity(
     canonical_directory_path: &Path,
     opened_directory_metadata: &impl MetadataExt,
 ) -> Result<FilesystemIdentity, FilesystemError> {
-    let file_identity = win_file_id::get_high_res_file_id(canonical_directory_path)
-        .map_err(|source| io_error(canonical_directory_path, source))?;
+    let file_identity =
+        get_high_res_file_id(canonical_directory_path).map_err(|source| io_error(canonical_directory_path, source))?;
 
-    let win_file_id::FileId::HighRes {
+    let FileId::HighRes {
         volume_serial_number,
         file_id,
     } = file_identity

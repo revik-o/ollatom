@@ -56,7 +56,7 @@ pub(crate) async fn continue_after_tool_round(
         } else {
             let mut text_tool_outputs = tool_outputs.clone();
             let mut screenshot_count = 0_u64;
-            
+
             for tool_output in &mut text_tool_outputs {
                 screenshot_count =
                     screenshot_count.saturating_add(u64::try_from(tool_output.attachments().len()).unwrap_or(u64::MAX));

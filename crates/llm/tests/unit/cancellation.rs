@@ -1,7 +1,8 @@
-use crate::cancellation::*;
-use std::time::Duration;
+use crate::cancellation::{ControlledFutureOutcome, stop_pair};
+use std::{future, time::Duration};
+use tokio::test as async_test;
 
-#[tokio::test]
+#[async_test]
 async fn cancellation_has_priority_over_a_ready_operation() {
     let (stop_token, stop_handle) = stop_pair();
     stop_handle.stop();
@@ -12,11 +13,11 @@ async fn cancellation_has_priority_over_a_ready_operation() {
     );
 }
 
-#[tokio::test]
+#[async_test]
 async fn timeout_is_reported_separately() {
     let (stop_token, _stop_handle) = stop_pair();
     let outcome = stop_token
-        .run_until_cancelled_or_timeout(Duration::ZERO, std::future::pending::<()>())
+        .run_until_cancelled_or_timeout(Duration::ZERO, future::pending::<()>())
         .await;
 
     assert_eq!(outcome, ControlledFutureOutcome::TimedOut);

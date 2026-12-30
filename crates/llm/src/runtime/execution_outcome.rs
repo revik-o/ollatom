@@ -1,6 +1,6 @@
 use crate::{
-    FailedRun, LlmError, LlmRunOutcome, PartialResponse, ProviderRunOutcome, ToolExecutionRecord, Usage,
-    events::EventDispatcher,
+    FailedRun, LlmError, LlmRunOutcome, ModelId, PartialResponse, ProviderId, ProviderRunOutcome, ToolExecutionRecord,
+    Usage, events::EventDispatcher,
 };
 
 pub(super) struct HostResults {
@@ -36,8 +36,8 @@ pub(super) fn attach_host_results(
 
 pub(super) async fn cancelled_outcome(
     provider_result: Result<ProviderRunOutcome, LlmError>,
-    provider_id: crate::ProviderId,
-    model_id: crate::ModelId,
+    provider_id: ProviderId,
+    model_id: ModelId,
     event_dispatcher: &EventDispatcher,
     host_results: HostResults,
 ) -> LlmRunOutcome {
@@ -67,8 +67,8 @@ pub(super) async fn cancelled_outcome(
 
 pub(super) async fn failed_outcome(
     error: LlmError,
-    provider_id: crate::ProviderId,
-    model_id: crate::ModelId,
+    provider_id: ProviderId,
+    model_id: ModelId,
     event_dispatcher: &EventDispatcher,
     host_results: HostResults,
     provider_outcome: Option<ProviderRunOutcome>,
@@ -110,7 +110,7 @@ pub(super) async fn failed_outcome(
     })
 }
 
-pub(super) fn empty_cancelled_outcome(provider_id: crate::ProviderId, model_id: crate::ModelId) -> LlmRunOutcome {
+pub(super) fn empty_cancelled_outcome(provider_id: ProviderId, model_id: ModelId) -> LlmRunOutcome {
     LlmRunOutcome::Cancelled(PartialResponse {
         provider: provider_id,
         model: model_id,
@@ -122,8 +122,8 @@ pub(super) fn empty_cancelled_outcome(provider_id: crate::ProviderId, model_id: 
 
 pub(super) fn validate_identity(
     outcome: &ProviderRunOutcome,
-    provider: &crate::ProviderId,
-    model: &crate::ModelId,
+    provider: &ProviderId,
+    model: &ModelId,
 ) -> Result<(), LlmError> {
     let (actual_provider, actual_model) = match outcome {
         ProviderRunOutcome::Completed(response) => (&response.provider, &response.model),

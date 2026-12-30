@@ -1,6 +1,6 @@
 use super::content::{NativeFunctionCall, NativeToolCall, ToolArgumentAssembly};
-use llm::{LlmError, ToolCall};
-use serde_json::{Map, Value};
+use llm::{LlmError, RunId, ToolCall};
+use serde_json::{Map, Value, from_str};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn merge_native_tool_calls(
@@ -73,7 +73,7 @@ fn merge_arguments(current: &mut ToolArgumentAssembly, next: ToolArgumentAssembl
 
 pub(super) fn normalize_tool_call(
     native_tool_call: NativeToolCall,
-    run_identifier: llm::RunId,
+    run_identifier: RunId,
     round_number: u16,
     call_index: usize,
     observed_call_identifiers: &mut BTreeSet<String>,
@@ -104,8 +104,9 @@ pub(super) fn normalize_tool_call(
     observed_call_identifiers.insert(tool_call_identifier.clone());
 
     let tool_arguments = match native_tool_call.function.arguments {
-        ToolArgumentAssembly::StringFragments(arguments) => serde_json::from_str(&arguments)
-            .map_err(|_| LlmError::InvalidToolArguments(native_tool_call.function.name.clone()))?,
+        ToolArgumentAssembly::StringFragments(arguments) => {
+            from_str(&arguments).map_err(|_| LlmError::InvalidToolArguments(native_tool_call.function.name.clone()))?
+        }
         ToolArgumentAssembly::CompleteObject(arguments) => Value::Object(arguments),
         ToolArgumentAssembly::Uninitialized => Value::Object(Map::new()),
     };
