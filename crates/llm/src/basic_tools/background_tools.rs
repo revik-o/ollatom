@@ -55,11 +55,26 @@ impl BackgroundCommandTool {
         let definition = match operation {
             CommandBasicTool::StartBackgroundCommand => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Start an authorized long-running command in the workspace. Pass each argument separately. Returns a process ID and detected local URLs. Stop the process when finished.",
+                "Start an authorized long-running server command in the workspace (e.g. program: \"npm\", arguments: [\"run\", \"dev\", \"--\", \"--host\", \"127.0.0.1\", \"--port\", \"5173\", \"--strictPort\"]). Pass each argument separately without repeating program. Returns a process_id and detected local URLs. Always call stop_background_command before finishing.",
                 json!({
-                    "program": {"type": "string", "minLength": 1},
-                    "arguments": {"type": "array", "items": {"type": "string"}, "default": []},
-                    "ready_timeout_ms": {"type": "integer", "minimum": 0, "maximum": MAXIMUM_READINESS_TIMEOUT_MILLISECONDS, "default": DEFAULT_READINESS_TIMEOUT_MILLISECONDS}
+                    "program": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Single executable name only (no spaces), e.g. \"npm\"."
+                    },
+                    "arguments": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Separate array elements for each argument without repeating program.",
+                        "default": []
+                    },
+                    "ready_timeout_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MAXIMUM_READINESS_TIMEOUT_MILLISECONDS,
+                        "default": DEFAULT_READINESS_TIMEOUT_MILLISECONDS,
+                        "description": "Maximum milliseconds to wait for the server to listen on an authorized local port."
+                    }
                 }),
                 &["program"],
             ),
@@ -67,12 +82,18 @@ impl BackgroundCommandTool {
                 let description = if operation == CommandBasicTool::StopBackgroundCommand {
                     "Stop a background process started during this run and return its final logs."
                 } else {
-                    "Read recent logs and status of a background process started during this run."
+                    "Read recent stdout/stderr logs and running status of a background process started during this run."
                 };
                 tool_support::create_tool_definition(
                     operation.as_str(),
                     description,
-                    json!({"process_id": {"type": "string", "minLength": 1}}),
+                    json!({
+                        "process_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The process_id returned by start_background_command, e.g. \"bg_1\"."
+                        }
+                    }),
                     &["process_id"],
                 )
             }

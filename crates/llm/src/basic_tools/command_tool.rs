@@ -19,13 +19,17 @@ impl CommandExecutionTool {
             configuration,
             definition: tool_support::create_tool_definition(
                 CommandBasicTool::ExecuteCommand.as_str(),
-                "Run a non-interactive command in the configured working directory. Pass each argument as a separate array element without repeating program (for example, program: npm, arguments: [run, build]).",
+                "Run a single authorized, non-interactive command in the workspace root (no shell operators like &&, |, or cd). Do NOT use this for ls, cat, find, grep, mkdir, mv, or rm—use the dedicated filesystem tools instead. Pass each argument as a separate array element without repeating program (e.g. program: \"npm\", arguments: [\"run\", \"build\"]).",
                 json!({
-                    "program": {"type": "string", "minLength": 1, "description": "Executable name or path only, such as npm."},
+                    "program": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Single executable name only (no spaces or arguments), e.g. \"npm\" or \"cargo\"."
+                    },
                     "arguments": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Separate array elements for each argument. For npm run build, use [\"run\", \"build\"] with program npm.",
+                        "description": "Separate array elements for each argument without repeating program, e.g. [\"install\"] or [\"run\", \"build\"].",
                         "default": []
                     }
                 }),

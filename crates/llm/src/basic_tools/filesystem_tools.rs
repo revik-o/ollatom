@@ -24,50 +24,110 @@ impl FilesystemTool {
         let definition = match operation {
             FilesystemBasicTool::ListFiles => tool_support::create_tool_definition(
                 operation.as_str(),
-                "List files beneath the configured working directory.",
+                "Recursively list all regular files in the workspace as relative paths (sorted). Excluded directories (such as node_modules) and empty directories are omitted. Use this instead of ls or find.",
                 json!({}),
                 &[],
             ),
             FilesystemBasicTool::ReadFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Read a UTF-8 file by a relative path.",
-                json!({"path": {"type": "string", "minLength": 1}}),
+                "Read a UTF-8 file from the workspace. Use this instead of cat or head.",
+                json!({
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Relative file path inside the workspace, e.g. src/App.tsx (no leading / or ..)."
+                    }
+                }),
                 &["path"],
             ),
             FilesystemBasicTool::WriteFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Atomically write UTF-8 content to a relative path. Missing parent directories are created automatically.",
-                json!({"path": {"type": "string", "minLength": 1}, "content": {"type": "string"}}),
+                "Atomically create or overwrite a UTF-8 file in the workspace. Missing parent directories are created automatically. Use for new files or full rewrites.",
+                json!({
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Relative file path inside the workspace, e.g. src/components/TodoItem.tsx (no leading / or ..)."
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Full UTF-8 text content to write to the file."
+                    }
+                }),
                 &["path", "content"],
             ),
             FilesystemBasicTool::EditFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Replace one exact, unique snippet in an existing UTF-8 file. Use the smallest unique old_text snippet (usually 3–15 lines) from read_file or search_files. Never pass the entire file in old_text. Use write_file directly when replacing most or all of a file.",
-                json!({"path": {"type": "string", "minLength": 1}, "old_text": {"type": "string", "minLength": 1}, "new_text": {"type": "string"}}),
+                "Replace one exact, unique snippet in an existing UTF-8 file. Use the smallest unique old_text snippet (usually 3–15 lines) copied from read_file or search_files. Never pass the entire file in old_text; use write_file when replacing most or all of a file.",
+                json!({
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Relative path to an existing UTF-8 file in the workspace, e.g. src/App.tsx."
+                    },
+                    "old_text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Exact existing snippet (3–15 lines) that appears once in the file."
+                    },
+                    "new_text": {
+                        "type": "string",
+                        "description": "Replacement text for old_text."
+                    }
+                }),
                 &["path", "old_text", "new_text"],
             ),
             FilesystemBasicTool::SearchFiles => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Search workspace UTF-8 files for literal text, returning bounded matching lines and relative paths.",
-                json!({"query": {"type": "string", "minLength": 1}}),
+                "Search workspace UTF-8 files for literal text, returning matching relative paths and lines. Use this instead of grep or rg.",
+                json!({
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Exact literal text to search for across workspace files."
+                    }
+                }),
                 &["query"],
             ),
             FilesystemBasicTool::CreateDirectory => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Create a directory and missing parents by a relative path.",
-                json!({"path": {"type": "string", "minLength": 1}}),
+                "Create a directory and any missing parents in the workspace. Use this instead of mkdir.",
+                json!({
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Relative directory path inside the workspace, e.g. src/components (no leading / or ..)."
+                    }
+                }),
                 &["path"],
             ),
             FilesystemBasicTool::RenamePath => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Rename a file or directory using relative paths.",
-                json!({"source": {"type": "string", "minLength": 1}, "destination": {"type": "string", "minLength": 1}}),
+                "Rename or move a file or directory within the workspace. Use this instead of mv.",
+                json!({
+                    "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Existing relative path inside the workspace."
+                    },
+                    "destination": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "New relative path inside the workspace (must not already exist)."
+                    }
+                }),
                 &["source", "destination"],
             ),
             FilesystemBasicTool::DeletePath => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Delete a file or directory by a relative path.",
-                json!({"path": {"type": "string", "minLength": 1}}),
+                "Delete a file or directory inside the workspace. Use this instead of rm.",
+                json!({
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Relative path to the file or directory to delete inside the workspace."
+                    }
+                }),
                 &["path"],
             ),
         };

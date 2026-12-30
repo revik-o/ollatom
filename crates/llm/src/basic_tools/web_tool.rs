@@ -16,8 +16,14 @@ impl WebSearchTool {
         Self {
             definition: tool_support::create_tool_definition(
                 WebBasicTool::WebSearch.as_str(),
-                "Search Google and return filtered response text.",
-                json!({"query": {"type": "string", "minLength": 1}}),
+                "Search the web via Google and return extracted plain text results.",
+                json!({
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Search query keywords."
+                    }
+                }),
                 &["query"],
             ),
         }

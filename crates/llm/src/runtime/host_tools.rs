@@ -297,7 +297,7 @@ fn append_authorized_commands(message: &mut String, patterns: &[crate::CommandPa
 
     for pattern in patterns {
         message.push_str(separator);
-    
+
         if pattern.source().len() > remaining_bytes {
             message.push('…');
             break;

@@ -16,11 +16,26 @@ impl LocalInspectionTool {
         Self {
             definition: tool_support::create_tool_definition(
                 CommandBasicTool::InspectLocalUrl.as_str(),
-                "Inspect an explicitly authorized local HTTP application. Pass the loopback URL with its port. Optionally click the first visible element with the supplied exact text. Returns rendered page details and a screenshot when available, or HTTP status and a bounded response excerpt.",
+                "Inspect an explicitly authorized local HTTP application in a headless browser (or HTTP fallback). Returns HTTP status, visible text, console/page errors, and a screenshot when available.",
                 json!({
-                    "url": {"type": "string", "minLength": 1},
-                    "wait_ms": {"type": "integer", "minimum": 0, "maximum": 5000, "default": 1000},
-                    "click_text": {"type": "string", "minLength": 1, "maxLength": 256}
+                    "url": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Authorized loopback URL with port, e.g. \"http://127.0.0.1:5173/\"."
+                    },
+                    "wait_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5000,
+                        "default": 1000,
+                        "description": "Milliseconds to wait after page load before capturing text and screenshot."
+                    },
+                    "click_text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "description": "Optional exact visible text of an element to click before capturing the resulting state."
+                    }
                 }),
                 &["url"],
             ),
