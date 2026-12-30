@@ -108,6 +108,7 @@ fn negotiate_local_runtime_options(
         context_size,
         evaluation_batch_size,
         threads,
+        gpu_usage_percentage,
         keep_alive_seconds,
         required_phase,
     } = &mut options.local;
@@ -134,6 +135,7 @@ fn negotiate_local_runtime_options(
     negotiate!(context_size);
     negotiate!(evaluation_batch_size);
     negotiate!(threads);
+    negotiate!(gpu_usage_percentage);
     negotiate!(keep_alive_seconds);
     Ok(())
 }

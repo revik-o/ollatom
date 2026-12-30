@@ -102,6 +102,16 @@ fn validate_local_runtime_options(options: &LlmOptions) -> Result<(), LlmError> 
         ));
     }
 
+    if options
+        .local
+        .gpu_usage_percentage
+        .is_some_and(|percentage| percentage > 100)
+    {
+        return Err(LlmError::InvalidRequest(
+            "gpu_usage_percentage must be between 0 and 100".into(),
+        ));
+    }
+
     Ok(())
 }
 

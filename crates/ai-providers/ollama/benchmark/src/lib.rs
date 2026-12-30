@@ -84,7 +84,7 @@ pub async fn run_stage(configuration: StageConfiguration) -> BenchmarkResult<()>
         .provider_with_default(provider, configuration.model.clone())
         .tools(tool_registry)
         .build()?;
-    let mut logger = StageLogger::open(log_path).await?;
+    let mut logger = StageLogger::open(log_path, configuration.json_stdout).await?;
 
     logger
         .write(&json!({"kind": "stage_started", "model": configuration.model, "workspace": workspace_path, "options": configuration.options, "max_rounds": configuration.max_rounds}))

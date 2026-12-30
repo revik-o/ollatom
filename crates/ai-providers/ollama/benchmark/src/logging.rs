@@ -5,10 +5,18 @@ use std::{
 };
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ConsoleStreamSection {
+    Thinking,
+    Assistant,
+}
+
 pub(crate) struct StageLogger {
     file: tokio::fs::File,
     output: tokio::io::Stdout,
     stdout_available: bool,
+    json_stdout: bool,
+    active_stream_section: Option<ConsoleStreamSection>,
     screenshot_directory: PathBuf,
     stage_name: String,
     current_round: u16,
@@ -38,7 +46,7 @@ pub(crate) async fn resolve_log_path(path: &Path, workspace: &Path) -> io::Resul
 }
 
 impl StageLogger {
-    pub(crate) async fn open(path: PathBuf) -> io::Result<Self> {
+    pub(crate) async fn open(path: PathBuf, json_stdout: bool) -> io::Result<Self> {
         let screenshot_directory = path
             .parent()
             .ok_or_else(|| io::Error::other("stage log parent is missing"))?
@@ -60,6 +68,8 @@ impl StageLogger {
             file: tokio::fs::File::from_std(file),
             output: tokio::io::stdout(),
             stdout_available: true,
+            json_stdout,
+            active_stream_section: None,
             screenshot_directory,
             stage_name,
             current_round: 0,
@@ -110,14 +120,51 @@ impl StageLogger {
         write_line(&mut self.file, &line).await?;
 
         if self.stdout_available {
-            match write_line(&mut self.output, &line).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => self.stdout_available = false,
-                Err(error) => return Err(error),
-            }
+            self.write_console(&serialized_value, &line).await?;
         }
 
         Ok(())
+    }
+
+    async fn write_console(&mut self, serialized_value: &serde_json::Value, raw_json_line: &[u8]) -> io::Result<()> {
+        if self.json_stdout {
+            return self.write_stdout_bytes(raw_json_line).await;
+        }
+
+        if let Some((section, delta_text)) = extract_console_stream_delta(serialized_value) {
+            if self.active_stream_section != Some(section) {
+                if self.active_stream_section.is_some() {
+                    self.write_stdout_bytes(b"\x1b[0m\n").await?;
+                }
+                
+                let section_header: &[u8] = match section {
+                    ConsoleStreamSection::Thinking => b"\n\x1b[2m[thinking]\n",
+                    ConsoleStreamSection::Assistant => b"\n\x1b[1;36m[assistant]\x1b[0m\n",
+                };
+                
+                self.write_stdout_bytes(section_header).await?;
+                self.active_stream_section = Some(section);
+            }
+
+            return self.write_stdout_bytes(delta_text.as_bytes()).await;
+        }
+
+        if self.active_stream_section.take().is_some() {
+            self.write_stdout_bytes(b"\x1b[0m\n").await?;
+        }
+
+        self.write_stdout_bytes(raw_json_line).await
+    }
+
+    async fn write_stdout_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
+        match write_line(&mut self.output, bytes).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+                self.stdout_available = false;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
     async fn externalize_tool_attachments(&mut self, tool_output: &mut serde_json::Value) -> io::Result<()> {
         let Some(call_identifier) = tool_output["call_id"].as_str().map(str::to_owned) else {
@@ -196,6 +243,24 @@ impl StageLogger {
             "media_type": attachment.media_type,
             "bytes": attachment.data.len(),
         }))
+    }
+}
+
+fn extract_console_stream_delta(serialized_value: &serde_json::Value) -> Option<(ConsoleStreamSection, &str)> {
+    let kind = serialized_value.get("kind")?.as_str()?;
+    
+    if !matches!(kind, "event" | "coalesced_delta") {
+        return None;
+    }
+
+    let event = serialized_value.get("data")?.get("event")?;
+    let event_type = event.get("type")?.as_str()?;
+    let delta_text = event.get("data")?.as_str()?;
+
+    match event_type {
+        "reasoning_summary_delta" => Some((ConsoleStreamSection::Thinking, delta_text)),
+        "response_delta" => Some((ConsoleStreamSection::Assistant, delta_text)),
+        _ => None,
     }
 }
 

@@ -62,6 +62,12 @@ pub(crate) fn build_options(request: &ProviderRunRequest, model_details: &Value)
         native_options.insert("num_thread".into(), json!(value));
     }
 
+    if let Some(gpu_usage_percentage) = options.local.gpu_usage_percentage
+        && let Some(native_gpu_layers) = resolve_native_gpu_layers(model_details, gpu_usage_percentage)
+    {
+        native_options.insert("num_gpu".into(), json!(native_gpu_layers));
+    }
+
     let mut unsupported = |key: String, warning: &str| -> Result<(), LlmError> {
         if options.handling == OptionHandlingMode::Strict {
             return Err(LlmError::UnsupportedOption(key));
@@ -109,6 +115,28 @@ pub(crate) fn build_options(request: &ProviderRunRequest, model_details: &Value)
         omit_thinking_history: catalog.omit_thinking_history(&request.model),
         warnings,
     })
+}
+
+fn resolve_native_gpu_layers(model_details: &Value, gpu_usage_percentage: u8) -> Option<u32> {
+    if gpu_usage_percentage == 0 {
+        return Some(0);
+    }
+
+    let total_block_count = model_details
+        .get("model_info")
+        .and_then(|model_info| crate::metadata_values::model_info_value(model_info, "block_count"))
+        .and_then(Value::as_u64)?;
+
+    if total_block_count == 0 {
+        return None;
+    }
+
+    let scaled_layers = total_block_count
+        .saturating_mul(u64::from(gpu_usage_percentage))
+        .checked_div(100)?
+        .max(1);
+
+    u32::try_from(scaled_layers).ok()
 }
 
 fn configure_native_context_overflow(request: &ProviderRunRequest, native_options: &mut Map<String, Value>) {

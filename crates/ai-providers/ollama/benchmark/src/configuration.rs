@@ -7,6 +7,9 @@ pub const HELP: &str =
     "Usage: ollama-benchmark --workspace DIR --prompt FILE --system-prompt FILE --log FILE [--model ID]
 Options:
   --num-ctx TOKENS                  Runtime context size (default 16384)
+  --cpu-usage-percent PERCENT       Target CPU thread percentage 1-100 (default 90)
+  --gpu-usage-percent PERCENT       Target GPU layer percentage 0-100 (default 90)
+  --json-stdout                     Emit raw JSONL to stdout instead of formatted thinking/assistant text
   --optimize-context                Enable context compaction (default)
   --no-optimize-context             Disable context compaction
   --reasoning MODE                  auto, enabled, disabled, or a model-supported level (default auto)
@@ -57,6 +60,7 @@ pub struct StageConfiguration {
     pub clear_paths: Vec<PathBuf>,
     pub required_files: Vec<PathBuf>,
     pub expected_text: Option<String>,
+    pub json_stdout: bool,
 }
 
 impl StageConfiguration {
@@ -76,6 +80,8 @@ impl StageConfiguration {
         let mut max_rounds = 32;
 
         options.local.context_size = Some(16_384);
+        options.local.threads = threads_for_cpu_usage_percentage(90);
+        options.local.gpu_usage_percentage = Some(90);
 
         let mut command_patterns = Vec::new();
         let mut command_options = SandboxedCommandOptions::new();
@@ -89,6 +95,7 @@ impl StageConfiguration {
         let mut no_tools = false;
         let mut read_only_files = false;
         let mut enable_live_verification = false;
+        let mut json_stdout = false;
         let mut authorized_local_ports = std::collections::BTreeSet::new();
 
         while let Some(argument) = arguments.next() {
@@ -119,6 +126,10 @@ impl StageConfiguration {
                     command_options = command_options.network_policy(SandboxNetworkPolicy::Allowed);
                     continue;
                 }
+                "--json-stdout" => {
+                    json_stdout = true;
+                    continue;
+                }
                 _ => {}
             }
 
@@ -131,6 +142,24 @@ impl StageConfiguration {
                 "--log" => log = Some(PathBuf::from(value)),
                 "--model" => model = Some(utf8_value(value, &flag)?),
                 "--num-ctx" => options.local.context_size = Some(utf8_value(value, &flag)?.parse()?),
+                "--cpu-usage-percent" => {
+                    let percentage: u8 = utf8_value(value, &flag)?.parse()?;
+
+                    if percentage == 0 || percentage > 100 {
+                        return Err("--cpu-usage-percent must be between 1 and 100".into());
+                    }
+                    
+                    options.local.threads = threads_for_cpu_usage_percentage(percentage);
+                }
+                "--gpu-usage-percent" => {
+                    let percentage: u8 = utf8_value(value, &flag)?.parse()?;
+                    
+                    if percentage > 100 {
+                        return Err("--gpu-usage-percent must be between 0 and 100".into());
+                    }
+                    
+                    options.local.gpu_usage_percentage = Some(percentage);
+                }
                 "--max-rounds" => {
                     max_rounds = utf8_value(value, &flag)?.parse()?;
 
@@ -237,8 +266,18 @@ impl StageConfiguration {
             clear_paths,
             required_files,
             expected_text,
+            json_stdout,
         })
     }
+}
+
+fn threads_for_cpu_usage_percentage(percentage: u8) -> Option<u32> {
+    let available_threads = std::thread::available_parallelism().ok()?.get();
+    let scaled_threads = available_threads
+        .saturating_mul(usize::from(percentage))
+        .checked_div(100)?
+        .max(1);
+    u32::try_from(scaled_threads).ok().or(Some(u32::MAX))
 }
 
 fn utf8_value(value: OsString, option: &str) -> BenchmarkResult<String> {

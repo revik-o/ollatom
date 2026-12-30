@@ -241,7 +241,7 @@ main() {
 
         if ! "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
             --system-prompt "$script_directory/prompts/system.md" --log "$logs/stage-$stage.jsonl" \
-            --model "$model_identifier" --sampling precise --exclude-directory node_modules --exclude-directory dist \
+            --model "$model_identifier" --sampling precise --exclude-directory node_modules \
             "${toolchain_options[@]}" "${stage_options[@]}"; then
             echo "Stage $stage failed; inspect $logs/stage-$stage.jsonl" >&2
             return 1

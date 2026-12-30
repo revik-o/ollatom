@@ -17,7 +17,7 @@ async fn log_path_must_be_outside_workspace() {
     let log = resolve_log_path(&fixture.path().join("stage.jsonl"), &workspace)
         .await
         .unwrap();
-    let mut logger = StageLogger::open(log.clone()).await.unwrap();
+    let mut logger = StageLogger::open(log.clone(), false).await.unwrap();
     logger
         .write(&serde_json::json!({"kind": "event", "text": "line\nline"}))
         .await
@@ -36,7 +36,7 @@ async fn log_path_must_be_outside_workspace() {
 async fn screenshot_artifacts_are_saved_once_without_inline_image_bytes() {
     let fixture = tempfile::tempdir().unwrap();
     let log_path = fixture.path().join("stage-3.jsonl");
-    let mut logger = StageLogger::open(log_path.clone()).await.unwrap();
+    let mut logger = StageLogger::open(log_path.clone(), false).await.unwrap();
     let tool_output = llm::ToolOutput::success_with_attachments(
         "inspection",
         serde_json::json!({"mode":"visual"}),

@@ -177,6 +177,7 @@ pub struct LocalRuntimeOptions {
     pub context_size: Option<u32>,
     pub evaluation_batch_size: Option<u32>,
     pub threads: Option<u32>,
+    pub gpu_usage_percentage: Option<u8>,
     pub keep_alive_seconds: Option<u64>,
     pub required_phase: Option<LocalOptionPhase>,
 }
@@ -233,5 +234,10 @@ pub const GENERATION_OPTION_KEYS: [&str; 7] = [
     "repeat_penalty",
     "stop_sequences",
 ];
-pub const LOCAL_RUNTIME_OPTION_KEYS: [&str; 4] =
-    ["context_size", "evaluation_batch_size", "threads", "keep_alive_seconds"];
+pub const LOCAL_RUNTIME_OPTION_KEYS: [&str; 5] = [
+    "context_size",
+    "evaluation_batch_size",
+    "threads",
+    "gpu_usage_percentage",
+    "keep_alive_seconds",
+];

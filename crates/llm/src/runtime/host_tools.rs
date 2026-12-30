@@ -134,7 +134,7 @@ impl RunHost {
             Some(authorization_grant) => authorization_grant,
             None => {
                 return self
-                    .finish_tool_failure(&tool_call, denied_tool_failure(&tool_plan))
+                    .finish_tool_failure(&tool_call, self.denied_tool_failure(&tool_plan))
                     .await;
             }
         };
@@ -280,26 +280,44 @@ impl Drop for CommandExecutionGuard<'_> {
     }
 }
 
-fn denied_tool_failure(plan: &ToolPlan) -> ToolFailure {
-    for capability in &plan.required_capabilities {
-        if let RequiredCapability::Command { program, arguments } = capability {
-            let mut message = format!(
-                "not authorized: command {}",
-                crate::policy_matching::normalize_command(program, arguments)
-            );
+impl RunHost {
+    fn denied_tool_failure(&self, plan: &ToolPlan) -> ToolFailure {
+        for capability in &plan.required_capabilities {
+            if let RequiredCapability::Command { program, arguments } = capability {
+                let mut message = format!(
+                    "not authorized: command {}",
+                    crate::policy_matching::normalize_command(program, arguments)
+                );
 
-            if arguments
-                .iter()
-                .any(|argument| argument == program || argument.contains(char::is_whitespace))
-            {
-                message.push_str(". Pass each argument separately without repeating program; for npm run build, use program: npm, arguments: [run, build]. Keep spaces inside a single argument only when they are part of that argument.");
+                if program.contains(char::is_whitespace)
+                    || arguments
+                        .iter()
+                        .any(|argument| argument == program || argument.contains(char::is_whitespace))
+                {
+                    message.push_str(". Pass a single executable name in program and each argument separately without repeating program; for npm run build, use program: npm, arguments: [run, build]. Keep spaces inside a single argument only when they are part of that argument.");
+                }
+
+                let alternative_tools = self
+                    .selected_tools
+                    .iter()
+                    .filter(|tool_name| tool_name.as_str() != plan.call.name)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+
+                if !alternative_tools.is_empty() {
+                    message.push_str(". Do not retry denied shell commands; use dedicated tools instead (available tools: ");
+                    message.push_str(&alternative_tools.join(", "));
+                    message.push(')');
+                } else {
+                    message.push_str(". Do not retry denied commands; only explicitly authorized commands are permitted");
+                }
+
+                return ToolFailure::Denied(message);
             }
-            
-            return ToolFailure::Denied(message);
         }
-    }
 
-    ToolFailure::Denied("not authorized".into())
+        ToolFailure::Denied("not authorized".into())
+    }
 }
 
 #[derive(Default)]
