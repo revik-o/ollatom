@@ -36,7 +36,7 @@ impl FilesystemTool {
             ),
             FilesystemBasicTool::WriteFile => tool_support::create_tool_definition(
                 operation.as_str(),
-                "Atomically write UTF-8 content to a relative path. The parent directory must already exist; use create_directory first if needed.",
+                "Atomically write UTF-8 content to a relative path. Missing parent directories are created automatically.",
                 json!({"path": {"type": "string", "minLength": 1}, "content": {"type": "string"}}),
                 &["path", "content"],
             ),

@@ -12,6 +12,7 @@ fn fluent_request_builder_accepts_the_complete_developer_surface() {
         .sampling(SamplingProfile::Precise)
         .temperature(0.35)
         .min_p(0.05)
+        .presence_penalty(1.0)
         .trusted_folders(["/tmp/work"])
         .trusted_commands(["cargo test(?: .*)?"])
         .allowed(ALL_FILESYSTEM_ACCESS | ALL_USER_COMMANDS)
@@ -37,9 +38,11 @@ fn generation_options_serialize_with_the_public_field_names() {
         diversity_threshold: Some(0.9),
         min_probability: Some(0.05),
         repeat_penalty: Some(1.1),
+        presence_penalty: Some(-0.5),
         stop_sequences: Some(vec!["END".into()]),
     };
     let serialized = to_value(options).unwrap();
+    assert_eq!(serialized["presence_penalty"], json!(-0.5));
     assert_eq!(serialized["profile"], json!("precise"));
     assert_eq!(serialized["max_token_choices"], json!(40));
     let serialized_diversity_threshold = serialized["diversity_threshold"].as_f64().unwrap();

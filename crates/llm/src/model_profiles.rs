@@ -28,6 +28,7 @@ pub struct SamplingParameters {
     #[serde(rename = "min_p")]
     pub min_probability: Option<f32>,
     pub repeat_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
 }
 
 impl SamplingParameters {
@@ -38,6 +39,7 @@ impl SamplingParameters {
             max_token_choices: self.max_token_choices,
             min_probability: self.min_probability,
             repeat_penalty: self.repeat_penalty,
+            presence_penalty: self.presence_penalty,
             ..GenerationOptions::default()
         })
     }
@@ -48,6 +50,7 @@ impl SamplingParameters {
         self.max_token_choices = generation.max_token_choices.or(self.max_token_choices);
         self.min_probability = generation.min_probability.or(self.min_probability);
         self.repeat_penalty = generation.repeat_penalty.or(self.repeat_penalty);
+        self.presence_penalty = generation.presence_penalty.or(self.presence_penalty);
     }
 }
 

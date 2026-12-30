@@ -243,6 +243,7 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
         "max_token_choices",
         "min_probability",
         "repeat_penalty",
+        "presence_penalty",
     ] {
         capabilities
             .generation_options
@@ -274,15 +275,24 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
         }
     );
 
-    let result = runtime
-        .request(BuiltInProvider::Claude)
-        .sampling(SamplingProfile::Precise)
-        .temperature(0.35)
-        .user_message("strict override")
-        .send()
-        .unwrap()
-        .await;
-    assert!(matches!(result, Err(LlmError::UnsupportedOption(option)) if option == "temperature"));
+    for (request, expected_option) in [
+        (
+            runtime.request(BuiltInProvider::Claude).temperature(0.35),
+            "temperature",
+        ),
+        (
+            runtime.request(BuiltInProvider::Claude).presence_penalty(1.0),
+            "presence_penalty",
+        ),
+    ] {
+        let result = request
+            .sampling(SamplingProfile::Precise)
+            .user_message("strict override")
+            .send()
+            .unwrap()
+            .await;
+        assert!(matches!(result, Err(LlmError::UnsupportedOption(option)) if option == expected_option));
+    }
 
     let mut run = runtime
         .request(BuiltInProvider::Claude)
@@ -293,6 +303,7 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
         .sampling(SamplingProfile::Creative)
         .temperature(0.35)
         .min_p(0.05)
+        .presence_penalty(-2.0)
         .reasoning(ReasoningMode::Level {
             level: ReasoningLevel::new("high").unwrap(),
         })
@@ -309,6 +320,7 @@ async fn sampling_profiles_stay_soft_while_explicit_overrides_are_negotiated() {
     }
     assert!(warnings.iter().any(|message| message.contains("temperature")));
     assert!(warnings.iter().any(|message| message.contains("min_probability")));
+    assert!(warnings.iter().any(|message| message.contains("presence_penalty")));
     let recorded_requests = provider.recorded_requests.lock().unwrap();
     let request = recorded_requests.last().unwrap();
     assert_eq!(

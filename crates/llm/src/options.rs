@@ -160,6 +160,7 @@ pub struct GenerationOptions {
     pub diversity_threshold: Option<f32>,
     pub min_probability: Option<f32>,
     pub repeat_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
     pub stop_sequences: Option<Vec<String>>,
 }
 
@@ -224,13 +225,14 @@ impl TransportOptions {
     }
 }
 
-pub const GENERATION_OPTION_KEYS: [&str; 7] = [
+pub const GENERATION_OPTION_KEYS: [&str; 8] = [
     "max_output_tokens",
     "temperature",
     "diversity_threshold",
     "max_token_choices",
     "min_probability",
     "repeat_penalty",
+    "presence_penalty",
     "stop_sequences",
 ];
 pub const LOCAL_RUNTIME_OPTION_KEYS: [&str; 5] = [

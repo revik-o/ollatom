@@ -54,6 +54,25 @@ fn priority_then_matching_prefix_length_and_family_name_define_resolution_order(
 }
 
 #[test]
+fn precise_bonsai_thinking_penalties_allow_explicit_overrides() {
+    let catalog = ModelProfileCatalog::built_in().unwrap();
+    let model_id = model("bonsai-2:4b");
+    let mut options = generation(SamplingProfile::Precise);
+    let thinking = catalog.resolve(&model_id, true, &options);
+    assert_eq!(thinking.presence_penalty, Some(1.0));
+    assert_eq!(thinking.repeat_penalty, Some(1.05));
+    assert_eq!(catalog.resolve(&model_id, false, &options).presence_penalty, None);
+
+    for presence_penalty in [-0.5, 0.0] {
+        options.presence_penalty = Some(presence_penalty);
+        assert_eq!(
+            catalog.resolve(&model_id, true, &options).presence_penalty,
+            Some(presence_penalty)
+        );
+    }
+}
+
+#[test]
 fn catalog_rejects_unknown_fields_invalid_sampling_values_and_ambiguous_families() {
     let default = ("default.yaml", DEFAULT_YAML);
     for parameters in [
@@ -67,6 +86,11 @@ fn catalog_rejects_unknown_fields_invalid_sampling_values_and_ambiguous_families
         "{min_p: 1.1}",
         "{repeat_penalty: 0.0}",
         "{repeat_penalty: -0.5}",
+        "{presence_penalty: .nan}",
+        "{presence_penalty: .inf}",
+        "{presence_penalty: -.inf}",
+        "{presence_penalty: -2.1}",
+        "{presence_penalty: 2.1}",
         "{typo: 0.5}",
     ] {
         let invalid = family_yaml("invalid", 100, "[invalid]", parameters);
@@ -74,6 +98,12 @@ fn catalog_rejects_unknown_fields_invalid_sampling_values_and_ambiguous_families
             ModelProfileCatalog::from_yaml(&[default, ("invalid.yaml", &invalid)]).is_err(),
             "{parameters}"
         );
+    }
+
+    for presence_penalty in [-2.0, 0.0, 2.0] {
+        let parameters = format!("{{presence_penalty: {presence_penalty}}}");
+        let valid = family_yaml("valid", 100, "[valid]", &parameters);
+        assert!(ModelProfileCatalog::from_yaml(&[default, ("valid.yaml", &valid)]).is_ok());
     }
 
     let valid = family_yaml(

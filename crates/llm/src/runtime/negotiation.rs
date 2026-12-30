@@ -74,6 +74,7 @@ fn negotiate_generation_options(
         max_token_choices,
         min_probability,
         repeat_penalty,
+        presence_penalty,
         stop_sequences,
     } = &mut options.generation;
 
@@ -95,6 +96,7 @@ fn negotiate_generation_options(
     negotiate!(max_token_choices);
     negotiate!(min_probability);
     negotiate!(repeat_penalty);
+    negotiate!(presence_penalty);
     negotiate!(stop_sequences);
     Ok(())
 }

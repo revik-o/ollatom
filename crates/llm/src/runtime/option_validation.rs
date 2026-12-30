@@ -74,6 +74,15 @@ pub(crate) fn validate_generation_options(options: &GenerationOptions) -> Result
         ));
     }
 
+    if options
+        .presence_penalty
+        .is_some_and(|presence_penalty| !(-2.0..=2.0).contains(&presence_penalty))
+    {
+        return Err(LlmError::InvalidRequest(
+            "presence_penalty must be finite and between -2 and 2".into(),
+        ));
+    }
+
     let has_invalid_repeat_penalty = options
         .repeat_penalty
         .is_some_and(|repeat_penalty| !repeat_penalty.is_finite() || repeat_penalty <= 0.0);

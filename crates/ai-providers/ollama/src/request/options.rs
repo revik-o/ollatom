@@ -50,6 +50,10 @@ pub(crate) fn build_options(request: &ProviderRunRequest, model_details: &Value)
         native_options.insert("repeat_penalty".into(), json!(value));
     }
 
+    if let Some(presence_penalty) = sampling.presence_penalty {
+        native_options.insert("presence_penalty".into(), json!(presence_penalty));
+    }
+
     if let Some(value) = &options.generation.stop_sequences {
         native_options.insert("stop".into(), json!(value));
     }

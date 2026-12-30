@@ -1,4 +1,5 @@
 use super::*;
+use llm::{BasicToolConfiguration, register_basic_tools};
 use tokio::test as async_test;
 
 #[async_test]
@@ -81,6 +82,46 @@ async fn approval_callbacks_can_authorize_paths_outside_trusted_roots() {
         .unwrap();
 
     assert_eq!(execution_count.load(Ordering::SeqCst), 1);
+}
+
+#[async_test]
+async fn command_denial_lists_authorized_patterns_within_a_bounded_message() {
+    let root = std::env::temp_dir();
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![ToolCall {
+            id: "command".into(),
+            name: "execute_command".into(),
+            arguments: json!({"program": "pwd", "arguments": []}),
+        }]),
+    );
+
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider, "test-model")
+        .tools(register_basic_tools(BasicToolConfiguration::new(&root)).unwrap())
+        .build()
+        .unwrap();
+    let outcome = runtime
+        .request("ollama")
+        .tools(["execute_command"])
+        .trusted_folder_grants([TrustedFolder::full_access(&root)])
+        .trusted_commands(["npm run build", "npm install", &"x".repeat(500)])
+        .deny_untrusted()
+        .user_message("build")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+
+    let LlmRunOutcome::Completed(response) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let Some(ToolFailure::Denied(message)) = response.tool_executions[0].output.as_failure() else {
+        panic!("expected command denial");
+    };
+
+    assert!(message.contains("Authorized command patterns: npm run build, npm install, …"));
+    assert!(message.len() < 500);
 }
 
 #[test]

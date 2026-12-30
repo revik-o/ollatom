@@ -289,18 +289,42 @@ impl Drop for CommandExecutionGuard<'_> {
     }
 }
 
+fn append_authorized_commands(message: &mut String, patterns: &[crate::CommandPattern]) {
+    const MAXIMUM_PATTERN_BYTES: usize = 384;
+
+    let mut remaining_bytes = MAXIMUM_PATTERN_BYTES;
+    let mut separator = ". Authorized command patterns: ";
+
+    for pattern in patterns {
+        message.push_str(separator);
+    
+        if pattern.source().len() > remaining_bytes {
+            message.push('…');
+            break;
+        }
+
+        message.push_str(pattern.source());
+        separator = ", ";
+        remaining_bytes = remaining_bytes
+            .saturating_sub(pattern.source().len())
+            .saturating_sub(separator.len());
+    }
+}
+
 impl RunHost {
     fn denied_tool_failure(&self, plan: &ToolPlan) -> ToolFailure {
         for capability in &plan.required_capabilities {
             if let RequiredCapability::Command { program, arguments } = capability {
                 let mut message = format!("not authorized: command {}", normalize_command(program, arguments));
 
+                append_authorized_commands(&mut message, self.policy.trusted_commands());
+
                 if program.contains(char::is_whitespace)
                     || arguments
                         .iter()
                         .any(|argument| argument == program || argument.contains(char::is_whitespace))
                 {
-                    message.push_str(". Pass a single executable name in program and each argument separately without repeating program; for npm run build, use program: npm, arguments: [run, build]. Keep spaces inside a single argument only when they are part of that argument.");
+                    message.push_str(". Use a single executable name in program. Pass each argument separately without repeating program. For npm run build, use program: npm, arguments: [run, build]. Keep spaces inside an argument only when they are part of it.");
                 }
 
                 let alternative_tools = self

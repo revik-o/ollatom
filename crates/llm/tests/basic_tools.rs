@@ -157,6 +157,62 @@ async fn edit_and_search_tools_use_workspace_scope_and_unique_replacements() {
 }
 
 #[async_test]
+async fn write_file_creates_missing_parents_inside_the_workspace() {
+    let root = temporary_root();
+    fs::create_dir_all(&root).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&root, root.join("link")).unwrap();
+
+    let provider = ScriptedProvider::new(
+        BuiltInProvider::Ollama,
+        ProviderBehavior::ExecuteToolRound(vec![
+            ToolCall {
+                id: "nested".into(),
+                name: "write_file".into(),
+                arguments: json!({"path": "nested/dir/file.ts", "content": "export const answer = 42;"}),
+            },
+            #[cfg(unix)]
+            ToolCall {
+                id: "symlink".into(),
+                name: "write_file".into(),
+                arguments: json!({"path": "link/blocked/file.ts", "content": "blocked"}),
+            },
+        ]),
+    );
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(provider, "test-model")
+        .tools(register_basic_tools(BasicToolConfiguration::new(&root)).unwrap())
+        .build()
+        .unwrap();
+    let outcome = runtime
+        .request("ollama")
+        .tools(["write_file"])
+        .trusted_folder_grants([TrustedFolder::full_access(&root)])
+        .deny_untrusted()
+        .user_message("write")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+
+    let LlmRunOutcome::Completed(response) = outcome else {
+        panic!("{outcome:?}");
+    };
+
+    assert!(response.tool_executions[0].output.is_success());
+    assert_eq!(
+        fs::read_to_string(root.join("nested/dir/file.ts")).unwrap(),
+        "export const answer = 42;"
+    );
+    #[cfg(unix)]
+    {
+        assert!(response.tool_executions[1].output.as_failure().is_some());
+        assert!(!root.join("blocked").exists());
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[async_test]
 async fn malformed_command_denial_explains_argument_boundaries() {
     let root = temporary_root();
     let provider = ScriptedProvider::new(

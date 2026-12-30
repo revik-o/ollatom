@@ -156,6 +156,8 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
         "0.05",
         "--repeat-penalty",
         "1.08",
+        "--presence-penalty",
+        "-0.5",
     ]))
     .unwrap();
     assert!(!custom.options.context.optimization);
@@ -172,6 +174,7 @@ fn benchmark_configures_context_and_sampling_with_overrides() {
     assert_eq!(custom.options.generation.max_token_choices, Some(40));
     assert_eq!(custom.options.generation.min_probability, Some(0.05));
     assert_eq!(custom.options.generation.repeat_penalty, Some(1.08));
+    assert_eq!(custom.options.generation.presence_penalty, Some(-0.5));
     assert!(StageConfiguration::parse(arguments(&["--sampling", "invalid"])).is_err());
     let selected = StageConfiguration::parse(arguments(&["--sampling", "creative"])).unwrap();
     assert_eq!(selected.options.generation.profile, SamplingProfile::Creative);

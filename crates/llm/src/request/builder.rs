@@ -82,6 +82,11 @@ impl<State> RequestBuilder<State> {
         self
     }
 
+    pub fn presence_penalty(mut self, presence_penalty: f32) -> Self {
+        self.data.options.generation.presence_penalty = Some(presence_penalty);
+        self
+    }
+
     pub fn options(mut self, options: LlmOptions) -> Self {
         self.data.options = options;
         self

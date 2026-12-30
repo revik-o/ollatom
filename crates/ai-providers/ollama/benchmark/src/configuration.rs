@@ -21,6 +21,7 @@ Options:
   --top-k COUNT                     Maximum sampling candidates
   --min-p VALUE                     Minimum relative token probability
   --repeat-penalty VALUE            Repetition penalty
+  --presence-penalty VALUE          Presence penalty (-2 to 2)
   --allow-command PATTERN           Repeat for authorized local commands
   --executable-search-directory DIR Repeat for trusted executable locations
   --read-only-directory DIR         Repeat for explicit read-only toolchain mounts
@@ -184,6 +185,7 @@ impl StageConfiguration {
                 "--top-k" => options.generation.max_token_choices = Some(utf8_value(value, &flag)?.parse()?),
                 "--min-p" => options.generation.min_probability = Some(utf8_value(value, &flag)?.parse()?),
                 "--repeat-penalty" => options.generation.repeat_penalty = Some(utf8_value(value, &flag)?.parse()?),
+                "--presence-penalty" => options.generation.presence_penalty = Some(utf8_value(value, &flag)?.parse()?),
                 "--allow-local-port" => {
                     let port: u16 = utf8_value(value, &flag)?.parse()?;
 

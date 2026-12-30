@@ -213,6 +213,7 @@ main() {
     local stage
     for stage in 1 2 3 4; do
         local stage_options=()
+        local system_prompt="$script_directory/prompts/system.md"
 
         if [[ "$stage" == 1 ]]; then
             stage_options+=(--read-only-files --allow-command 'rustc --version' --allow-command 'cargo --version')
@@ -227,6 +228,8 @@ main() {
                             --require-file package.json --require-file dist/index.html)
 
             if ((stage >= 3)); then
+                system_prompt="$logs/system-$stage.md"
+                cat "$script_directory/prompts/system.md" "$script_directory/prompts/live-verification.md" >"$system_prompt"
                 stage_options+=(--require-file src/components/TodoItem.tsx
                     --enable-live-verification --allow-local-port 5173
                     --allow-command 'npm run dev -- --host 127\.0\.0\.1 --port 5173 --strictPort')
@@ -240,7 +243,7 @@ main() {
         fi
 
         if ! "$release_executable" --workspace "$workspace" --prompt "$script_directory/prompts/stage-$stage.md" \
-            --system-prompt "$script_directory/prompts/system.md" --log "$logs/stage-$stage.jsonl" \
+            --system-prompt "$system_prompt" --log "$logs/stage-$stage.jsonl" \
             --model "$model_identifier" --sampling precise --exclude-directory node_modules \
             "${toolchain_options[@]}" "${stage_options[@]}"; then
             echo "Stage $stage failed; inspect $logs/stage-$stage.jsonl" >&2

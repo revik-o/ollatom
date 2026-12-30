@@ -46,6 +46,18 @@ pub(super) async fn write_file_from_workspace(
             line.chars().count() > 500 && line.matches(r"\n").count() > 1 && line.matches(r#"\""#).count() > 1
         });
 
+    if let Some(parent_directory) = workspace_file.relative_path().as_path().parent()
+        && !parent_directory.as_os_str().is_empty()
+    {
+        configuration
+            .workspace_directory()
+            .file(parent_directory)
+            .map_err(filesystem_operation_failure)?
+            .create_directory_all()
+            .await
+            .map_err(filesystem_operation_failure)?;
+    }
+
     let content_hash = write_content(workspace_file, file_content.as_bytes().to_vec()).await?;
     let mut tool_result = json!({"tool": "write_file", "path": tool_arguments["path"], "bytes": content_size, "content_hash": content_hash});
 

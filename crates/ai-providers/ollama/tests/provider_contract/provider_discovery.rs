@@ -42,6 +42,10 @@ fn provider_capabilities_are_conservative() {
         Some(&CapabilitySupport::Supported)
     );
     assert_eq!(
+        capabilities.generation_options.get("presence_penalty"),
+        Some(&CapabilitySupport::Supported)
+    );
+    assert_eq!(
         capabilities.generation_options.get("diversity_threshold"),
         Some(&CapabilitySupport::Supported)
     );

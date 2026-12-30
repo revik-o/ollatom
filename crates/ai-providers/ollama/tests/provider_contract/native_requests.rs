@@ -9,6 +9,35 @@ use tempfile::tempdir;
 use tokio::test as async_test;
 
 #[async_test]
+async fn native_sampling_options_include_explicit_presence_penalty() {
+    let scripted_server = ScriptedServer::start(vec![
+        ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion"]})),
+        ScriptedResponse::stream(json!({"message": {"role": "assistant", "content": "done"}, "done": true}).to_string()),
+    ]);
+    let provider = OllamaProvider::builder()
+        .endpoint(scripted_server.endpoint())
+        .build()
+        .unwrap();
+    let runtime = LlmRuntime::builder()
+        .provider_with_default(Arc::new(provider), "test-model")
+        .build()
+        .unwrap();
+    let outcome = runtime
+        .request(BuiltInProvider::Ollama)
+        .presence_penalty(-0.5)
+        .user_message("hello")
+        .send()
+        .unwrap()
+        .await
+        .unwrap();
+
+    assert!(matches!(outcome, LlmRunOutcome::Completed(_)));
+    let requests = scripted_server.finish();
+    let request_body = from_str::<Value>(&requests[1].body).unwrap();
+    assert_eq!(request_body["options"]["presence_penalty"], json!(-0.5));
+}
+
+#[async_test]
 async fn image_and_audio_payloads_use_the_native_images_field() {
     let scripted_server = ScriptedServer::start(vec![
         ScriptedResponse::json(200, "OK", json!({"capabilities": ["completion", "vision", "audio"]})),
